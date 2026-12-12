@@ -1,38 +1,17 @@
-import crypto from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { SignJWT, jwtVerify } from "jose";
 import { and, eq } from "drizzle-orm";
-import { DATA_DIR, getDb, schema } from "@/db";
+import { getDb, schema } from "@/db";
 import type { Organization, User } from "@/db/schema";
+import { appSecret } from "./app-secret";
 
 const COOKIE = "steward_session";
 const MAX_AGE = 60 * 60 * 24 * 30; // 30 days
 
-let cachedSecret: Uint8Array | undefined;
-
 function secret(): Uint8Array {
-  if (cachedSecret) return cachedSecret;
-  let value = process.env.SESSION_SECRET;
-  if (!value) {
-    if (process.env.NODE_ENV === "production" && process.env.DATABASE_URL) {
-      throw new Error("SESSION_SECRET must be set in production");
-    }
-    // Single-server installs: keep a generated secret next to the database.
-    const file = path.join(DATA_DIR, "session-secret");
-    if (fs.existsSync(file)) {
-      value = fs.readFileSync(file, "utf8").trim();
-    } else {
-      value = crypto.randomBytes(32).toString("hex");
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-      fs.writeFileSync(file, value, { mode: 0o600 });
-    }
-  }
-  cachedSecret = new TextEncoder().encode(value);
-  return cachedSecret;
+  return new TextEncoder().encode(appSecret());
 }
 
 export async function createSession(userId: string) {

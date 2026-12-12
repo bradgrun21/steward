@@ -14,6 +14,7 @@ const ICONS: Record<string, React.ReactNode> = {
     </>
   ),
   vendors: <path d="M3 7h11v9H3zm11 3h4l3 3v3h-7zM7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm10 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4z" strokeLinejoin="round" />,
+  thermostats: <path d="M12 4a2 2 0 0 0-2 2v7.5a4 4 0 1 0 4 0V6a2 2 0 0 0-2-2zm0 6v6" strokeLinecap="round" strokeLinejoin="round" />,
   locations: <path d="M4 20V6l8-3 8 3v14M9 20v-5h6v5M9 9h.01M15 9h.01M9 12h.01M15 12h.01" strokeLinecap="round" strokeLinejoin="round" />,
   settings: (
     <>
@@ -29,6 +30,7 @@ const ITEMS = [
   { href: "/assets", label: "Assets", short: "Assets", icon: "assets" },
   { href: "/maintenance", label: "Maintenance", short: "Upkeep", icon: "maintenance" },
   { href: "/vendors", label: "Vendors", short: "Vendors", icon: "vendors" },
+  { href: "/thermostats", label: "Thermostats", short: "Temps", icon: "thermostats", desktopOnly: true },
   { href: "/locations", label: "Locations", short: "Places", icon: "locations", desktopOnly: true },
   { href: "/settings", label: "Settings", short: "Settings", icon: "settings" },
 ];

@@ -10,6 +10,9 @@ Facilities management for churches. Version 1 covers:
   private link (no login) to accept, schedule, and report the work complete with photos and an invoice total.
   Each job carries a not-to-exceed amount, and bills over it are flagged for review.
 - **Automatic dispatch** (off by default, in Settings): a new work order with a trade goes straight to the matching vendor
+- **Thermostats** (Honeywell Home, read-only): an admin connects the account, each thermostat is matched to its
+  AC unit, and readings are pulled every 5 minutes. A thermostat offline for 30 minutes, or a room 4°F or more
+  from its set point for 60 minutes, opens a high-priority HVAC work order against that unit.
 - **Locations** (buildings and rooms), **team members** with admin and staff roles
 - **Multiple organizations**: every record belongs to one organization and is invisible to the others
 
@@ -33,6 +36,8 @@ Postgres database, uploaded photos and the session secret). Back that folder up.
 | `DATABASE_URL` | Use a hosted Postgres (e.g. Supabase) instead of the embedded one. Tables are created on first start. |
 | `SESSION_SECRET` | Long random string that signs login cookies. Required with `DATABASE_URL` in production. |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Turn on email through Resend: job links to vendors, and alerts to staff for new reports and vendor updates. Without them, links are copied or sent from your own mail app. |
+| `HONEYWELL_CLIENT_ID`, `HONEYWELL_CLIENT_SECRET` | From your Honeywell developer app. Its redirect address must be `<APP_URL>/integrations/honeywell/callback`. |
+| `THERMOSTAT_OFFLINE_MINUTES`, `THERMOSTAT_DEVIATION_MINUTES` | Optional. How long a problem must last before a work order opens (defaults 30 and 60). |
 | `APP_URL` | Public address, e.g. `https://facilities.example.org`. Used in QR codes. |
 | `DATA_DIR` | Where to keep the embedded database and photos. Default `./data`. |
 
@@ -42,10 +47,14 @@ Postgres database, uploaded photos and the session secret). Back that folder up.
 - `src/app/actions/`: everything that writes data. Each action checks the login and the organization.
 - `src/app/(app)/`: signed-in screens. `src/app/report`, `src/app/a`: public report form.
 - `src/app/v/`: the page a vendor sees from their link. `src/lib/dispatch.ts`: vendor matching and sending.
+- `src/lib/honeywell.ts`: everything that talks to Honeywell. `src/instrumentation.ts`: the 5-minute timer, which
+  needs a server that stays running.
 - `src/lib/uploads.ts`: photo storage (local disk today; the one file to change for cloud storage).
 
 ## Not in version 1
 
 Text-message alerts, password reset by email, vendor contracts and insurance tracking, approvals, the capital
 replacement forecast, AI photo intake, calendar integration and the 3D campus model.
+The Honeywell connection has been tested only against a stand-in service written from the published API shape,
+not against Honeywell itself. It reads thermostats and never changes a set point or schedule.
 Photos are stored on local disk, so hosting needs a persistent disk until storage is moved to the cloud.

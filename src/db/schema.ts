@@ -149,7 +149,8 @@ export const workOrders = pgTable(
     priority: text("priority", { enum: ["low", "normal", "high", "urgent"] })
       .notNull()
       .default("normal"),
-    source: text("source", { enum: ["staff", "public", "pm"] }).notNull().default("staff"),
+    source: text("source", { enum: ["staff", "public", "pm", "monitor"] }).notNull().default("staff"),
+    thermostatId: uuid("thermostat_id"),
     locationId: uuid("location_id").references(() => locations.id, { onDelete: "set null" }),
     assetId: uuid("asset_id").references(() => assets.id, { onDelete: "set null" }),
     pmTaskId: uuid("pm_task_id").references(() => pmTasks.id, { onDelete: "set null" }),
@@ -181,6 +182,54 @@ export const workOrders = pgTable(
   ],
 );
 
+// One row per connected outside system per organisation (e.g. Honeywell).
+export const integrations = pgTable(
+  "integrations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    provider: text("provider", { enum: ["honeywell_home"] }).notNull(),
+    // tokens are encrypted before they are stored (see src/lib/secrets.ts)
+    accessToken: text("access_token").notNull(),
+    refreshToken: text("refresh_token").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    lastSyncAt: timestamp("last_sync_at", { withTimezone: true }),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("integrations_org_provider_idx").on(t.orgId, t.provider)],
+);
+
+export const thermostats = pgTable(
+  "thermostats",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    externalId: text("external_id").notNull(),
+    name: text("name").notNull(),
+    siteName: text("site_name"), // the location name in the thermostat account
+    // the AC unit this thermostat controls; problems open work orders against it
+    assetId: uuid("asset_id").references(() => assets.id, { onDelete: "set null" }),
+    indoorTemp: integer("indoor_temp"), // tenths of a degree
+    coolSetpoint: integer("cool_setpoint"),
+    heatSetpoint: integer("heat_setpoint"),
+    mode: text("mode"),
+    units: text("units").notNull().default("F"),
+    online: boolean("online").notNull().default(true),
+    // when the current problem started; cleared when readings return to normal
+    offlineSince: timestamp("offline_since", { withTimezone: true }),
+    deviationSince: timestamp("deviation_since", { withTimezone: true }),
+    monitored: boolean("monitored").notNull().default(true),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("thermostats_org_external_idx").on(t.orgId, t.externalId)],
+);
+
 export const workOrderEvents = pgTable(
   "work_order_events",
   {
@@ -203,6 +252,8 @@ export type Organization = typeof organizations.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Location = typeof locations.$inferSelect;
 export type Asset = typeof assets.$inferSelect;
+export type Integration = typeof integrations.$inferSelect;
+export type Thermostat = typeof thermostats.$inferSelect;
 export type Vendor = typeof vendors.$inferSelect;
 export type PmTask = typeof pmTasks.$inferSelect;
 export type WorkOrder = typeof workOrders.$inferSelect;

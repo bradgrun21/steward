@@ -12,7 +12,8 @@ type NewWorkOrder = {
   title: string;
   description?: string | null;
   priority?: Priority;
-  source: "staff" | "public" | "pm";
+  source: "staff" | "public" | "pm" | "monitor";
+  thermostatId?: string | null;
   locationId?: string | null;
   assetId?: string | null;
   pmTaskId?: string | null;
@@ -55,7 +56,9 @@ export async function createWorkOrder({ base, ...input }: NewWorkOrder) {
           ? `Reported by ${input.reporterName || "a visitor"} using the public form`
           : input.source === "pm"
             ? "Opened automatically from the maintenance schedule"
-            : null,
+            : input.source === "monitor"
+              ? "Opened automatically from a thermostat reading"
+              : null,
     });
     return wo;
   });

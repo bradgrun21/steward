@@ -20,7 +20,12 @@ export default async function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Settings" action={<Link href="/locations" className={secondaryButtonClass}>Buildings and rooms</Link>} />
+      <PageHeader title="Settings" action={
+          <>
+            <Link href="/thermostats" className={secondaryButtonClass}>Thermostats</Link>
+            <Link href="/locations" className={secondaryButtonClass}>Buildings and rooms</Link>
+          </>
+        } />
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="p-5">
           <h2 className="font-semibold text-slate-900">Public report link</h2>
