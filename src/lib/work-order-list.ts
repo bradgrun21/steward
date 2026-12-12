@@ -3,7 +3,7 @@ import { getDb, schema } from "@/db";
 import { ACTIVE_STATUSES } from "./constants";
 import { locationOptions } from "./queries";
 
-const { workOrders, users, assets } = schema;
+const { workOrders, users, assets, vendors } = schema;
 
 export const priorityRank = sql`case ${workOrders.priority} when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end`;
 
@@ -32,10 +32,11 @@ export async function listWorkOrders(
     );
   }
   const rows = await db
-    .select({ wo: workOrders, assignee: users.name, asset: assets.name })
+    .select({ wo: workOrders, assignee: users.name, asset: assets.name, vendor: vendors.name })
     .from(workOrders)
     .leftJoin(users, eq(users.id, workOrders.assignedToId))
     .leftJoin(assets, eq(assets.id, workOrders.assetId))
+    .leftJoin(vendors, eq(vendors.id, workOrders.vendorId))
     .where(and(...conds))
     .orderBy(
       ...(view === "done" || view === "all"

@@ -6,12 +6,16 @@ import { ActionForm, Submit } from "@/components/action-form";
 import { PhotoInput } from "@/components/photo-input";
 import { Card, Detail, Field, PageHeader, PriorityBadge, StatusBadge, inputClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
+import { DispatchCard } from "@/components/dispatch-card";
 import { requireSession } from "@/lib/auth";
-import { PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL } from "@/lib/constants";
+import { baseUrl } from "@/lib/base-url";
+import { ASSET_CATEGORIES, PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL } from "@/lib/constants";
 import { formatDateTime } from "@/lib/dates";
+import { matchVendors } from "@/lib/dispatch";
+import { emailConfigured } from "@/lib/notify";
 import { locationOptions, teamOptions } from "@/lib/queries";
 
-const { workOrders, workOrderEvents, users, assets } = schema;
+const { workOrders, workOrderEvents, users, assets, vendors } = schema;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -21,13 +25,14 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
   if (!UUID.test(id)) notFound();
   const db = await getDb();
   const [row] = await db
-    .select({ wo: workOrders, asset: assets })
+    .select({ wo: workOrders, asset: assets, vendor: vendors })
     .from(workOrders)
     .leftJoin(assets, eq(assets.id, workOrders.assetId))
+    .leftJoin(vendors, eq(vendors.id, workOrders.vendorId))
     .where(and(eq(workOrders.id, id), eq(workOrders.orgId, org.id)));
   if (!row) notFound();
-  const { wo, asset } = row;
-  const [events, team, locs] = await Promise.all([
+  const { wo, asset, vendor } = row;
+  const [events, team, locs, vendorOptions, base] = await Promise.all([
     db
       .select({ e: workOrderEvents, who: users.name })
       .from(workOrderEvents)
@@ -36,6 +41,8 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
       .orderBy(asc(workOrderEvents.createdAt)),
     teamOptions(org.id),
     locationOptions(org.id),
+    matchVendors(org.id, wo.category, wo.locationId),
+    baseUrl(),
   ]);
   const location = locs.find((l) => l.id === wo.locationId)?.label;
 
@@ -83,7 +90,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               {events.map(({ e, who }) => (
                 <div key={e.id} className="px-4 py-3">
                   <p className="text-xs text-slate-500">
-                    {who ?? (e.type === "created" && wo.source !== "staff" ? "System" : "Someone")} ·{" "}
+                    {who ?? (e.type === "vendor" ? "Vendor" : e.type === "created" && wo.source !== "staff" ? "System" : "Someone")} ·{" "}
                     {formatDateTime(e.createdAt, org.timezone)}
                   </p>
                   <p className={`mt-0.5 whitespace-pre-wrap text-sm ${e.type === "comment" ? "text-slate-900" : "text-slate-600"}`}>
@@ -105,9 +112,10 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
         </div>
 
         <div className="space-y-6">
+          <DispatchCard org={org} wo={wo} vendor={vendor} options={vendorOptions} base={base} emailOn={emailConfigured()} />
           <Card className="p-5">
             <ActionForm
-              key={`${wo.status}|${wo.priority}|${wo.assignedToId}|${wo.dueDate}`}
+              key={`${wo.status}|${wo.priority}|${wo.assignedToId}|${wo.dueDate}|${wo.category}`}
               action={updateWorkOrder.bind(null, wo.id)}
               className="space-y-4"
             >
@@ -122,6 +130,14 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                 <select name="priority" defaultValue={wo.priority} className={inputClass}>
                   {PRIORITIES.map((p) => (
                     <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Trade">
+                <select name="category" defaultValue={wo.category ?? ""} className={inputClass}>
+                  <option value="">Not set</option>
+                  {ASSET_CATEGORIES.map((c) => (
+                    <option key={c}>{c}</option>
                   ))}
                 </select>
               </Field>

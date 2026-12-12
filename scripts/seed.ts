@@ -6,7 +6,7 @@ import { newAssetCode } from "@/lib/asset-code";
 import { addDays, todayIn } from "@/lib/dates";
 import { createWorkOrder } from "@/lib/work-orders";
 
-const { organizations, users, locations, assets, pmTasks, workOrders } = schema;
+const { organizations, users, locations, assets, pmTasks, workOrders, vendors } = schema;
 
 async function main() {
   const db = await getDb();
@@ -67,6 +67,12 @@ async function main() {
     name: "Main audio console", category: "Audio / video / lighting", locationId: sanctuary, manufacturer: "Allen & Heath", model: "dLive S5000",
     installDate: "2020-01-15", expectedLifeYears: 10, replacementCost: 22000,
   });
+
+  await db.insert(vendors).values([
+    { orgId: org.id, name: "Desert Air Mechanical", trades: ["HVAC"], contactName: "Dana", phone: "555-0110", email: "dispatch@desertair.example", preferred: true },
+    { orgId: org.id, name: "Valley Plumbing Co.", trades: ["Plumbing", "Kitchen"], contactName: "Chris", phone: "555-0125", email: "service@valleyplumbing.example" },
+    { orgId: org.id, name: "Brightline Electric", trades: ["Electrical"], phone: "555-0133" },
+  ]);
 
   await db.insert(pmTasks).values([
     { orgId: org.id, title: "Replace HVAC filters, rooftop unit 1", instructions: "6 filters, 20x25x2. Write the date on each.", assetId: rtu1, locationId: roof, assignedToId: tech.id, intervalValue: 3, intervalUnit: "month", nextDueDate: addDays(today, 4), leadDays: 7 },

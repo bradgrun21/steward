@@ -13,6 +13,7 @@ const ICONS: Record<string, React.ReactNode> = {
       <path d="M8 3v4m8-4v4M4 10h16m-11 5 2 2 4-4" strokeLinecap="round" strokeLinejoin="round" />
     </>
   ),
+  vendors: <path d="M3 7h11v9H3zm11 3h4l3 3v3h-7zM7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm10 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4z" strokeLinejoin="round" />,
   locations: <path d="M4 20V6l8-3 8 3v14M9 20v-5h6v5M9 9h.01M15 9h.01M9 12h.01M15 12h.01" strokeLinecap="round" strokeLinejoin="round" />,
   settings: (
     <>
@@ -27,7 +28,8 @@ const ITEMS = [
   { href: "/work-orders", label: "Work orders", short: "Work", icon: "work" },
   { href: "/assets", label: "Assets", short: "Assets", icon: "assets" },
   { href: "/maintenance", label: "Maintenance", short: "Upkeep", icon: "maintenance" },
-  { href: "/locations", label: "Locations", short: "Places", icon: "locations" },
+  { href: "/vendors", label: "Vendors", short: "Vendors", icon: "vendors" },
+  { href: "/locations", label: "Locations", short: "Places", icon: "locations", desktopOnly: true },
   { href: "/settings", label: "Settings", short: "Settings", icon: "settings" },
 ];
 
@@ -70,7 +72,7 @@ export function BottomNav() {
       aria-label="Main"
       className="no-print fixed inset-x-0 bottom-0 z-20 flex border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden"
     >
-      {ITEMS.map((i) => {
+      {ITEMS.filter((i) => !("desktopOnly" in i)).map((i) => {
         const active = path === i.href || path.startsWith(i.href + "/");
         return (
           <Link

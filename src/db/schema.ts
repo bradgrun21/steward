@@ -20,6 +20,10 @@ export const organizations = pgTable("organizations", {
   slug: text("slug").notNull().unique(),
   timezone: text("timezone").notNull().default("America/Chicago"),
   nextWorkOrderNumber: integer("next_work_order_number").notNull().default(1),
+  // send new work orders straight to the preferred vendor for their trade
+  autoDispatch: boolean("auto_dispatch").notNull().default(false),
+  // default spending limit a vendor may reach without asking, whole dollars
+  defaultNte: integer("default_nte"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -82,6 +86,29 @@ export const assets = pgTable(
   (t) => [index("assets_org_idx").on(t.orgId), uniqueIndex("assets_code_idx").on(t.code)],
 );
 
+export const vendors = pgTable(
+  "vendors",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    // trades use the same list as asset categories, so routing is a direct match
+    trades: jsonb("trades").$type<string[]>().notNull().default([]),
+    // top-level locations (sites) this vendor serves; empty = all of them
+    siteIds: jsonb("site_ids").$type<string[]>().notNull().default([]),
+    contactName: text("contact_name"),
+    email: text("email"),
+    phone: text("phone"),
+    notes: text("notes"),
+    preferred: boolean("preferred").notNull().default(false),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("vendors_org_idx").on(t.orgId)],
+);
+
 export const pmTasks = pgTable(
   "pm_tasks",
   {
@@ -94,6 +121,7 @@ export const pmTasks = pgTable(
     assetId: uuid("asset_id").references(() => assets.id, { onDelete: "set null" }),
     locationId: uuid("location_id").references(() => locations.id, { onDelete: "set null" }),
     assignedToId: uuid("assigned_to_id").references(() => users.id, { onDelete: "set null" }),
+    category: text("category"),
     intervalValue: integer("interval_value").notNull(),
     intervalUnit: text("interval_unit", { enum: ["day", "week", "month", "year"] }).notNull(),
     nextDueDate: date("next_due_date").notNull(),
@@ -131,12 +159,25 @@ export const workOrders = pgTable(
     reporterContact: text("reporter_contact"),
     photos: jsonb("photos").$type<string[]>().notNull().default([]),
     dueDate: date("due_date"),
+    // trade needed, e.g. "Plumbing"; drives vendor routing
+    category: text("category"),
+    // --- vendor dispatch ---
+    vendorId: uuid("vendor_id").references(() => vendors.id, { onDelete: "set null" }),
+    // secret in the link the vendor receives; whoever holds it can act on this job
+    vendorToken: text("vendor_token"),
+    vendorStatus: text("vendor_status", { enum: ["sent", "accepted", "declined", "completed"] }),
+    dispatchedAt: timestamp("dispatched_at", { withTimezone: true }),
+    scheduledFor: text("scheduled_for"), // "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM", site local time
+    nte: integer("nte"), // not-to-exceed, whole dollars
+    invoiceAmount: integer("invoice_amount"), // whole dollars
+    vendorNotes: text("vendor_notes"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     completedAt: timestamp("completed_at", { withTimezone: true }),
   },
   (t) => [
     index("work_orders_org_status_idx").on(t.orgId, t.status),
     uniqueIndex("work_orders_org_number_idx").on(t.orgId, t.number),
+    uniqueIndex("work_orders_vendor_token_idx").on(t.vendorToken),
   ],
 );
 
@@ -151,7 +192,7 @@ export const workOrderEvents = pgTable(
       .notNull()
       .references(() => workOrders.id, { onDelete: "cascade" }),
     userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
-    type: text("type", { enum: ["created", "comment", "status", "assigned"] }).notNull(),
+    type: text("type", { enum: ["created", "comment", "status", "assigned", "vendor"] }).notNull(),
     body: text("body"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -162,6 +203,7 @@ export type Organization = typeof organizations.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Location = typeof locations.$inferSelect;
 export type Asset = typeof assets.$inferSelect;
+export type Vendor = typeof vendors.$inferSelect;
 export type PmTask = typeof pmTasks.$inferSelect;
 export type WorkOrder = typeof workOrders.$inferSelect;
 export type WorkOrderEvent = typeof workOrderEvents.$inferSelect;

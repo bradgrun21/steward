@@ -7,7 +7,7 @@ import { Card, PriorityBadge, StatusBadge, Tag } from "./ui";
 export function WorkOrderList({ rows, today }: { rows: WorkOrderRow[]; today: string }) {
   return (
     <Card className="divide-y divide-slate-100 overflow-hidden">
-      {rows.map(({ wo, assignee, asset, location }) => {
+      {rows.map(({ wo, assignee, asset, vendor, location }) => {
         const active = ACTIVE_STATUSES.includes(wo.status);
         const overdue = active && wo.dueDate !== null && wo.dueDate < today;
         return (
@@ -19,7 +19,7 @@ export function WorkOrderList({ rows, today }: { rows: WorkOrderRow[]; today: st
                   {wo.title}
                 </p>
                 <p className="mt-0.5 truncate text-sm text-slate-500">
-                  {[location, asset, assignee ? `Assigned to ${assignee}` : active ? "Unassigned" : null]
+                  {[location, asset, vendor ? `Vendor: ${vendor}` : assignee ? `Assigned to ${assignee}` : active ? "Unassigned" : null]
                     .filter(Boolean)
                     .join(" · ")}
                 </p>
@@ -34,7 +34,10 @@ export function WorkOrderList({ rows, today }: { rows: WorkOrderRow[]; today: st
                     {dueLabel(wo.dueDate, today)}
                   </span>
                 )}
-                {wo.source === "public" && wo.status === "open" && <Tag>New report</Tag>}
+                {wo.source === "public" && wo.status === "open" && !wo.vendorStatus && <Tag>New report</Tag>}
+                {active && wo.vendorStatus === "completed" && <Tag>Ready for review</Tag>}
+                {active && wo.vendorStatus === "declined" && <Tag>Vendor declined</Tag>}
+                {active && wo.vendorStatus === "sent" && <Tag>Waiting for vendor</Tag>}
               </div>
             </div>
           </Link>

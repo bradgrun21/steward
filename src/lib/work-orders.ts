@@ -3,8 +3,9 @@ import { getDb, schema } from "@/db";
 import type { Organization } from "@/db/schema";
 import { ACTIVE_STATUSES, type Priority } from "./constants";
 import { addDays, addInterval, todayIn } from "./dates";
+import { maybeAutoDispatch } from "./dispatch";
 
-const { organizations, workOrders, workOrderEvents, pmTasks } = schema;
+const { organizations, workOrders, workOrderEvents, pmTasks, assets } = schema;
 
 type NewWorkOrder = {
   orgId: string;
@@ -21,11 +22,19 @@ type NewWorkOrder = {
   reporterContact?: string | null;
   photos?: string[];
   dueDate?: string | null;
+  category?: string | null;
+  /** Site address for vendor links; when given, auto-dispatch may run. */
+  base?: string;
 };
 
-export async function createWorkOrder(input: NewWorkOrder) {
+export async function createWorkOrder({ base, ...input }: NewWorkOrder) {
   const db = await getDb();
-  return db.transaction(async (tx) => {
+  // The trade defaults to the asset's category so routing works from a QR scan.
+  if (!input.category && input.assetId) {
+    const [a] = await db.select({ category: assets.category }).from(assets).where(eq(assets.id, input.assetId));
+    input.category = a?.category ?? null;
+  }
+  const wo = await db.transaction(async (tx) => {
     // Claim the next number for this organisation.
     const [{ number }] = await tx
       .update(organizations)
@@ -50,13 +59,18 @@ export async function createWorkOrder(input: NewWorkOrder) {
     });
     return wo;
   });
+  if (base) {
+    const [org] = await db.select().from(organizations).where(eq(organizations.id, input.orgId));
+    await maybeAutoDispatch(org, wo, base);
+  }
+  return wo;
 }
 
 /**
  * Opens a work order for every scheduled task that is coming due and does not
  * already have one open. Safe to call often.
  */
-export async function generateDueMaintenance(org: Organization): Promise<number> {
+export async function generateDueMaintenance(org: Organization, base?: string): Promise<number> {
   const db = await getDb();
   const today = todayIn(org.timezone);
   const candidates = await db
@@ -99,6 +113,8 @@ export async function generateDueMaintenance(org: Organization): Promise<number>
       locationId: t.locationId,
       assignedToId: t.assignedToId,
       dueDate: t.nextDueDate,
+      category: t.category,
+      base,
     });
     created++;
   }

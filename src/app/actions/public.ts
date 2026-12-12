@@ -3,6 +3,8 @@
 import { and, eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { getDb, schema } from "@/db";
+import { baseUrl } from "@/lib/base-url";
+import { notifyStaff } from "@/lib/notify";
 import { optional, rateLimited, str, type ActionState } from "@/lib/form";
 import { ownedId } from "@/lib/queries";
 import { savePhotos } from "@/lib/uploads";
@@ -55,6 +57,13 @@ export async function submitReport(orgSlug: string, _prev: ActionState, fd: Form
     reporterName: optional(fd, "reporterName", 120),
     reporterContact: optional(fd, "reporterContact", 200),
     photos,
+    base: await baseUrl(),
   });
+  await notifyStaff(
+    org.id,
+    null,
+    `New report: ${title}`,
+    `Someone reported a problem at ${org.name}.\n\n${title}\n\n${await baseUrl()}/work-orders`,
+  );
   redirect(`/report/${orgSlug}/thanks`);
 }

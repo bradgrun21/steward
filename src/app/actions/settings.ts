@@ -5,7 +5,7 @@ import { and, count, eq, ne } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
 import { requireAdmin, requireSession } from "@/lib/auth";
-import { oneOf, str, type ActionState } from "@/lib/form";
+import { int, oneOf, str, type ActionState } from "@/lib/form";
 import { ownedId } from "@/lib/queries";
 
 const { locations, users, organizations, assets } = schema;
@@ -50,7 +50,10 @@ export async function updateOrg(_prev: ActionState, fd: FormData): Promise<Actio
     return { error: "That time zone isn't recognized. Use a name like America/Phoenix." };
   }
   const db = await getDb();
-  await db.update(organizations).set({ name, timezone }).where(eq(organizations.id, org.id));
+  await db
+    .update(organizations)
+    .set({ name, timezone, autoDispatch: fd.get("autoDispatch") === "on", defaultNte: int(fd, "defaultNte") })
+    .where(eq(organizations.id, org.id));
   revalidatePath("/", "layout");
   return { ok: "Saved" };
 }

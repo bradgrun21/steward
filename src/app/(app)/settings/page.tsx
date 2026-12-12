@@ -2,7 +2,8 @@ import { asc, eq } from "drizzle-orm";
 import QRCode from "qrcode";
 import { addMember, changePassword, setMemberActive, updateOrg } from "@/app/actions/settings";
 import { ActionForm, Submit } from "@/components/action-form";
-import { Card, Field, PageHeader, Tag, inputClass } from "@/components/ui";
+import Link from "next/link";
+import { Card, Field, PageHeader, Tag, inputClass, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
@@ -19,7 +20,7 @@ export default async function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Settings" />
+      <PageHeader title="Settings" action={<Link href="/locations" className={secondaryButtonClass}>Buildings and rooms</Link>} />
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="p-5">
           <h2 className="font-semibold text-slate-900">Public report link</h2>
@@ -36,12 +37,24 @@ export default async function SettingsPage() {
         {admin && (
           <Card className="p-5">
             <h2 className="font-semibold text-slate-900">Organization</h2>
-            <ActionForm key={`${org.name}|${org.timezone}`} action={updateOrg} className="mt-3 space-y-3">
+            <ActionForm action={updateOrg} className="mt-3 space-y-3">
               <Field label="Name">
                 <input name="name" required maxLength={120} defaultValue={org.name} className={inputClass} />
               </Field>
               <Field label="Time zone" hint="Used for due dates, e.g. America/Phoenix.">
                 <input name="timezone" required defaultValue={org.timezone} className={inputClass} />
+              </Field>
+              <label className="flex items-start gap-2 text-sm text-slate-700">
+                <input type="checkbox" name="autoDispatch" defaultChecked={org.autoDispatch} className="mt-0.5 h-4 w-4 rounded border-slate-300" />
+                <span>
+                  <span className="font-medium">Send work orders to vendors automatically</span>
+                  <span className="block text-xs text-slate-500">
+                    When a new work order has a trade and a vendor covers that trade and site, it goes straight to them.
+                  </span>
+                </span>
+              </label>
+              <Field label="Default not-to-exceed ($)" hint="The spending limit placed on each job sent to a vendor.">
+                <input name="defaultNte" inputMode="numeric" defaultValue={org.defaultNte ?? ""} className={inputClass} />
               </Field>
               <Submit>Save</Submit>
             </ActionForm>

@@ -3,6 +3,7 @@ import { asc, eq } from "drizzle-orm";
 import { Card, Empty, PageHeader, Tag, buttonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
+import { baseUrl } from "@/lib/base-url";
 import { describeInterval, dueLabel, formatDate, todayIn } from "@/lib/dates";
 import { generateDueMaintenance } from "@/lib/work-orders";
 
@@ -12,7 +13,7 @@ const { pmTasks, assets, users } = schema;
 
 export default async function MaintenancePage() {
   const { org } = await requireSession();
-  await generateDueMaintenance(org);
+  await generateDueMaintenance(org, await baseUrl());
   const db = await getDb();
   const today = todayIn(org.timezone);
   const rows = await db

@@ -6,6 +6,10 @@ Facilities management for churches. Version 1 covers:
 - **Public report form**: anyone can report a problem from a link or QR code, no login
 - **Assets** with warranty, expected life, replacement cost and a QR label per asset
 - **Scheduled maintenance**: recurring tasks open a work order shortly before they are due
+- **Vendors and dispatch**: work orders are routed to an outside vendor by trade and site. The vendor gets a
+  private link (no login) to accept, schedule, and report the work complete with photos and an invoice total.
+  Each job carries a not-to-exceed amount, and bills over it are flagged for review.
+- **Automatic dispatch** (off by default, in Settings): a new work order with a trade goes straight to the matching vendor
 - **Locations** (buildings and rooms), **team members** with admin and staff roles
 - **Multiple organizations**: every record belongs to one organization and is invisible to the others
 
@@ -28,6 +32,7 @@ Postgres database, uploaded photos and the session secret). Back that folder up.
 | --- | --- |
 | `DATABASE_URL` | Use a hosted Postgres (e.g. Supabase) instead of the embedded one. Tables are created on first start. |
 | `SESSION_SECRET` | Long random string that signs login cookies. Required with `DATABASE_URL` in production. |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Turn on email through Resend: job links to vendors, and alerts to staff for new reports and vendor updates. Without them, links are copied or sent from your own mail app. |
 | `APP_URL` | Public address, e.g. `https://facilities.example.org`. Used in QR codes. |
 | `DATA_DIR` | Where to keep the embedded database and photos. Default `./data`. |
 
@@ -36,10 +41,11 @@ Postgres database, uploaded photos and the session secret). Back that folder up.
 - `src/db/schema.ts`: the tables. After changing it run `npm run db:generate`.
 - `src/app/actions/`: everything that writes data. Each action checks the login and the organization.
 - `src/app/(app)/`: signed-in screens. `src/app/report`, `src/app/a`: public report form.
+- `src/app/v/`: the page a vendor sees from their link. `src/lib/dispatch.ts`: vendor matching and sending.
 - `src/lib/uploads.ts`: photo storage (local disk today; the one file to change for cloud storage).
 
 ## Not in version 1
 
-Email notifications, password reset by email, vendors and contracts, the capital
+Text-message alerts, password reset by email, vendor contracts and insurance tracking, approvals, the capital
 replacement forecast, AI photo intake, calendar integration and the 3D campus model.
 Photos are stored on local disk, so hosting needs a persistent disk until storage is moved to the cloud.

@@ -81,3 +81,11 @@ export function describeInterval(value: number, unit: IntervalUnit): string {
 export function isValidDate(s: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(parse(s).getTime());
 }
+
+/** "2027-01-14" or "2027-01-14T09:30" → "Jan 14, 2027 at 9:30 AM". */
+export function formatSchedule(s: string): string {
+  const [d, t] = s.split("T");
+  if (!t) return formatDate(d);
+  const [h, m] = t.split(":").map(Number);
+  return `${formatDate(d)} at ${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}

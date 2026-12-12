@@ -4,6 +4,7 @@ import { WorkOrderList } from "@/components/work-order-list";
 import { Card, Empty, PageHeader, buttonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
+import { baseUrl } from "@/lib/base-url";
 import { ACTIVE_STATUSES } from "@/lib/constants";
 import { describeInterval, dueLabel, formatDate, todayIn } from "@/lib/dates";
 import { listWorkOrders } from "@/lib/work-order-list";
@@ -15,7 +16,7 @@ const { workOrders, pmTasks, assets } = schema;
 
 export default async function Dashboard() {
   const { org, user } = await requireSession();
-  await generateDueMaintenance(org);
+  await generateDueMaintenance(org, await baseUrl());
   const db = await getDb();
   const today = todayIn(org.timezone);
   const active = and(eq(workOrders.orgId, org.id), inArray(workOrders.status, ACTIVE_STATUSES));

@@ -34,6 +34,7 @@ export async function saveTask(id: string | null, _prev: ActionState, fd: FormDa
     assetId,
     locationId,
     assignedToId: await ownedId(users, org.id, str(fd, "assignedToId")),
+    category: optional(fd, "category", 60),
     intervalValue,
     intervalUnit: oneOf(fd, "intervalUnit", INTERVAL_UNITS, "month"),
     nextDueDate,

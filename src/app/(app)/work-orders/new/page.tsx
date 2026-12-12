@@ -3,7 +3,7 @@ import { ActionForm, Submit } from "@/components/action-form";
 import { PhotoInput } from "@/components/photo-input";
 import { Card, Field, PageHeader, inputClass } from "@/components/ui";
 import { requireSession } from "@/lib/auth";
-import { PRIORITIES, PRIORITY_LABEL } from "@/lib/constants";
+import { ASSET_CATEGORIES, PRIORITIES, PRIORITY_LABEL } from "@/lib/constants";
 import { assetOptions, locationOptions, teamOptions } from "@/lib/queries";
 
 export const metadata = { title: "New work order" };
@@ -43,6 +43,14 @@ export default async function NewWorkOrder({ searchParams }: { searchParams: Pro
                 <option value="">None</option>
                 {assetList.map((a) => (
                   <option key={a.id} value={a.id}>{a.name}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Trade" hint="Leave on automatic to use the asset's category.">
+              <select name="category" defaultValue="" className={inputClass}>
+                <option value="">Automatic</option>
+                {ASSET_CATEGORIES.map((c) => (
+                  <option key={c}>{c}</option>
                 ))}
               </select>
             </Field>

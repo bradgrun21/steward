@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
+import { baseUrl } from "@/lib/base-url";
 import { PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL } from "@/lib/constants";
 import { isValidDate } from "@/lib/dates";
 import { oneOf, optional, str, type ActionState } from "@/lib/form";
@@ -55,6 +56,8 @@ export async function createWorkOrderAction(_prev: ActionState, fd: FormData): P
     createdById: user.id,
     dueDate: due || null,
     photos,
+    category: optional(fd, "category", 60),
+    base: await baseUrl(),
   });
   revalidatePath("/", "layout");
   redirect(`/work-orders/${wo.id}`);
@@ -92,6 +95,7 @@ export async function updateWorkOrder(id: string, _prev: ActionState, fd: FormDa
       priority,
       assignedToId,
       dueDate: due || null,
+      category: optional(fd, "category", 60),
       completedAt: status === "done" ? (wo.completedAt ?? new Date()) : null,
     })
     .where(eq(workOrders.id, wo.id));

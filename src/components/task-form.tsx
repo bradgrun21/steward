@@ -1,6 +1,6 @@
 import { saveTask } from "@/app/actions/maintenance";
 import type { PmTask } from "@/db/schema";
-import { INTERVAL_UNITS } from "@/lib/constants";
+import { ASSET_CATEGORIES, INTERVAL_UNITS } from "@/lib/constants";
 import type { LocationOption } from "@/lib/queries";
 import { ActionForm, Submit } from "./action-form";
 import { Field, inputClass } from "./ui";
@@ -59,6 +59,14 @@ export function TaskForm({
             <option value="">None</option>
             {assets.map((a) => (
               <option key={a.id} value={a.id}>{a.name}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Trade" hint="Used to route the work order to a vendor.">
+          <select name="category" defaultValue={task?.category ?? ""} className={inputClass}>
+            <option value="">Use the asset&apos;s category</option>
+            {ASSET_CATEGORIES.map((c) => (
+              <option key={c}>{c}</option>
             ))}
           </select>
         </Field>
