@@ -1,0 +1,147 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { and, asc, eq } from "drizzle-orm";
+import QRCode from "qrcode";
+import { WorkOrderList } from "@/components/work-order-list";
+import { Card, Detail, Empty, PageHeader, Tag, buttonClass, secondaryButtonClass } from "@/components/ui";
+import { getDb, schema } from "@/db";
+import { getAsset } from "@/lib/asset-lookup";
+import { requireSession } from "@/lib/auth";
+import { baseUrl } from "@/lib/base-url";
+import { daysBetween, describeInterval, formatDate, todayIn } from "@/lib/dates";
+import { locationOptions } from "@/lib/queries";
+import { listWorkOrders } from "@/lib/work-order-list";
+
+const { workOrders, pmTasks } = schema;
+
+export default async function AssetPage({ params }: { params: Promise<{ id: string }> }) {
+  const { org } = await requireSession();
+  const asset = await getAsset(org.id, (await params).id);
+  if (!asset) notFound();
+  const db = await getDb();
+  const today = todayIn(org.timezone);
+  const url = `${await baseUrl()}/a/${asset.code}`;
+  const [history, tasks, locs, qr] = await Promise.all([
+    listWorkOrders(org.id, { where: eq(workOrders.assetId, asset.id), limit: 50 }),
+    db
+      .select()
+      .from(pmTasks)
+      .where(and(eq(pmTasks.assetId, asset.id), eq(pmTasks.orgId, org.id)))
+      .orderBy(asc(pmTasks.nextDueDate)),
+    locationOptions(org.id),
+    QRCode.toDataURL(url, { margin: 1, width: 320 }),
+  ]);
+  const location = locs.find((l) => l.id === asset.locationId)?.label;
+
+  const ageYears = asset.installDate ? daysBetween(asset.installDate, today) / 365.25 : null;
+  const remaining = ageYears !== null && asset.expectedLifeYears ? asset.expectedLifeYears - ageYears : null;
+  const inWarranty = asset.warrantyExpires ? asset.warrantyExpires >= today : null;
+
+  return (
+    <>
+      <PageHeader
+        back={{ href: "/assets", label: "Assets" }}
+        title={asset.name}
+        subtitle={
+          <span className="flex flex-wrap items-center gap-2">
+            <Tag>{asset.category}</Tag>
+            {asset.status === "retired" && <Tag>Retired</Tag>}
+            {location && <span>{location}</span>}
+          </span>
+        }
+        action={
+          <>
+            <Link href={`/assets/${asset.id}/edit`} className={secondaryButtonClass}>Edit</Link>
+            <Link href={`/work-orders/new?asset=${asset.id}`} className={buttonClass}>New work order</Link>
+          </>
+        }
+      />
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="min-w-0 space-y-6 lg:col-span-2">
+          <Card className="p-5">
+            {asset.photo && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={`/files/${asset.photo}`} alt={asset.name} className="mb-4 max-h-64 w-full rounded-lg object-cover" />
+            )}
+            <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+              <Detail label="Manufacturer">{asset.manufacturer}</Detail>
+              <Detail label="Model">{asset.model}</Detail>
+              <Detail label="Serial number">{asset.serialNumber}</Detail>
+              <Detail label="Installed">
+                {asset.installDate && (
+                  <>
+                    {formatDate(asset.installDate)}
+                    {ageYears !== null && ageYears >= 0 && <span className="text-slate-500"> ({ageYears.toFixed(1)} yrs)</span>}
+                  </>
+                )}
+              </Detail>
+              <Detail label="Warranty">
+                {asset.warrantyExpires && (
+                  <span className={inWarranty ? "font-medium text-emerald-700" : "text-slate-600"}>
+                    {inWarranty ? "Covered until " : "Expired "}
+                    {formatDate(asset.warrantyExpires)}
+                  </span>
+                )}
+              </Detail>
+              <Detail label="Expected life">
+                {asset.expectedLifeYears !== null && (
+                  <>
+                    {asset.expectedLifeYears} yrs
+                    {remaining !== null && (
+                      <span className={remaining < 2 ? "font-medium text-red-700" : "text-slate-500"}>
+                        {remaining > 0 ? ` (about ${Math.ceil(remaining)} left)` : " (past due)"}
+                      </span>
+                    )}
+                  </>
+                )}
+              </Detail>
+              <Detail label="Replacement cost">
+                {asset.replacementCost !== null && `$${asset.replacementCost.toLocaleString("en-US")}`}
+              </Detail>
+            </dl>
+            {asset.notes && <p className="mt-4 whitespace-pre-wrap border-t border-slate-100 pt-4 text-sm text-slate-700">{asset.notes}</p>}
+          </Card>
+
+          <section>
+            <h2 className="mb-2 font-semibold text-slate-900">Scheduled maintenance</h2>
+            {tasks.length ? (
+              <Card className="divide-y divide-slate-100">
+                {tasks.map((t) => (
+                  <Link key={t.id} href={`/maintenance/${t.id}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50">
+                    <span className="truncate font-medium text-slate-900">{t.title}</span>
+                    <span className="shrink-0 text-sm text-slate-500">
+                      {describeInterval(t.intervalValue, t.intervalUnit)} · next {formatDate(t.nextDueDate)}
+                    </span>
+                  </Link>
+                ))}
+              </Card>
+            ) : (
+              <Empty title="Nothing scheduled">
+                <Link href={`/maintenance/new?asset=${asset.id}`} className="font-medium text-brand hover:underline">
+                  Add a recurring task for this asset
+                </Link>
+              </Empty>
+            )}
+          </section>
+
+          <section>
+            <h2 className="mb-2 font-semibold text-slate-900">Service history</h2>
+            {history.length ? <WorkOrderList rows={history} today={today} /> : <Empty title="No work orders yet" />}
+          </section>
+        </div>
+
+        <Card className="h-fit p-5 text-center">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={qr} alt={`QR code for ${asset.name}`} width={200} height={200} className="mx-auto" />
+          <p className="mt-2 font-mono text-lg font-semibold tracking-widest">{asset.code}</p>
+          <p className="mt-2 text-sm text-slate-500">
+            Stick this label on the equipment. Anyone who scans it can report a problem with it, no login needed.
+          </p>
+          <Link href={`/assets/labels?id=${asset.id}`} className={`${secondaryButtonClass} mt-4 w-full`}>
+            Print this label
+          </Link>
+        </Card>
+      </div>
+    </>
+  );
+}

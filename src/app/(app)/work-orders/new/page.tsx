@@ -1,0 +1,76 @@
+import { createWorkOrderAction } from "@/app/actions/work-orders";
+import { ActionForm, Submit } from "@/components/action-form";
+import { PhotoInput } from "@/components/photo-input";
+import { Card, Field, PageHeader, inputClass } from "@/components/ui";
+import { requireSession } from "@/lib/auth";
+import { PRIORITIES, PRIORITY_LABEL } from "@/lib/constants";
+import { assetOptions, locationOptions, teamOptions } from "@/lib/queries";
+
+export const metadata = { title: "New work order" };
+
+export default async function NewWorkOrder({ searchParams }: { searchParams: Promise<{ asset?: string }> }) {
+  const { org } = await requireSession();
+  const [locs, team, assetList, sp] = await Promise.all([
+    locationOptions(org.id),
+    teamOptions(org.id),
+    assetOptions(org.id),
+    searchParams,
+  ]);
+  const preset = assetList.find((a) => a.id === sp.asset);
+
+  return (
+    <>
+      <PageHeader title="New work order" back={{ href: "/work-orders", label: "Work orders" }} />
+      <Card className="p-5">
+        <ActionForm action={createWorkOrderAction} className="space-y-4">
+          <Field label="What needs doing?">
+            <input name="title" required maxLength={200} placeholder="e.g. Leak under the kitchen sink" className={inputClass} />
+          </Field>
+          <Field label="Details">
+            <textarea name="description" rows={4} className={inputClass} />
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Location">
+              <select name="locationId" defaultValue={preset?.locationId ?? ""} className={inputClass}>
+                <option value="">Not set</option>
+                {locs.map((l) => (
+                  <option key={l.id} value={l.id}>{l.label}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Asset">
+              <select name="assetId" defaultValue={preset?.id ?? ""} className={inputClass}>
+                <option value="">None</option>
+                {assetList.map((a) => (
+                  <option key={a.id} value={a.id}>{a.name}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Priority">
+              <select name="priority" defaultValue="normal" className={inputClass}>
+                {PRIORITIES.map((p) => (
+                  <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Assign to">
+              <select name="assignedToId" defaultValue="" className={inputClass}>
+                <option value="">Unassigned</option>
+                {team.map((t) => (
+                  <option key={t.id} value={t.id}>{t.name}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Due date">
+              <input name="dueDate" type="date" className={inputClass} />
+            </Field>
+          </div>
+          <PhotoInput name="photos" />
+          <div>
+            <Submit>Create work order</Submit>
+          </div>
+        </ActionForm>
+      </Card>
+    </>
+  );
+}

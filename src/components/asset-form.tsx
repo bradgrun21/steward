@@ -1,0 +1,71 @@
+import { saveAsset } from "@/app/actions/assets";
+import type { Asset } from "@/db/schema";
+import { ASSET_CATEGORIES } from "@/lib/constants";
+import type { LocationOption } from "@/lib/queries";
+import { ActionForm, Submit } from "./action-form";
+import { PhotoInput } from "./photo-input";
+import { Field, inputClass } from "./ui";
+
+export function AssetForm({ asset, locations }: { asset?: Asset; locations: LocationOption[] }) {
+  const categories = asset && !ASSET_CATEGORIES.includes(asset.category) ? [asset.category, ...ASSET_CATEGORIES] : ASSET_CATEGORIES;
+  return (
+    <ActionForm action={saveAsset.bind(null, asset?.id ?? null)} className="space-y-4">
+      <Field label="Name">
+        <input name="name" required maxLength={200} defaultValue={asset?.name} placeholder="e.g. Rooftop unit 3 (Sanctuary)" className={inputClass} />
+      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Category">
+          <select name="category" defaultValue={asset?.category ?? "HVAC"} className={inputClass}>
+            {categories.map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Location">
+          <select name="locationId" defaultValue={asset?.locationId ?? ""} className={inputClass}>
+            <option value="">Not set</option>
+            {locations.map((l) => (
+              <option key={l.id} value={l.id}>{l.label}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Manufacturer">
+          <input name="manufacturer" maxLength={120} defaultValue={asset?.manufacturer ?? ""} className={inputClass} />
+        </Field>
+        <Field label="Model">
+          <input name="model" maxLength={120} defaultValue={asset?.model ?? ""} className={inputClass} />
+        </Field>
+        <Field label="Serial number">
+          <input name="serialNumber" maxLength={120} defaultValue={asset?.serialNumber ?? ""} className={inputClass} />
+        </Field>
+        <Field label="Installed">
+          <input name="installDate" type="date" defaultValue={asset?.installDate ?? ""} className={inputClass} />
+        </Field>
+        <Field label="Warranty expires">
+          <input name="warrantyExpires" type="date" defaultValue={asset?.warrantyExpires ?? ""} className={inputClass} />
+        </Field>
+        <Field label="Expected life (years)">
+          <input name="expectedLifeYears" type="number" min={0} max={200} defaultValue={asset?.expectedLifeYears ?? ""} className={inputClass} />
+        </Field>
+        <Field label="Replacement cost ($)" hint="A rough figure is fine. It feeds the replacement forecast.">
+          <input name="replacementCost" inputMode="numeric" defaultValue={asset?.replacementCost ?? ""} className={inputClass} />
+        </Field>
+        {asset && (
+          <Field label="Status">
+            <select name="status" defaultValue={asset.status} className={inputClass}>
+              <option value="active">In service</option>
+              <option value="retired">Retired</option>
+            </select>
+          </Field>
+        )}
+      </div>
+      <Field label="Notes" hint="Filter sizes, shutoff locations, who services it.">
+        <textarea name="notes" rows={3} defaultValue={asset?.notes ?? ""} className={inputClass} />
+      </Field>
+      <PhotoInput name="photo" multiple={false} label={asset?.photo ? "Replace photo" : "Add a photo"} />
+      <div>
+        <Submit>{asset ? "Save changes" : "Add asset"}</Submit>
+      </div>
+    </ActionForm>
+  );
+}

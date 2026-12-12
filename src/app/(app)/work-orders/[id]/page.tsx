@@ -1,0 +1,172 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { and, asc, eq } from "drizzle-orm";
+import { addComment, updateWorkOrder } from "@/app/actions/work-orders";
+import { ActionForm, Submit } from "@/components/action-form";
+import { PhotoInput } from "@/components/photo-input";
+import { Card, Detail, Field, PageHeader, PriorityBadge, StatusBadge, inputClass } from "@/components/ui";
+import { getDb, schema } from "@/db";
+import { requireSession } from "@/lib/auth";
+import { PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL } from "@/lib/constants";
+import { formatDateTime } from "@/lib/dates";
+import { locationOptions, teamOptions } from "@/lib/queries";
+
+const { workOrders, workOrderEvents, users, assets } = schema;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export default async function WorkOrderPage({ params }: { params: Promise<{ id: string }> }) {
+  const { org } = await requireSession();
+  const { id } = await params;
+  if (!UUID.test(id)) notFound();
+  const db = await getDb();
+  const [row] = await db
+    .select({ wo: workOrders, asset: assets })
+    .from(workOrders)
+    .leftJoin(assets, eq(assets.id, workOrders.assetId))
+    .where(and(eq(workOrders.id, id), eq(workOrders.orgId, org.id)));
+  if (!row) notFound();
+  const { wo, asset } = row;
+  const [events, team, locs] = await Promise.all([
+    db
+      .select({ e: workOrderEvents, who: users.name })
+      .from(workOrderEvents)
+      .leftJoin(users, eq(users.id, workOrderEvents.userId))
+      .where(eq(workOrderEvents.workOrderId, wo.id))
+      .orderBy(asc(workOrderEvents.createdAt)),
+    teamOptions(org.id),
+    locationOptions(org.id),
+  ]);
+  const location = locs.find((l) => l.id === wo.locationId)?.label;
+
+  return (
+    <>
+      <PageHeader
+        back={{ href: "/work-orders", label: "Work orders" }}
+        title={
+          <>
+            <span className="mr-2 font-mono text-lg font-normal text-slate-400">#{wo.number}</span>
+            {wo.title}
+          </>
+        }
+        subtitle={
+          <span className="flex flex-wrap items-center gap-2">
+            <StatusBadge status={wo.status} />
+            <PriorityBadge priority={wo.priority} />
+            <span>Opened {formatDateTime(wo.createdAt, org.timezone)}</span>
+          </span>
+        }
+      />
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="min-w-0 space-y-6 lg:col-span-2">
+          <Card className="p-5">
+            {wo.description ? (
+              <p className="whitespace-pre-wrap text-sm text-slate-800">{wo.description}</p>
+            ) : (
+              <p className="text-sm text-slate-500">No details were given.</p>
+            )}
+            {wo.photos.length > 0 && (
+              <div className="mt-4 flex flex-wrap gap-2">
+                {wo.photos.map((p) => (
+                  <a key={p} href={`/files/${p}`} target="_blank" rel="noreferrer">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={`/files/${p}`} alt="Work order photo" className="h-28 w-28 rounded-lg border border-slate-200 object-cover" />
+                  </a>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          <section>
+            <h2 className="mb-2 font-semibold text-slate-900">Activity</h2>
+            <Card className="divide-y divide-slate-100">
+              {events.map(({ e, who }) => (
+                <div key={e.id} className="px-4 py-3">
+                  <p className="text-xs text-slate-500">
+                    {who ?? (e.type === "created" && wo.source !== "staff" ? "System" : "Someone")} ·{" "}
+                    {formatDateTime(e.createdAt, org.timezone)}
+                  </p>
+                  <p className={`mt-0.5 whitespace-pre-wrap text-sm ${e.type === "comment" ? "text-slate-900" : "text-slate-600"}`}>
+                    {e.body ?? "Opened this work order"}
+                  </p>
+                </div>
+              ))}
+              <div className="p-4">
+                <ActionForm key={events.length} action={addComment.bind(null, wo.id)} className="space-y-3">
+                  <textarea name="body" rows={2} placeholder="Add a note…" aria-label="Add a note" className={inputClass} />
+                  <div className="flex flex-wrap items-center gap-3">
+                    <PhotoInput name="photos" />
+                    <Submit variant="secondary">Add note</Submit>
+                  </div>
+                </ActionForm>
+              </div>
+            </Card>
+          </section>
+        </div>
+
+        <div className="space-y-6">
+          <Card className="p-5">
+            <ActionForm
+              key={`${wo.status}|${wo.priority}|${wo.assignedToId}|${wo.dueDate}`}
+              action={updateWorkOrder.bind(null, wo.id)}
+              className="space-y-4"
+            >
+              <Field label="Status">
+                <select name="status" defaultValue={wo.status} className={inputClass}>
+                  {STATUSES.map((s) => (
+                    <option key={s} value={s}>{STATUS_LABEL[s]}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Priority">
+                <select name="priority" defaultValue={wo.priority} className={inputClass}>
+                  {PRIORITIES.map((p) => (
+                    <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Assigned to">
+                <select name="assignedToId" defaultValue={wo.assignedToId ?? ""} className={inputClass}>
+                  <option value="">Unassigned</option>
+                  {team.map((t) => (
+                    <option key={t.id} value={t.id}>{t.name}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Due date">
+                <input name="dueDate" type="date" defaultValue={wo.dueDate ?? ""} className={inputClass} />
+              </Field>
+              <Submit className="w-full">Save changes</Submit>
+            </ActionForm>
+          </Card>
+          <Card className="p-5">
+            <dl className="space-y-3">
+              <Detail label="Location">{location}</Detail>
+              <Detail label="Asset">
+                {asset && (
+                  <Link href={`/assets/${asset.id}`} className="font-medium text-brand hover:underline">
+                    {asset.name}
+                  </Link>
+                )}
+              </Detail>
+              {wo.source === "public" && (
+                <Detail label="Reported by">
+                  {wo.reporterName || "Not given"}
+                  {wo.reporterContact && <span className="block text-slate-600">{wo.reporterContact}</span>}
+                </Detail>
+              )}
+              {wo.pmTaskId && (
+                <Detail label="From schedule">
+                  <Link href={`/maintenance/${wo.pmTaskId}`} className="font-medium text-brand hover:underline">
+                    View recurring task
+                  </Link>
+                </Detail>
+              )}
+              {wo.completedAt && <Detail label="Completed">{formatDateTime(wo.completedAt, org.timezone)}</Detail>}
+            </dl>
+          </Card>
+        </div>
+      </div>
+    </>
+  );
+}

@@ -1,0 +1,48 @@
+import { and, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
+import { getDb, schema } from "@/db";
+import { ACTIVE_STATUSES } from "./constants";
+import { locationOptions } from "./queries";
+
+const { workOrders, users, assets } = schema;
+
+export const priorityRank = sql`case ${workOrders.priority} when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end`;
+
+export type WorkOrderRow = Awaited<ReturnType<typeof listWorkOrders>>[number];
+
+export async function listWorkOrders(
+  orgId: string,
+  opts: { view?: "active" | "mine" | "done" | "all"; userId?: string; q?: string; where?: SQL; limit?: number } = {},
+) {
+  const db = await getDb();
+  const conds: (SQL | undefined)[] = [eq(workOrders.orgId, orgId), opts.where];
+  const view = opts.view ?? "all";
+  if (view === "active") conds.push(inArray(workOrders.status, ACTIVE_STATUSES));
+  if (view === "mine" && opts.userId)
+    conds.push(inArray(workOrders.status, ACTIVE_STATUSES), eq(workOrders.assignedToId, opts.userId));
+  if (view === "done") conds.push(inArray(workOrders.status, ["done", "cancelled"]));
+  if (opts.q) {
+    const like = `%${opts.q.replace(/[%_\\]/g, "\\$&")}%`;
+    const n = Number(opts.q.replace(/^#/, ""));
+    conds.push(
+      or(
+        ilike(workOrders.title, like),
+        ilike(workOrders.description, like),
+        Number.isInteger(n) && n > 0 ? eq(workOrders.number, n) : undefined,
+      ),
+    );
+  }
+  const rows = await db
+    .select({ wo: workOrders, assignee: users.name, asset: assets.name })
+    .from(workOrders)
+    .leftJoin(users, eq(users.id, workOrders.assignedToId))
+    .leftJoin(assets, eq(assets.id, workOrders.assetId))
+    .where(and(...conds))
+    .orderBy(
+      ...(view === "done" || view === "all"
+        ? [desc(workOrders.createdAt)]
+        : [priorityRank, sql`${workOrders.dueDate} asc nulls last`, desc(workOrders.createdAt)]),
+    )
+    .limit(opts.limit ?? 200);
+  const locs = new Map((await locationOptions(orgId)).map((l) => [l.id, l.label]));
+  return rows.map((r) => ({ ...r, location: r.wo.locationId ? (locs.get(r.wo.locationId) ?? null) : null }));
+}

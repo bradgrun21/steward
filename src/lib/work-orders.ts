@@ -1,0 +1,118 @@
+import { and, eq, inArray, lte, sql } from "drizzle-orm";
+import { getDb, schema } from "@/db";
+import type { Organization } from "@/db/schema";
+import { ACTIVE_STATUSES, type Priority } from "./constants";
+import { addDays, addInterval, todayIn } from "./dates";
+
+const { organizations, workOrders, workOrderEvents, pmTasks } = schema;
+
+type NewWorkOrder = {
+  orgId: string;
+  title: string;
+  description?: string | null;
+  priority?: Priority;
+  source: "staff" | "public" | "pm";
+  locationId?: string | null;
+  assetId?: string | null;
+  pmTaskId?: string | null;
+  assignedToId?: string | null;
+  createdById?: string | null;
+  reporterName?: string | null;
+  reporterContact?: string | null;
+  photos?: string[];
+  dueDate?: string | null;
+};
+
+export async function createWorkOrder(input: NewWorkOrder) {
+  const db = await getDb();
+  return db.transaction(async (tx) => {
+    // Claim the next number for this organisation.
+    const [{ number }] = await tx
+      .update(organizations)
+      .set({ nextWorkOrderNumber: sql`${organizations.nextWorkOrderNumber} + 1` })
+      .where(eq(organizations.id, input.orgId))
+      .returning({ number: sql<number>`${organizations.nextWorkOrderNumber} - 1` });
+    const [wo] = await tx
+      .insert(workOrders)
+      .values({ ...input, number, photos: input.photos ?? [] })
+      .returning();
+    await tx.insert(workOrderEvents).values({
+      orgId: input.orgId,
+      workOrderId: wo.id,
+      userId: input.createdById ?? null,
+      type: "created",
+      body:
+        input.source === "public"
+          ? `Reported by ${input.reporterName || "a visitor"} using the public form`
+          : input.source === "pm"
+            ? "Opened automatically from the maintenance schedule"
+            : null,
+    });
+    return wo;
+  });
+}
+
+/**
+ * Opens a work order for every scheduled task that is coming due and does not
+ * already have one open. Safe to call often.
+ */
+export async function generateDueMaintenance(org: Organization): Promise<number> {
+  const db = await getDb();
+  const today = todayIn(org.timezone);
+  const candidates = await db
+    .select()
+    .from(pmTasks)
+    .where(
+      and(
+        eq(pmTasks.orgId, org.id),
+        eq(pmTasks.active, true),
+        // widest possible lead window; the exact check is below
+        lte(pmTasks.nextDueDate, addDays(today, 366)),
+      ),
+    );
+  const due = candidates.filter((t) => addDays(t.nextDueDate, -t.leadDays) <= today);
+  if (due.length === 0) return 0;
+  const open = await db
+    .select({ pmTaskId: workOrders.pmTaskId })
+    .from(workOrders)
+    .where(
+      and(
+        eq(workOrders.orgId, org.id),
+        inArray(workOrders.status, ACTIVE_STATUSES),
+        inArray(
+          workOrders.pmTaskId,
+          due.map((t) => t.id),
+        ),
+      ),
+    );
+  const hasOpen = new Set(open.map((o) => o.pmTaskId));
+  let created = 0;
+  for (const t of due) {
+    if (hasOpen.has(t.id)) continue;
+    await createWorkOrder({
+      orgId: org.id,
+      title: t.title,
+      description: t.instructions,
+      source: "pm",
+      pmTaskId: t.id,
+      assetId: t.assetId,
+      locationId: t.locationId,
+      assignedToId: t.assignedToId,
+      dueDate: t.nextDueDate,
+    });
+    created++;
+  }
+  return created;
+}
+
+/** When a scheduled work order is finished, move the schedule forward. */
+export async function advanceSchedule(org: Organization, pmTaskId: string) {
+  const db = await getDb();
+  const [task] = await db
+    .select()
+    .from(pmTasks)
+    .where(and(eq(pmTasks.id, pmTaskId), eq(pmTasks.orgId, org.id)));
+  if (!task) return;
+  const next = addInterval(todayIn(org.timezone), task.intervalValue, task.intervalUnit);
+  await db.update(pmTasks).set({ nextDueDate: next }).where(eq(pmTasks.id, task.id));
+}

@@ -1,0 +1,90 @@
+// Fills an empty database with a sample organisation so the app can be tried
+// out. Run with: npm run seed   (stop the dev server first)
+import bcrypt from "bcryptjs";
+import { getDb, schema } from "@/db";
+import { newAssetCode } from "@/lib/asset-code";
+import { addDays, todayIn } from "@/lib/dates";
+import { createWorkOrder } from "@/lib/work-orders";
+
+const { organizations, users, locations, assets, pmTasks, workOrders } = schema;
+
+async function main() {
+  const db = await getDb();
+  if ((await db.select().from(organizations).limit(1)).length) {
+    console.log("Database already has data; nothing to do.");
+    return;
+  }
+  const tz = "America/Phoenix";
+  const today = todayIn(tz);
+  const [org] = await db
+    .insert(organizations)
+    .values({ name: "Demo Community Church", slug: "demo", timezone: tz })
+    .returning();
+  const hash = await bcrypt.hash("demo-password", 11);
+  const [admin, tech] = await db
+    .insert(users)
+    .values([
+      { orgId: org.id, name: "Alex Rivera", email: "admin@example.com", passwordHash: hash, role: "admin" },
+      { orgId: org.id, name: "Sam Lee", email: "sam@example.com", passwordHash: hash, role: "staff" },
+    ])
+    .returning();
+
+  const loc = async (name: string, parentId?: string) =>
+    (await db.insert(locations).values({ orgId: org.id, name, parentId }).returning())[0].id;
+  const worship = await loc("Worship Center");
+  const sanctuary = await loc("Sanctuary", worship);
+  const lobby = await loc("Lobby", worship);
+  const roof = await loc("Roof", worship);
+  const kids = await loc("Children's Building");
+  const nursery = await loc("Nursery", kids);
+  const kitchen = await loc("Kitchen", await loc("Fellowship Hall"));
+  const grounds = await loc("Parking lot & grounds");
+
+  const asset = async (v: Omit<typeof assets.$inferInsert, "orgId" | "code">) =>
+    (await db.insert(assets).values({ ...v, orgId: org.id, code: await newAssetCode() }).returning())[0].id;
+  const rtu1 = await asset({
+    name: "Rooftop unit 1 (Sanctuary)", category: "HVAC", locationId: roof, manufacturer: "Trane", model: "YSC120",
+    installDate: "2012-05-14", expectedLifeYears: 18, replacementCost: 28000,
+    notes: "Filters: 20x25x2, qty 6. Disconnect is on the unit, north side.",
+  });
+  const rtu2 = await asset({
+    name: "Rooftop unit 2 (Lobby)", category: "HVAC", locationId: roof, manufacturer: "Trane", model: "YSC072",
+    installDate: "2019-09-03", warrantyExpires: addDays(today, 240), expectedLifeYears: 18, replacementCost: 16500,
+  });
+  const heater = await asset({
+    name: "Water heater (Kitchen)", category: "Plumbing", locationId: kitchen, manufacturer: "Rheem", model: "G100-200",
+    installDate: "2016-02-20", expectedLifeYears: 12, replacementCost: 7200,
+  });
+  await asset({
+    name: "Fire alarm panel", category: "Fire & life safety", locationId: lobby, manufacturer: "Notifier", model: "NFS-320",
+    installDate: "2014-08-01", expectedLifeYears: 20, replacementCost: 12000,
+  });
+  const dishwasher = await asset({
+    name: "Commercial dishwasher", category: "Kitchen", locationId: kitchen, manufacturer: "Hobart", model: "AM15",
+    installDate: "2021-03-11", expectedLifeYears: 15, replacementCost: 9800,
+  });
+  await asset({
+    name: "Main audio console", category: "Audio / video / lighting", locationId: sanctuary, manufacturer: "Allen & Heath", model: "dLive S5000",
+    installDate: "2020-01-15", expectedLifeYears: 10, replacementCost: 22000,
+  });
+
+  await db.insert(pmTasks).values([
+    { orgId: org.id, title: "Replace HVAC filters, rooftop unit 1", instructions: "6 filters, 20x25x2. Write the date on each.", assetId: rtu1, locationId: roof, assignedToId: tech.id, intervalValue: 3, intervalUnit: "month", nextDueDate: addDays(today, 4), leadDays: 7 },
+    { orgId: org.id, title: "Replace HVAC filters, rooftop unit 2", assetId: rtu2, locationId: roof, assignedToId: tech.id, intervalValue: 3, intervalUnit: "month", nextDueDate: addDays(today, 32), leadDays: 7 },
+    { orgId: org.id, title: "Monthly fire extinguisher check", instructions: "Check gauge, pin and tag on every extinguisher. Initial the tag.", intervalValue: 1, intervalUnit: "month", nextDueDate: addDays(today, -2), leadDays: 5 },
+    { orgId: org.id, title: "Annual backflow test", instructions: "Schedule the certified tester; file the report with the city.", locationId: grounds, intervalValue: 1, intervalUnit: "year", nextDueDate: addDays(today, 75), leadDays: 30 },
+    { orgId: org.id, title: "Flush water heater", assetId: heater, locationId: kitchen, intervalValue: 6, intervalUnit: "month", nextDueDate: addDays(today, 110), leadDays: 14 },
+  ]);
+
+  await createWorkOrder({ orgId: org.id, title: "Water stain on ceiling near stage left", description: "About the size of a dinner plate. Showed up after Tuesday's rain.", priority: "urgent", source: "staff", locationId: sanctuary, createdById: admin.id, assignedToId: tech.id, dueDate: addDays(today, 1) });
+  await createWorkOrder({ orgId: org.id, title: "Dishwasher not draining", priority: "high", source: "public", assetId: dishwasher, locationId: kitchen, reporterName: "Jordan (kitchen team)", reporterContact: "555-0142" });
+  await createWorkOrder({ orgId: org.id, title: "Two parking lot lights out, row C", source: "staff", locationId: grounds, createdById: admin.id, dueDate: addDays(today, -3) });
+  await createWorkOrder({ orgId: org.id, title: "Changing table strap is frayed", source: "public", locationId: nursery, reporterName: "Pat", priority: "normal" });
+  const done = await createWorkOrder({ orgId: org.id, title: "Lobby door closer slamming", source: "staff", locationId: lobby, createdById: tech.id, assignedToId: tech.id });
+  const { eq } = await import("drizzle-orm");
+  await db.update(workOrders).set({ status: "done", completedAt: new Date() }).where(eq(workOrders.id, done.id));
+
+  console.log("Sample data loaded. Sign in as admin@example.com / demo-password");
+}
+
+main().then(() => process.exit(0), (e) => { console.error(e); process.exit(1); });

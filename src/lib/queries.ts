@@ -1,0 +1,59 @@
+import { and, asc, eq } from "drizzle-orm";
+import { getDb, schema } from "@/db";
+import type { Location } from "@/db/schema";
+
+const { locations, users, assets } = schema;
+
+export type LocationOption = { id: string; label: string; parentId: string | null; name: string };
+
+/** All locations for an organisation as "Building › Room" labels, sorted. */
+export async function locationOptions(orgId: string): Promise<LocationOption[]> {
+  const db = await getDb();
+  const rows: Location[] = await db.select().from(locations).where(eq(locations.orgId, orgId));
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return rows
+    .map((r) => {
+      const parent = r.parentId ? byId.get(r.parentId) : undefined;
+      return {
+        id: r.id,
+        name: r.name,
+        parentId: r.parentId,
+        label: parent ? `${parent.name} › ${r.name}` : r.name,
+      };
+    })
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
+
+export async function teamOptions(orgId: string) {
+  const db = await getDb();
+  return db
+    .select({ id: users.id, name: users.name })
+    .from(users)
+    .where(and(eq(users.orgId, orgId), eq(users.active, true)))
+    .orderBy(asc(users.name));
+}
+
+export async function assetOptions(orgId: string) {
+  const db = await getDb();
+  return db
+    .select({ id: assets.id, name: assets.name, locationId: assets.locationId })
+    .from(assets)
+    .where(and(eq(assets.orgId, orgId), eq(assets.status, "active")))
+    .orderBy(asc(assets.name));
+}
+
+/** Returns the id only if it belongs to this organisation, otherwise null. */
+export async function ownedId(
+  table: typeof locations | typeof users | typeof assets,
+  orgId: string,
+  id: string | null | undefined,
+): Promise<string | null> {
+  if (!id || !/^[0-9a-f-]{36}$/.test(id)) return null;
+  const db = await getDb();
+  const rows = await db
+    .select({ id: table.id })
+    .from(table)
+    .where(and(eq(table.id, id), eq(table.orgId, orgId)))
+    .limit(1);
+  return rows[0]?.id ?? null;
+}

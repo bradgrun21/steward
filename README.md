@@ -1,36 +1,45 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Steward
 
-## Getting Started
+Facilities management for churches. Version 1 covers:
 
-First, run the development server:
+- **Work orders** with photos, priority, assignment, due dates and an activity log
+- **Public report form**: anyone can report a problem from a link or QR code, no login
+- **Assets** with warranty, expected life, replacement cost and a QR label per asset
+- **Scheduled maintenance**: recurring tasks open a work order shortly before they are due
+- **Locations** (buildings and rooms), **team members** with admin and staff roles
+- **Multiple organizations**: every record belongs to one organization and is invisible to the others
+
+"Steward" is a working name. Change it in `src/lib/constants.ts`.
+
+## Run it
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run seed     # optional sample data: admin@example.com / demo-password
+npm run dev      # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+With no configuration the app stores everything in `./data` (an embedded
+Postgres database, uploaded photos and the session secret). Back that folder up.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Settings (environment variables)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | Use a hosted Postgres (e.g. Supabase) instead of the embedded one. Tables are created on first start. |
+| `SESSION_SECRET` | Long random string that signs login cookies. Required with `DATABASE_URL` in production. |
+| `APP_URL` | Public address, e.g. `https://facilities.example.org`. Used in QR codes. |
+| `DATA_DIR` | Where to keep the embedded database and photos. Default `./data`. |
 
-## Learn More
+## Layout
 
-To learn more about Next.js, take a look at the following resources:
+- `src/db/schema.ts`: the tables. After changing it run `npm run db:generate`.
+- `src/app/actions/`: everything that writes data. Each action checks the login and the organization.
+- `src/app/(app)/`: signed-in screens. `src/app/report`, `src/app/a`: public report form.
+- `src/lib/uploads.ts`: photo storage (local disk today; the one file to change for cloud storage).
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Not in version 1
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Email notifications, password reset by email, vendors and contracts, the capital
+replacement forecast, AI photo intake, calendar integration and the 3D campus model.
+Photos are stored on local disk, so hosting needs a persistent disk until storage is moved to the cloud.

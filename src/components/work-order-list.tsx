@@ -1,0 +1,45 @@
+import Link from "next/link";
+import { ACTIVE_STATUSES } from "@/lib/constants";
+import { dueLabel } from "@/lib/dates";
+import type { WorkOrderRow } from "@/lib/work-order-list";
+import { Card, PriorityBadge, StatusBadge, Tag } from "./ui";
+
+export function WorkOrderList({ rows, today }: { rows: WorkOrderRow[]; today: string }) {
+  return (
+    <Card className="divide-y divide-slate-100 overflow-hidden">
+      {rows.map(({ wo, assignee, asset, location }) => {
+        const active = ACTIVE_STATUSES.includes(wo.status);
+        const overdue = active && wo.dueDate !== null && wo.dueDate < today;
+        return (
+          <Link key={wo.id} href={`/work-orders/${wo.id}`} className="block px-4 py-3 hover:bg-slate-50">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="line-clamp-2 font-semibold text-slate-900 sm:line-clamp-1">
+                  <span className="mr-2 font-mono text-xs font-normal text-slate-400">#{wo.number}</span>
+                  {wo.title}
+                </p>
+                <p className="mt-0.5 truncate text-sm text-slate-500">
+                  {[location, asset, assignee ? `Assigned to ${assignee}` : active ? "Unassigned" : null]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              </div>
+              <div className="flex shrink-0 flex-col items-end gap-1">
+                <div className="flex gap-1">
+                  <PriorityBadge priority={wo.priority} />
+                  <StatusBadge status={wo.status} />
+                </div>
+                {active && wo.dueDate && (
+                  <span className={`text-xs ${overdue ? "font-semibold text-red-700" : "text-slate-500"}`}>
+                    {dueLabel(wo.dueDate, today)}
+                  </span>
+                )}
+                {wo.source === "public" && wo.status === "open" && <Tag>New report</Tag>}
+              </div>
+            </div>
+          </Link>
+        );
+      })}
+    </Card>
+  );
+}
