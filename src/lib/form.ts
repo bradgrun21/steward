@@ -26,6 +26,14 @@ export function cents(fd: FormData, key: string): number | null {
   return Number.isFinite(n) && n >= 0 && n < 20_000_000 ? Math.round(n * 100) : null;
 }
 
+/**
+ * Reads an "Active" checkbox that sits after a hidden "off" field. A form
+ * without the field (adding something new) counts as on.
+ */
+export function stillOn(fd: FormData, key: string): boolean {
+  return !fd.has(key) || fd.getAll(key).includes("on");
+}
+
 export function oneOf<T extends string>(fd: FormData, key: string, allowed: readonly T[], fallback: T): T {
   const v = str(fd, key) as T;
   return allowed.includes(v) ? v : fallback;

@@ -37,6 +37,7 @@ const ICONS: Record<string, React.ReactNode> = {
 const ITEMS: { href: string; label: string; short: string; icon: string; desktopOnly?: boolean }[] = [
   { href: "/dashboard", label: "Dashboard", short: "Home", icon: "dashboard" },
   { href: "/work-orders", label: "Work orders", short: "Work", icon: "work" },
+  { href: "/calendar", label: "Calendar", short: "Calendar", icon: "maintenance", desktopOnly: true },
   { href: "/walkthroughs", label: "Walkthroughs", short: "Walk", icon: "walk" },
   { href: "/assets", label: "Assets", short: "Assets", icon: "assets" },
   { href: "/maintenance", label: "Maintenance", short: "Upkeep", icon: "maintenance", desktopOnly: true },

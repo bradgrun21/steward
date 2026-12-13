@@ -2,6 +2,7 @@ import { saveTask } from "@/app/actions/maintenance";
 import type { PmTask } from "@/db/schema";
 import { ASSET_CATEGORIES, INTERVAL_UNITS } from "@/lib/constants";
 import type { LocationOption } from "@/lib/queries";
+import { REMINDER_OPTIONS } from "@/lib/reminders";
 import { ActionForm, Submit } from "./action-form";
 import { Field, inputClass } from "./ui";
 
@@ -12,10 +13,12 @@ export function TaskForm({
   team,
   presetAssetId,
   preset,
+  vendors = [],
   today,
 }: {
   task?: PmTask;
   preset?: Partial<PmTask>;
+  vendors?: { id: string; name: string }[];
   locations: LocationOption[];
   assets: { id: string; name: string }[];
   team: { id: string; name: string }[];
@@ -71,6 +74,21 @@ export function TaskForm({
             <option value="">Use the asset&apos;s category</option>
             {ASSET_CATEGORIES.map((c) => (
               <option key={c}>{c}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Vendor" hint="If set, each work order goes straight to this vendor.">
+          <select name="vendorId" defaultValue={v?.vendorId ?? ""} className={inputClass}>
+            <option value="">None (our team, or choose each time)</option>
+            {vendors.map((x) => (
+              <option key={x.id} value={x.id}>{x.name}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Remind the vendor" hint="An email with the scope, focus items and photos.">
+          <select name="reminderDays" defaultValue={v?.reminderDays?.toString() ?? ""} className={inputClass}>
+            {REMINDER_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
             ))}
           </select>
         </Field>

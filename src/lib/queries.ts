@@ -2,7 +2,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Location } from "@/db/schema";
 
-const { locations, users, assets } = schema;
+const { locations, users, assets, vendors } = schema;
 
 export type LocationOption = { id: string; label: string; parentId: string | null; name: string };
 
@@ -56,4 +56,13 @@ export async function ownedId(
     .where(and(eq(table.id, id), eq(table.orgId, orgId)))
     .limit(1);
   return rows[0]?.id ?? null;
+}
+
+export async function vendorOptions(orgId: string) {
+  const db = await getDb();
+  return db
+    .select({ id: vendors.id, name: vendors.name })
+    .from(vendors)
+    .where(and(eq(vendors.orgId, orgId), eq(vendors.active, true)))
+    .orderBy(asc(vendors.name));
 }

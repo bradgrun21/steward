@@ -10,4 +10,9 @@ export async function register() {
     SYNC_EVERY_MINUTES * 60 * 1000,
   );
   g.__thermostatTimer.unref();
+  // vendor reminders go out hourly, so "the morning of" lands early in the day
+  const { sendDueReminders } = await import("@/lib/reminders");
+  const base = (process.env.APP_URL ?? "").replace(/\/$/, "");
+  const reminders = setInterval(() => void sendDueReminders(base).catch((e) => console.error("Reminders failed:", e)), 60 * 60 * 1000);
+  reminders.unref();
 }

@@ -10,6 +10,7 @@ import { PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL } from "@/lib/consta
 import { isValidDate } from "@/lib/dates";
 import { oneOf, optional, str, type ActionState } from "@/lib/form";
 import { ownedId } from "@/lib/queries";
+import { parseReminder } from "@/lib/reminders";
 import { savePhotos } from "@/lib/uploads";
 import { advanceSchedule, createWorkOrder } from "@/lib/work-orders";
 
@@ -107,6 +108,13 @@ export async function updateWorkOrder(id: string, _prev: ActionState, fd: FormDa
       assignedToId,
       dueDate: due || null,
       category: optional(fd, "category", 60),
+      ...(fd.has("reminderDays")
+        ? {
+            reminderDays: parseReminder(str(fd, "reminderDays")),
+            // changing the setting or the date arms the reminder again
+            ...(parseReminder(str(fd, "reminderDays")) !== wo.reminderDays || (due || null) !== wo.dueDate ? { reminderSentAt: null } : {}),
+          }
+        : {}),
       completedAt: status === "done" ? (wo.completedAt ?? new Date()) : null,
     })
     .where(eq(workOrders.id, wo.id));

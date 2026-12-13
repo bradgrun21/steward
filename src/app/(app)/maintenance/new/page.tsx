@@ -3,16 +3,17 @@ import { Card, PageHeader } from "@/components/ui";
 import { requireSession } from "@/lib/auth";
 import { COMPLIANCE_TEMPLATES } from "@/lib/compliance-templates";
 import { todayIn } from "@/lib/dates";
-import { assetOptions, locationOptions, teamOptions } from "@/lib/queries";
+import { assetOptions, locationOptions, teamOptions, vendorOptions } from "@/lib/queries";
 
 export const metadata = { title: "Add recurring task" };
 
 export default async function NewTask({ searchParams }: { searchParams: Promise<{ asset?: string; template?: string; compliance?: string }> }) {
   const { org } = await requireSession();
-  const [locations, assets, team, sp] = await Promise.all([
+  const [locations, assets, team, vendors, sp] = await Promise.all([
     locationOptions(org.id),
     assetOptions(org.id),
     teamOptions(org.id),
+    vendorOptions(org.id),
     searchParams,
   ]);
   const template = COMPLIANCE_TEMPLATES.find((t) => t.key === sp.template);
@@ -26,7 +27,7 @@ export default async function NewTask({ searchParams }: { searchParams: Promise<
         back={inspection ? { href: "/compliance", label: "Compliance" } : { href: "/maintenance", label: "Maintenance" }}
       />
       <Card className="p-5">
-        <TaskForm locations={locations} assets={assets} team={team} presetAssetId={sp.asset} preset={preset} today={todayIn(org.timezone)} />
+        <TaskForm vendors={vendors} locations={locations} assets={assets} team={team} presetAssetId={sp.asset} preset={preset} today={todayIn(org.timezone)} />
       </Card>
     </>
   );

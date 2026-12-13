@@ -9,7 +9,7 @@ import { baseUrl } from "@/lib/base-url";
 import { parseDate, parseMoney, parseNumber, readTable, uploadedText } from "@/lib/csv";
 import { formatDate, isValidDate } from "@/lib/dates";
 import { siteOf } from "@/lib/dispatch";
-import { int, oneOf, optional, str, type ActionState } from "@/lib/form";
+import { int, oneOf, optional, str, type ActionState, stillOn } from "@/lib/form";
 import { ownedId } from "@/lib/queries";
 import { saveDocument } from "@/lib/uploads";
 import { DEFAULT_UNIT, UTILITY_LABEL, UTILITY_TRADE, UTILITY_TYPES, money, recheckAccount } from "@/lib/utilities";
@@ -40,7 +40,7 @@ export async function saveAccount(id: string | null, _prev: ActionState, fd: For
     accountNumber: optional(fd, "accountNumber", 60),
     unit: str(fd, "unit", 20) || DEFAULT_UNIT[type],
     siteId: await siteOf(org.id, locationId),
-    active: fd.get("active") !== "off",
+    active: stillOn(fd, "active"),
   };
   const db = await getDb();
   let target = id;

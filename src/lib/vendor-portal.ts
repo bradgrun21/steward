@@ -1,7 +1,7 @@
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 
-const { workOrders, vendors, organizations, assets } = schema;
+const { workOrders, vendors, organizations, assets, focusItems } = schema;
 
 /** Everything a vendor's link is allowed to show, looked up by its secret token. */
 export async function loadVendorJob(token: string) {
@@ -15,5 +15,11 @@ export async function loadVendorJob(token: string) {
     .leftJoin(assets, eq(assets.id, workOrders.assetId))
     .where(eq(workOrders.vendorToken, token))
     .limit(1);
-  return row ?? null;
+  if (!row) return null;
+  const focus = await db
+    .select()
+    .from(focusItems)
+    .where(eq(focusItems.workOrderId, row.wo.id))
+    .orderBy(asc(focusItems.createdAt));
+  return { ...row, focus };
 }

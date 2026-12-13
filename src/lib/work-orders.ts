@@ -1,12 +1,12 @@
-import { and, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Organization } from "@/db/schema";
 import { ACTIVE_STATUSES, type Priority } from "./constants";
 import { addDays, addInterval, todayIn } from "./dates";
-import { maybeAutoDispatch } from "./dispatch";
+import { dispatchWorkOrder, maybeAutoDispatch } from "./dispatch";
 import { notifyStaff } from "./notify";
 
-const { organizations, workOrders, workOrderEvents, pmTasks, assets, users } = schema;
+const { organizations, workOrders, workOrderEvents, pmTasks, assets, users, vendors, focusItems } = schema;
 
 type NewWorkOrder = {
   orgId: string;
@@ -48,6 +48,7 @@ export async function createWorkOrder({ base, ...input }: NewWorkOrder) {
     }
     approvalStatus = input.source === "pm" || byAdmin ? "approved" : "pending";
   }
+  const [task] = input.pmTaskId ? await db.select().from(pmTasks).where(eq(pmTasks.id, input.pmTaskId)) : [];
   const wo = await db.transaction(async (tx) => {
     // Claim the next number for this organisation.
     const [{ number }] = await tx
@@ -57,7 +58,7 @@ export async function createWorkOrder({ base, ...input }: NewWorkOrder) {
       .returning({ number: sql<number>`${organizations.nextWorkOrderNumber} - 1` });
     const [wo] = await tx
       .insert(workOrders)
-      .values({ ...input, number, photos: input.photos ?? [], approvalStatus })
+      .values({ ...input, number, photos: input.photos ?? [], approvalStatus, reminderDays: task?.reminderDays ?? null })
       .returning();
     await tx.insert(workOrderEvents).values({
       orgId: input.orgId,
@@ -73,8 +74,23 @@ export async function createWorkOrder({ base, ...input }: NewWorkOrder) {
               ? "Opened automatically from a thermostat reading"
               : null,
     });
+    // focus items collected on the recurring task since the last visit ride along
+    if (task) {
+      await tx
+        .update(focusItems)
+        .set({ workOrderId: wo.id })
+        .where(and(eq(focusItems.pmTaskId, task.id), isNull(focusItems.workOrderId), eq(focusItems.done, false)));
+    }
     return wo;
   });
+  if (task?.vendorId && base && approvalStatus !== "pending") {
+    // a recurring task with its own vendor skips matching
+    const [vendor] = await db.select().from(vendors).where(and(eq(vendors.id, task.vendorId), eq(vendors.active, true)));
+    if (vendor) {
+      await dispatchWorkOrder(org, wo, vendor, { nte: org.defaultNte, userId: null, base, auto: true });
+      return wo;
+    }
+  }
   if (approvalStatus === "pending") {
     await notifyStaff(
       org.id,

@@ -7,7 +7,7 @@ import { addDays, todayIn } from "@/lib/dates";
 import { recheckAccount } from "@/lib/utilities";
 import { createWorkOrder } from "@/lib/work-orders";
 
-const { organizations, users, locations, assets, pmTasks, workOrders, vendors, utilityAccounts, utilityBills } = schema;
+const { organizations, users, locations, assets, pmTasks, workOrders, vendors, utilityAccounts, utilityBills, focusItems } = schema;
 
 async function main() {
   const db = await getDb();
@@ -69,12 +69,13 @@ async function main() {
     installDate: "2020-01-15", expectedLifeYears: 10, replacementCost: 22000,
   });
 
-  const [hvac, plumber, electric] = await db
+  const [hvac, plumber, electric, grounds_co] = await db
     .insert(vendors)
     .values([
       { orgId: org.id, name: "Desert Air Mechanical", trades: ["HVAC"], contactName: "Dana", phone: "555-0110", email: "dispatch@desertair.example", preferred: true },
       { orgId: org.id, name: "Valley Plumbing Co.", trades: ["Plumbing", "Kitchen"], contactName: "Chris", phone: "555-0125", email: "service@valleyplumbing.example" },
       { orgId: org.id, name: "Brightline Electric", trades: ["Electrical"], phone: "555-0133" },
+      { orgId: org.id, name: "Green Valley Landscaping", trades: ["Grounds"], contactName: "Maria", phone: "555-0150", email: "crew@greenvalley.example" },
     ])
     .returning();
 
@@ -111,6 +112,16 @@ async function main() {
     { orgId: org.id, title: "Annual backflow test", instructions: "Schedule the certified tester; file the report with the city.", locationId: grounds, intervalValue: 1, intervalUnit: "year", nextDueDate: addDays(today, 75), leadDays: 30, compliance: true, authority: "Water utility", requiresDocument: true, category: "Plumbing" },
     { orgId: org.id, title: "Fire sprinkler annual inspection", instructions: "Licensed sprinkler contractor inspects and tests the system, including the riser room. Get the signed report and new tag.", intervalValue: 1, intervalUnit: "year", nextDueDate: addDays(today, 20), leadDays: 30, compliance: true, authority: "Fire marshal", requiresDocument: true, category: "Fire & life safety" },
     { orgId: org.id, title: "Flush water heater", assetId: heater, locationId: kitchen, intervalValue: 6, intervalUnit: "month", nextDueDate: addDays(today, 110), leadDays: 14 },
+  ]);
+
+  // A monthly vendor visit: focus items added during the month go out with the reminder.
+  const [weeds] = await db
+    .insert(pmTasks)
+    .values({ orgId: org.id, title: "Monthly weed pulling and trimming", instructions: "Pull weeds in all beds and along fence lines. Trim hedges and edge the walkways.", locationId: grounds, category: "Grounds", vendorId: grounds_co.id, reminderDays: 1, intervalValue: 1, intervalUnit: "month", nextDueDate: addDays(today, 12), leadDays: 7 })
+    .returning();
+  await db.insert(focusItems).values([
+    { orgId: org.id, pmTaskId: weeds.id, note: "Weeds are coming up through the gravel by the north fence.", createdById: admin.id },
+    { orgId: org.id, pmTaskId: weeds.id, note: "Hedge by the main sign is blocking the lettering.", createdById: tech.id },
   ]);
 
   await createWorkOrder({ orgId: org.id, title: "Water stain on ceiling near stage left", category: "Roofing", description: "About the size of a dinner plate. Showed up after Tuesday's rain.", priority: "urgent", source: "staff", locationId: sanctuary, createdById: admin.id, assignedToId: tech.id, dueDate: addDays(today, 1) });

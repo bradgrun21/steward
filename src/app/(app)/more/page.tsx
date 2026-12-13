@@ -5,6 +5,7 @@ import { requireSession } from "@/lib/auth";
 export const metadata = { title: "More" };
 
 const LINKS = [
+  { href: "/calendar", label: "Calendar", hint: "Everything with a date, in one place" },
   { href: "/vendors", label: "Vendors", hint: "Contractors and their trades" },
   { href: "/compliance", label: "Compliance", hint: "Required inspections and their reports" },
   { href: "/invoices", label: "Invoices", hint: "Bills, accounting export, import" },

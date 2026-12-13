@@ -56,6 +56,16 @@ Postgres database, uploaded photos and the session secret). Back that folder up.
 - `src/lib/pricing.ts`: finds similar past invoices. Keyword-based today; the place to plug in an AI matcher.
 - `src/lib/uploads.ts`: photo storage (local disk today; the one file to change for cloud storage).
 
+## Calendar, focus items and vendor reminders
+
+- **Calendar**: one month view of scheduled maintenance, inspections and every work order with a due or scheduled date,
+  including future rounds of recurring tasks. Filter by type, trade, building and vendor. On a phone it is a day-by-day list.
+- **Focus items**: notes and photos added to a recurring task (or any work order) as you notice things. They ride along
+  on the task's next work order and the vendor sees them on their job link.
+- **A recurring task can have its own vendor**, so each round goes straight to them, and a **reminder** (morning of,
+  1, 2, 3 or 7 days before the visit) that emails the scope, focus items and link. Reminders need `RESEND_API_KEY`,
+  `EMAIL_FROM` and `APP_URL`; without them the work order records that a reminder was due but not sent.
+
 ## Walkthroughs
 
 Walk a building with a phone: take photos one after another or pick a batch from the camera roll, choose the room, add a

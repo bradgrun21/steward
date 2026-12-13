@@ -8,7 +8,7 @@ import { requireSession } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { ASSET_CATEGORIES } from "@/lib/constants";
 import { dispatchWorkOrder } from "@/lib/dispatch";
-import { int, optional, str, type ActionState } from "@/lib/form";
+import { int, optional, str, type ActionState, stillOn } from "@/lib/form";
 import { locationOptions } from "@/lib/queries";
 
 const { vendors, workOrders, workOrderEvents } = schema;
@@ -35,7 +35,7 @@ export async function saveVendor(id: string | null, _prev: ActionState, fd: Form
     phone: optional(fd, "phone", 40),
     notes: optional(fd, "notes"),
     preferred: fd.get("preferred") === "on",
-    active: fd.get("active") !== "off",
+    active: stillOn(fd, "active"),
   };
   const db = await getDb();
   if (id) {

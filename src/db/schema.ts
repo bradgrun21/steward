@@ -130,6 +130,10 @@ export const pmTasks = pgTable(
     authority: text("authority"), // who requires it, e.g. "Fire marshal"
     // the work order cannot be closed until the inspection report is attached
     requiresDocument: boolean("requires_document").notNull().default(false),
+    // the vendor who does this every time; the work order goes straight to them
+    vendorId: uuid("vendor_id").references(() => vendors.id, { onDelete: "set null" }),
+    // remind the vendor this many days before the visit (0 = that morning, null = never)
+    reminderDays: integer("reminder_days"),
     intervalValue: integer("interval_value").notNull(),
     intervalUnit: text("interval_unit", { enum: ["day", "week", "month", "year"] }).notNull(),
     nextDueDate: date("next_due_date").notNull(),
@@ -187,6 +191,8 @@ export const workOrders = pgTable(
     vendorNotes: text("vendor_notes"),
     // exact bill total in cents, for accounting; invoiceAmount is the rounded figure
     invoiceCents: integer("invoice_cents"),
+    reminderDays: integer("reminder_days"),
+    reminderSentAt: timestamp("reminder_sent_at", { withTimezone: true }),
     invoiceNumber: text("invoice_number"),
     invoiceDate: date("invoice_date"),
     // set when the invoice was included in an accounting export
@@ -392,3 +398,26 @@ export const walkthroughItems = pgTable(
 
 export type Walkthrough = typeof walkthroughs.$inferSelect;
 export type WalkthroughItem = typeof walkthroughItems.$inferSelect;
+
+// Things to pay attention to on a visit: "trim the hedge by the sign", with a
+// photo. Added to a recurring task any time; they ride along on its next work
+// order and the vendor sees them. Can also be added straight to a work order.
+export const focusItems = pgTable(
+  "focus_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    pmTaskId: uuid("pm_task_id").references(() => pmTasks.id, { onDelete: "cascade" }),
+    workOrderId: uuid("work_order_id").references(() => workOrders.id, { onDelete: "cascade" }),
+    note: text("note"),
+    photos: jsonb("photos").$type<string[]>().notNull().default([]),
+    done: boolean("done").notNull().default(false),
+    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("focus_items_task_idx").on(t.pmTaskId), index("focus_items_wo_idx").on(t.workOrderId)],
+);
+
+export type FocusItem = typeof focusItems.$inferSelect;

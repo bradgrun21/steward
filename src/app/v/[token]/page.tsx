@@ -15,6 +15,7 @@ export default async function VendorJobPage({ params }: { params: Promise<{ toke
   const job = await loadVendorJob(token);
   if (!job) notFound();
   const { wo, vendor, org, asset } = job;
+  const focus = job.focus.filter((f) => !f.done);
   const location = (await locationOptions(org.id)).find((l) => l.id === wo.locationId)?.label;
   const closed = wo.status === "done" || wo.status === "cancelled";
   const today = todayIn(org.timezone);
@@ -55,6 +56,29 @@ export default async function VendorJobPage({ params }: { params: Promise<{ toke
           </div>
         )}
       </Card>
+
+      {focus.length > 0 && (
+        <Card className="mt-5 p-5">
+          <h2 className="font-semibold">Please focus on these this visit</h2>
+          <ol className="mt-3 list-decimal space-y-3 pl-5 text-sm text-slate-800">
+            {focus.map((f) => (
+              <li key={f.id}>
+                <span className="whitespace-pre-wrap">{f.note || "See photo"}</span>
+                {f.photos.length > 0 && (
+                  <span className="mt-2 flex flex-wrap gap-2">
+                    {f.photos.map((p) => (
+                      <a key={p} href={`/v/${token}/photo/${p}`} target="_blank" rel="noreferrer">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={`/v/${token}/photo/${p}`} alt="Focus item photo" className="h-24 w-24 rounded-lg border border-slate-200 object-cover" />
+                      </a>
+                    ))}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ol>
+        </Card>
+      )}
 
       {closed && (
         <Card className="mt-5 p-5 text-sm text-slate-700">This job is closed. Thank you.</Card>

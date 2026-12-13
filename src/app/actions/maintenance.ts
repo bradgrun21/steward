@@ -8,11 +8,12 @@ import { requireSession } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { ACTIVE_STATUSES, INTERVAL_UNITS } from "@/lib/constants";
 import { isValidDate } from "@/lib/dates";
-import { int, oneOf, optional, str, type ActionState } from "@/lib/form";
+import { int, oneOf, optional, str, type ActionState, stillOn } from "@/lib/form";
 import { ownedId } from "@/lib/queries";
+import { parseReminder } from "@/lib/reminders";
 import { createWorkOrder } from "@/lib/work-orders";
 
-const { pmTasks, assets, locations, users, workOrders } = schema;
+const { pmTasks, assets, locations, users, workOrders, vendors } = schema;
 
 export async function saveTask(id: string | null, _prev: ActionState, fd: FormData): Promise<ActionState> {
   const { org } = await requireSession();
@@ -30,8 +31,14 @@ export async function saveTask(id: string | null, _prev: ActionState, fd: FormDa
     const [a] = await db.select({ locationId: assets.locationId }).from(assets).where(eq(assets.id, assetId));
     locationId = a?.locationId ?? null;
   }
+  const vendorText = str(fd, "vendorId");
+  const [vendor] = /^[0-9a-f-]{36}$/.test(vendorText)
+    ? await db.select({ id: vendors.id }).from(vendors).where(and(eq(vendors.id, vendorText), eq(vendors.orgId, org.id)))
+    : [];
   const values = {
     title,
+    vendorId: vendor?.id ?? null,
+    reminderDays: parseReminder(str(fd, "reminderDays")),
     instructions: optional(fd, "instructions"),
     assetId,
     locationId,
@@ -44,7 +51,7 @@ export async function saveTask(id: string | null, _prev: ActionState, fd: FormDa
     intervalUnit: oneOf(fd, "intervalUnit", INTERVAL_UNITS, "month"),
     nextDueDate,
     leadDays: Math.min(int(fd, "leadDays") ?? 7, 365),
-    active: fd.get("active") !== "off",
+    active: stillOn(fd, "active"),
   };
   if (id) {
     const updated = await db

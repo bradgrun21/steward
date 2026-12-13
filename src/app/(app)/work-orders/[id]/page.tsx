@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
+import { remindNow } from "@/app/actions/focus";
 import { addComment, updateWorkOrder } from "@/app/actions/work-orders";
 import { ActionForm, Submit } from "@/components/action-form";
 import { PhotoInput } from "@/components/photo-input";
@@ -9,6 +10,7 @@ import { getDb, schema } from "@/db";
 import { ApprovalCard, PriceGuide } from "@/components/approval-card";
 import { DispatchCard } from "@/components/dispatch-card";
 import { DocumentsCard } from "@/components/documents-card";
+import { FocusCard } from "@/components/focus-card";
 import { requireSession } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { ASSET_CATEGORIES, PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL } from "@/lib/constants";
@@ -16,9 +18,10 @@ import { formatDateTime, todayIn } from "@/lib/dates";
 import { matchVendors } from "@/lib/dispatch";
 import { emailConfigured } from "@/lib/notify";
 import { priceHistory } from "@/lib/pricing";
+import { REMINDER_OPTIONS } from "@/lib/reminders";
 import { locationOptions, teamOptions } from "@/lib/queries";
 
-const { workOrders, workOrderEvents, users, assets, vendors, documents, pmTasks } = schema;
+const { workOrders, workOrderEvents, users, assets, vendors, documents, pmTasks, focusItems } = schema;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -36,7 +39,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
   if (!row) notFound();
   const { wo, asset, vendor } = row;
   const active = wo.status !== "done" && wo.status !== "cancelled";
-  const [events, team, locs, vendorOptions, base, history, docs, task] = await Promise.all([
+  const [events, team, locs, vendorOptions, base, history, docs, task, focus] = await Promise.all([
     db
       .select({ e: workOrderEvents, who: users.name })
       .from(workOrderEvents)
@@ -53,6 +56,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
     wo.pmTaskId
       ? db.select().from(pmTasks).where(eq(pmTasks.id, wo.pmTaskId)).then((r) => r[0] ?? null)
       : Promise.resolve(null),
+    db.select().from(focusItems).where(eq(focusItems.workOrderId, wo.id)).orderBy(asc(focusItems.createdAt)),
   ]);
   const pending = wo.approvalStatus === "pending" && active;
   const location = locs.find((l) => l.id === wo.locationId)?.label;
@@ -94,6 +98,28 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               </div>
             )}
           </Card>
+
+          {(active || focus.length > 0) && (
+            <FocusCard
+              target="workOrder"
+              id={wo.id}
+              items={focus}
+              timezone={org.timezone}
+              hint={
+                vendor
+                  ? `${vendor.name} sees these, with photos, on their job link${wo.reminderDays !== null && !wo.reminderSentAt ? " and in the reminder email" : ""}.`
+                  : "Things to make sure get done on this job. A vendor sees them once the work order is sent."
+              }
+            >
+              {vendor && wo.vendorToken && active && (
+                <ActionForm action={remindNow.bind(null, wo.id)} className="mt-3 border-t border-slate-100 pt-3">
+                  <Submit variant="secondary" confirm={`Email ${vendor.name} the summary and focus items now?`}>
+                    Send summary to vendor now
+                  </Submit>
+                </ActionForm>
+              )}
+            </FocusCard>
+          )}
 
           <section>
             <h2 className="mb-2 font-semibold text-slate-900">Activity</h2>
@@ -137,7 +163,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
           <DocumentsCard wo={wo} docs={docs} needsReport={!!task?.requiresDocument && active} today={todayIn(org.timezone)} />
           <Card className="p-5">
             <ActionForm
-              key={`${wo.status}|${wo.priority}|${wo.assignedToId}|${wo.dueDate}|${wo.category}`}
+              key={`${wo.status}|${wo.priority}|${wo.assignedToId}|${wo.dueDate}|${wo.category}|${wo.reminderDays}`}
               action={updateWorkOrder.bind(null, wo.id)}
               className="space-y-4"
             >
@@ -173,6 +199,13 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               </Field>
               <Field label="Due date">
                 <input name="dueDate" type="date" defaultValue={wo.dueDate ?? ""} className={inputClass} />
+              </Field>
+              <Field label="Remind the vendor" hint={wo.reminderSentAt ? `Sent ${formatDateTime(wo.reminderSentAt, org.timezone)}` : undefined}>
+                <select name="reminderDays" defaultValue={wo.reminderDays?.toString() ?? ""} className={inputClass}>
+                  {REMINDER_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
               </Field>
               <Submit className="w-full">Save changes</Submit>
             </ActionForm>
