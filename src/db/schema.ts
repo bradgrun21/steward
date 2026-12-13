@@ -108,12 +108,37 @@ export const siteMaps = pgTable(
       .references(() => organizations.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     image: text("image").notNull(), // stored photo name
+    // the building this is a plan of (null = the whole site), and which floor
+    locationId: uuid("location_id").references(() => locations.id, { onDelete: "set null" }),
+    floor: text("floor"),
     // two known spots on the picture with their GPS coordinates, so a phone's
     // location can be turned into a spot on the picture
     geo: jsonb("geo").$type<{ a: GeoRef; b: GeoRef; aspect: number }>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("site_maps_org_idx").on(t.orgId)],
+);
+
+// Things people need to find in a hurry (shutoffs, panels, extinguishers),
+// marked on a map picture. Unlike work pins these stay put.
+export const mapMarkers = pgTable(
+  "map_markers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    mapId: uuid("map_id")
+      .notNull()
+      .references(() => siteMaps.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    label: text("label").notNull().default(""),
+    note: text("note").notNull().default(""),
+    x: doublePrecision("x").notNull(),
+    y: doublePrecision("y").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("map_markers_org_idx").on(t.orgId)],
 );
 
 export const vendors = pgTable(
@@ -461,4 +486,5 @@ export const focusItems = pgTable(
 );
 
 export type FocusItem = typeof focusItems.$inferSelect;
+export type MapMarker = typeof mapMarkers.$inferSelect;
 export type SiteMap = typeof siteMaps.$inferSelect;

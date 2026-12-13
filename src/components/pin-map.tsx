@@ -1,17 +1,18 @@
 import type { Pin } from "@/lib/maps";
 
 /** Shared look of a pin so the picker, the maps and the lists all match. */
-export function pinClass(waiting?: boolean, asset?: boolean): string {
-  // equipment is a square so it never reads as work to do, even without colour
-  return `grid h-7 min-w-7 place-items-center border-2 px-1 text-xs font-bold shadow ${asset ? "rounded-md" : "rounded-full"} ${
-    asset ? "border-white bg-sky-800 text-white" : waiting ? "border-emerald-700 bg-white text-emerald-800" : "border-white bg-red-700 text-white"
+export function pinClass(waiting?: boolean, asset?: boolean, safety?: boolean): string {
+  // equipment is a square so it never reads as work to do, even without colour;
+  // shutoffs and safety items are a yellow tag with a letter code
+  return `grid h-7 min-w-7 place-items-center border-2 px-1 text-xs font-bold shadow ${safety ? "rounded-sm" : asset ? "rounded-md" : "rounded-full"} ${
+    safety ? "border-slate-900 bg-amber-300 text-slate-900" : asset ? "border-white bg-sky-800 text-white" : waiting ? "border-emerald-700 bg-white text-emerald-800" : "border-white bg-red-700 text-white"
   }`;
 }
 
-export function PinNumber({ n, waiting, asset }: { n: number; waiting?: boolean; asset?: boolean }) {
+export function PinNumber({ n, waiting, asset, code }: { n: number; waiting?: boolean; asset?: boolean; code?: string }) {
   return (
-    <span className={`${pinClass(waiting, asset)} shrink-0 print:border-slate-900`} aria-hidden>
-      {n}
+    <span className={`${pinClass(waiting, asset, !!code)} shrink-0 print:border-slate-900`} aria-hidden>
+      {code ?? n}
     </span>
   );
 }
@@ -25,15 +26,15 @@ export function PinMap({ src, name, pins }: { src: string; name: string; pins: P
         <img src={src} alt={`Map: ${name}`} className="block h-auto w-full" />
         {pins.map((p) => {
           const style = { left: `${p.x * 100}%`, top: `${p.y * 100}%` };
-          const cls = `absolute -translate-x-1/2 -translate-y-1/2 ${pinClass(p.waiting, p.asset)}`;
-          const label = `${p.n}: ${p.title}${p.waiting ? " (reported done, waiting for a check)" : ""}`;
+          const cls = `absolute -translate-x-1/2 -translate-y-1/2 ${pinClass(p.waiting, p.asset, !!p.code)}`;
+          const label = `${p.code ?? p.n}: ${p.title}${p.waiting ? " (reported done, waiting for a check)" : ""}`;
           return p.href ? (
             <a key={p.n} href={p.href} style={style} className={`${cls} hover:z-10 hover:scale-110`} title={label} aria-label={label}>
-              {p.n}
+              {p.code ?? p.n}
             </a>
           ) : (
             <span key={p.n} style={style} className={cls} title={label} role="img" aria-label={label}>
-              {p.n}
+              {p.code ?? p.n}
             </span>
           );
         })}

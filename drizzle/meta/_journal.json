@@ -71,6 +71,13 @@
       "when": 1797198316127,
       "tag": "0009_asset_location",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797201477935,
+      "tag": "0010_floor_plans_safety",
+      "breakpoints": true
     }
   ]
 }

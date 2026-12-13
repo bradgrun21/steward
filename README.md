@@ -97,6 +97,8 @@ Not built: reading invoices from an email inbox and a direct QuickBooks connecti
 - **Assets > Scan a nameplate** takes a photo of an equipment data plate and fills in the asset form for review. It needs `ANTHROPIC_API_KEY` set; without it the photo is kept and the form is filled in by hand.
 - A map picture can be given GPS once (Map page, "Set up GPS" under the map): mark two spots far apart and enter their coordinates, or stand on each spot. After that "Use my location" drops pins from the phone's position.
 - Equipment pins show on the Map page under Show: Equipment.
+- A map can belong to a building and floor, so each building has its own floor plans.
+- **Show: Shutoffs and safety** on the Map page marks water, gas and electrical shutoffs, extinguishers, AEDs and the like. The page prints cleanly for an on-call binder.
 
 ## Not in version 1
 

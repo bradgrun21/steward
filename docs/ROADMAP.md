@@ -25,3 +25,14 @@ Kept here so they are not lost between sessions. Order is the suggested priority
 - Scan a nameplate: a phone photo of the data plate fills in the asset (make, model, serial, build year, specs). Needs `ANTHROPIC_API_KEY`.
 - GPS pinning: the phone's location drops a pin on an uploaded map picture, after a one-time two-spot setup per map.
 - Equipment shows on the Map page (item 8 above).
+
+## Built, waiting to go live (branch `floor-plans-safety`)
+- Floor plans per building and floor on the Map page.
+- Shutoffs and safety layer (water, gas, electrical, extinguishers, AED and so on), printable.
+
+## Ideas from the building-record discussion
+- "What each unit serves": tap a unit and see the rooms it covers.
+- Problem heat map by room.
+- Printable building report with equipment ages and a replacement forecast.
+- Read-only client view, and a survey-only account type, to sell the building record as a standalone service.
+- 3D model viewer or a walkthrough link on a building page.

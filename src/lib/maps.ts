@@ -1,9 +1,10 @@
 import { and, asc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { getDb, schema } from "@/db";
-import type { SiteMap } from "@/db/schema";
+import type { MapMarker, SiteMap } from "@/db/schema";
 import { ACTIVE_STATUSES } from "./constants";
+import { SAFETY_KINDS, safetyKind } from "./safety";
 
-const { siteMaps, workOrders, focusItems, pmTasks, vendors, assets } = schema;
+const { siteMaps, mapMarkers, locations, workOrders, focusItems, pmTasks, vendors, assets } = schema;
 
 export type PinSpot = { pinMapId: string | null; pinX: number | null; pinY: number | null };
 export const NO_PIN: PinSpot = { pinMapId: null, pinX: null, pinY: null };
@@ -18,6 +19,8 @@ export type Pin = {
   waiting?: boolean;
   /** a piece of equipment rather than work to do */
   asset?: boolean;
+  /** a shutoff or safety item: this letter code shows instead of the number */
+  code?: string;
   href?: string;
 };
 
@@ -26,6 +29,38 @@ export type MapChoice = Pick<SiteMap, "id" | "name" | "image" | "geo">;
 export async function listMaps(orgId: string): Promise<SiteMap[]> {
   const db = await getDb();
   return db.select().from(siteMaps).where(eq(siteMaps.orgId, orgId)).orderBy(asc(siteMaps.name));
+}
+
+export type PlacedMap = SiteMap & { building: string | null };
+
+/**
+ * Maps with the building each is a plan of, whole-site maps first, then by
+ * building and floor.
+ */
+export async function placedMaps(orgId: string): Promise<PlacedMap[]> {
+  const db = await getDb();
+  const rows = await db
+    .select({ m: siteMaps, building: locations.name })
+    .from(siteMaps)
+    .leftJoin(locations, eq(locations.id, siteMaps.locationId))
+    .where(eq(siteMaps.orgId, orgId));
+  return rows
+    .map((r) => ({ ...r.m, building: r.building }))
+    .sort(
+      (a, b) =>
+        Number(!!a.building) - Number(!!b.building) ||
+        (a.building ?? "").localeCompare(b.building ?? "") ||
+        (a.floor ?? "").localeCompare(b.floor ?? "", undefined, { numeric: true }) ||
+        a.name.localeCompare(b.name),
+    );
+}
+
+export async function listMarkers(orgId: string): Promise<MapMarker[]> {
+  const db = await getDb();
+  const rows = await db.select().from(mapMarkers).where(eq(mapMarkers.orgId, orgId)).orderBy(asc(mapMarkers.createdAt));
+  // shutoffs first, in the order the kinds are listed
+  const rank = (k: string) => SAFETY_KINDS.findIndex((x) => x.id === safetyKind(k).id);
+  return rows.sort((a, b) => rank(a.kind) - rank(b.kind));
 }
 
 /**

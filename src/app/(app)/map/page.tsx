@@ -1,13 +1,16 @@
 import Link from "next/link";
 import { toggleFocus } from "@/app/actions/focus";
-import { addMap, removeMap } from "@/app/actions/maps";
+import { addMap, editMap, removeMap, removeMarker } from "@/app/actions/maps";
 import { ActionForm, Submit } from "@/components/action-form";
 import { fileInputClass } from "@/components/documents-card";
 import { MapCalibrate } from "@/components/map-calibrate";
+import { MarkerAdd } from "@/components/marker-add";
 import { PinMap, PinNumber } from "@/components/pin-map";
 import { Card, Empty, Field, PageHeader, Tag, inputClass, secondaryButtonClass } from "@/components/ui";
 import { requireSession } from "@/lib/auth";
-import { assetPins, listMaps, openPins } from "@/lib/maps";
+import { assetPins, listMarkers, openPins, placedMaps } from "@/lib/maps";
+import { locationOptions } from "@/lib/queries";
+import { safetyKind } from "@/lib/safety";
 
 export const metadata = { title: "Map" };
 
@@ -15,13 +18,20 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
   const { org } = await requireSession();
   const sp = await searchParams;
   const equipment = sp.type === "asset";
-  const [maps, all] = await Promise.all([listMaps(org.id), equipment ? assetPins(org.id) : openPins(org.id)]);
+  const safety = sp.type === "safety";
+  const [maps, all, markers, places] = await Promise.all([
+    placedMaps(org.id),
+    safety ? [] : equipment ? assetPins(org.id) : openPins(org.id),
+    safety ? listMarkers(org.id) : [],
+    locationOptions(org.id),
+  ]);
+  const buildings = places.filter((p) => !p.parentId);
   const vendors = [...new Map(all.filter((p) => p.vendorId).map((p) => [p.vendorId!, p.vendorName ?? "Vendor"])).entries()].sort((a, b) =>
     a[1].localeCompare(b[1]),
   );
   const shown = all.filter(
     (p) =>
-      (equipment || !sp.vendor || (sp.vendor === "none" ? !p.vendorId : p.vendorId === sp.vendor)) &&
+      (equipment || safety || !sp.vendor || (sp.vendor === "none" ? !p.vendorId : p.vendorId === sp.vendor)) &&
       (!sp.type || (sp.type === "waiting" ? p.waiting : p.kind === sp.type)),
   );
   // one run of numbers across every map, so the list underneath reads straight down
@@ -32,7 +42,11 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
     <>
       <PageHeader
         title="Map"
-        subtitle="Open work pinned where it is. A pin comes off when your team closes the work order or ticks the item as checked."
+        subtitle={
+          safety
+            ? "Shutoffs, panels and safety equipment, marked where they are. Print this page for the on-call binder."
+            : "Open work pinned where it is. A pin comes off when your team closes the work order or ticks the item as checked."
+        }
       />
       {maps.length === 0 ? (
         <Empty title="No maps yet">
@@ -57,6 +71,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
                 <option value="focus">Visit items</option>
                 <option value="waiting">Reported done, to be checked</option>
                 <option value="asset">Equipment</option>
+                <option value="safety">Shutoffs and safety</option>
               </select>
             </Field>
             <button type="submit" className={secondaryButtonClass}>Filter</button>
@@ -65,11 +80,48 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
             )}
           </form>
           <div className="space-y-6">
-            {maps.map((m) => {
+            {maps.map((m, i) => {
               const pins = numbered.filter((p) => p.mapId === m.id);
+              const marks = markers.filter((k) => k.mapId === m.id);
+              const title = [m.name, m.floor].filter(Boolean).join(" · ");
+              const heading = m.building !== (maps[i - 1]?.building ?? null) || i === 0 ? (m.building ?? (maps.some((x) => x.building) ? "Whole site" : null)) : null;
               return (
-                <Card key={m.id} className="p-4">
-                  <PinMap src={`/files/${m.image}`} name={m.name} pins={pins} />
+                <div key={m.id}>
+                {heading && <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">{heading}</h2>}
+                <Card className="p-4">
+                  {safety ? (
+                    <>
+                      <PinMap
+                        src={`/files/${m.image}`}
+                        name={title}
+                        pins={marks.map((k, n) => ({ n: n + 1, x: k.x, y: k.y, code: safetyKind(k.kind).code, title: [safetyKind(k.kind).name, k.label].filter(Boolean).join(": ") }))}
+                      />
+                      {marks.length === 0 ? (
+                        <p className="mt-3 text-sm text-slate-500">Nothing is marked on this map yet.</p>
+                      ) : (
+                        <ul className="mt-3 divide-y divide-slate-100 border-t border-slate-100">
+                          {marks.map((k) => (
+                            <li key={k.id} className="flex items-start gap-3 py-2.5">
+                              <PinNumber n={0} code={safetyKind(k.kind).code} />
+                              <div className="min-w-0 flex-1">
+                                <p className="text-sm font-medium text-slate-900">
+                                  {safetyKind(k.kind).name}
+                                  {k.label && <span className="font-normal text-slate-700">: {k.label}</span>}
+                                </p>
+                                {k.note && <p className="mt-0.5 text-xs text-slate-500">{k.note}</p>}
+                              </div>
+                              <ActionForm action={removeMarker.bind(null, k.id)} className="no-print">
+                                <Submit variant="link-danger" confirm="Take this off the map?">Remove</Submit>
+                              </ActionForm>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      <MarkerAdd key={marks.length} mapId={m.id} image={m.image} name={title} />
+                    </>
+                  ) : (
+                  <>
+                  <PinMap src={`/files/${m.image}`} name={title} pins={pins} />
                   {pins.length === 0 ? (
                     <p className="mt-3 text-sm text-slate-500">{equipment ? "No equipment is pinned on this map yet." : filtered ? "Nothing matches on this map." : "Nothing open is pinned on this map."}</p>
                   ) : (
@@ -100,7 +152,10 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
                       ))}
                     </ul>
                   )}
+                  </>
+                  )}
                 </Card>
+                </div>
               );
             })}
           </div>
@@ -110,29 +165,63 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
       <Card className="no-print mt-8 p-5">
         <h2 className="font-semibold text-slate-900">Maps</h2>
         <p className="mt-1 text-sm text-slate-500">
-          Any picture works. For outdoor work, screenshot the satellite view of the property; for indoor work, use a floor plan.
+          Any picture works. For outdoor work, screenshot the satellite view of the property; for indoor work, add a floor plan for each building and floor.
         </p>
         {maps.length > 0 && (
           <ul className="mt-3 divide-y divide-slate-100 border-y border-slate-100">
             {maps.map((m) => (
               <li key={m.id} className="py-2 text-sm">
                 <div className="flex items-center justify-between gap-3">
-                  <span>{m.name}</span>
+                  <span>
+                    {m.name}
+                    {(m.building || m.floor) && <span className="text-slate-500"> · {[m.building, m.floor].filter(Boolean).join(", ")}</span>}
+                  </span>
                   <ActionForm action={removeMap.bind(null, m.id)}>
                     <Submit variant="link-danger" confirm={`Remove “${m.name}”? Pins on it are removed too; the work itself is kept.`}>Remove</Submit>
                   </ActionForm>
                 </div>
+                <details className="mt-1">
+                  <summary className="cursor-pointer text-sm font-medium text-brand">Name, building and floor</summary>
+                  <ActionForm action={editMap.bind(null, m.id)} className="mt-2 grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
+                    <Field label="Name">
+                      <input name="name" required maxLength={80} defaultValue={m.name} className={inputClass} />
+                    </Field>
+                    <Field label="Building">
+                      <select name="locationId" defaultValue={m.locationId ?? ""} className={inputClass}>
+                        <option value="">Whole site</option>
+                        {buildings.map((b) => (
+                          <option key={b.id} value={b.id}>{b.name}</option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field label="Floor">
+                      <input name="floor" maxLength={40} defaultValue={m.floor ?? ""} placeholder="e.g. 1st floor" className={inputClass} />
+                    </Field>
+                    <Submit variant="secondary">Save</Submit>
+                  </ActionForm>
+                </details>
                 <MapCalibrate key={JSON.stringify(m.geo)} id={m.id} image={m.image} geo={m.geo} />
               </li>
             ))}
           </ul>
         )}
-        <ActionForm key={maps.length} action={addMap} className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+        <ActionForm key={maps.length} action={addMap} className="mt-3 grid gap-3 sm:grid-cols-2 sm:items-end lg:grid-cols-[1fr_1fr_1fr_1fr_auto]">
           <Field label="Name">
             <input name="name" required maxLength={80} placeholder="e.g. Campus from above" className={inputClass} />
           </Field>
           <Field label="Picture">
             <input name="image" type="file" required accept="image/jpeg,image/png,image/webp" className={fileInputClass} />
+          </Field>
+          <Field label="Building">
+            <select name="locationId" defaultValue="" className={inputClass}>
+              <option value="">Whole site</option>
+              {buildings.map((b) => (
+                <option key={b.id} value={b.id}>{b.name}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Floor (optional)">
+            <input name="floor" maxLength={40} placeholder="e.g. 1st floor" className={inputClass} />
           </Field>
           <Submit>Add map</Submit>
         </ActionForm>
