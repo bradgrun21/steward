@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 
 // Phone photos are often 5-12 MB. Shrink them in the browser before upload so
 // reporting a problem works on a weak signal.
-async function shrink(file: File, maxSide = 1600): Promise<File> {
+export async function shrink(file: File, maxSide = 1600): Promise<File> {
   if (!file.type.startsWith("image/")) return file;
   try {
     const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });

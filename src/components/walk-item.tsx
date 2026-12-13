@@ -1,0 +1,152 @@
+import Link from "next/link";
+import { decideItem, removeItem, reopenItem } from "@/app/actions/walkthroughs";
+import type { WalkthroughItem } from "@/db/schema";
+import { ASSET_CATEGORIES, PRIORITIES, PRIORITY_LABEL } from "@/lib/constants";
+import { ACTIONS, ACTION_HINT, ACTION_LABEL, ACTION_STYLE, titleFrom } from "@/lib/walkthroughs";
+import { ActionForm, Submit } from "./action-form";
+import { Card, Field, inputClass } from "./ui";
+
+export function ActionBadge({ action }: { action: WalkthroughItem["action"] }) {
+  if (!action) return <span className="inline-flex rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-slate-600 ring-1 ring-slate-300">To decide</span>;
+  const s = ACTION_STYLE[action];
+  return (
+    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${s.style}`}>
+      <span aria-hidden>{s.icon}</span>
+      {ACTION_LABEL[action]}
+    </span>
+  );
+}
+
+export function Photos({ photos, size = "h-24 w-24" }: { photos: string[]; size?: string }) {
+  if (!photos.length) return null;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {photos.map((p) => (
+        <a key={p} href={`/files/${p}`} target="_blank" rel="noreferrer">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={`/files/${p}`} alt="Walkthrough photo" loading="lazy" className={`${size} rounded-lg border border-slate-200 object-cover`} />
+        </a>
+      ))}
+    </div>
+  );
+}
+
+export function WalkItem({
+  item,
+  number,
+  room,
+  rooms,
+  team,
+  workOrder,
+  walkName,
+}: {
+  item: WalkthroughItem;
+  number: number;
+  room?: string;
+  rooms: { id: string; label: string }[];
+  team: { id: string; name: string }[];
+  workOrder?: { id: string; number: number; title: string } | null;
+  walkName?: string;
+}) {
+  return (
+    <Card className="p-4" >
+      <div id={`item-${item.id}`} className="flex items-start justify-between gap-3">
+        <p className="text-sm text-slate-500">
+          <span className="font-semibold text-slate-900">Item {number}</span>
+          {room && <> · {room}</>}
+          {walkName && <> · {walkName}</>}
+        </p>
+        <ActionBadge action={item.action} />
+      </div>
+      <div className="mt-3">
+        <Photos photos={item.photos} />
+      </div>
+
+      {item.action ? (
+        <>
+          {item.note && <p className="mt-3 whitespace-pre-wrap text-sm text-slate-800">{item.note}</p>}
+          <div className="mt-3 flex flex-wrap items-center gap-4 text-sm">
+            {workOrder ? (
+              <Link href={`/work-orders/${workOrder.id}`} className="font-medium text-brand hover:underline">
+                Work order #{workOrder.number}: {workOrder.title}
+              </Link>
+            ) : (
+              <ActionForm action={reopenItem.bind(null, item.id)}>
+                <Submit variant="secondary" className="!px-3 !py-1.5">Decide again</Submit>
+              </ActionForm>
+            )}
+          </div>
+        </>
+      ) : (
+        <ActionForm action={decideItem.bind(null, item.id)} className="mt-3 space-y-3">
+          <Field label="Description">
+            <textarea name="note" rows={2} maxLength={2000} defaultValue={item.note ?? ""} placeholder="What needs to happen?" className={inputClass} />
+          </Field>
+          <details>
+            <summary className="cursor-pointer text-sm font-medium text-brand">Title, room, trade, priority, who</summary>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <Field label="Work order title" hint="Blank uses the first line of the description." className="sm:col-span-2">
+                <input name="title" maxLength={200} defaultValue={titleFrom(item.note, "")} className={inputClass} />
+              </Field>
+              <Field label="Room">
+                <select name="locationId" defaultValue={item.locationId ?? ""} className={inputClass}>
+                  <option value="">Not set</option>
+                  {rooms.map((r) => (
+                    <option key={r.id} value={r.id}>{r.label}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Trade">
+                <select name="category" defaultValue="" className={inputClass}>
+                  <option value="">Not set</option>
+                  {ASSET_CATEGORIES.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Priority">
+                <select name="priority" defaultValue="normal" className={inputClass}>
+                  {PRIORITIES.map((p) => (
+                    <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="In house: who does it">
+                <select name="assignedToId" defaultValue="" className={inputClass}>
+                  <option value="">Me</option>
+                  {team.map((t) => (
+                    <option key={t.id} value={t.id}>{t.name}</option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+          </details>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {ACTIONS.map((a) => (
+              <button
+                key={a}
+                type="submit"
+                name="action"
+                value={a}
+                className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-left shadow-sm hover:border-brand hover:bg-brand-soft focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+              >
+                <span className="block text-sm font-semibold text-slate-900">
+                  <span aria-hidden className="mr-1">{ACTION_STYLE[a].icon}</span>
+                  {ACTION_LABEL[a]}
+                </span>
+                <span className="block text-xs text-slate-500">{ACTION_HINT[a]}</span>
+              </button>
+            ))}
+          </div>
+        </ActionForm>
+      )}
+      {!workOrder && (
+        <div className="mt-2 text-right">
+          <ActionForm action={removeItem.bind(null, item.id)}>
+            <Submit variant="link-danger" confirm="Remove this item and its photos from the walkthrough?">Remove</Submit>
+          </ActionForm>
+        </div>
+      )}
+    </Card>
+  );
+}

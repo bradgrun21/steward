@@ -345,3 +345,50 @@ export type Vendor = typeof vendors.$inferSelect;
 export type PmTask = typeof pmTasks.$inferSelect;
 export type WorkOrder = typeof workOrders.$inferSelect;
 export type WorkOrderEvent = typeof workOrderEvents.$inferSelect;
+
+// A walk through a building: snap photos of everything that needs attention,
+// then decide what happens to each one.
+export const walkthroughs = pgTable(
+  "walkthroughs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    siteId: uuid("site_id").references(() => locations.id, { onDelete: "set null" }),
+    status: text("status", { enum: ["open", "finished"] }).notNull().default("open"),
+    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [index("walkthroughs_org_idx").on(t.orgId)],
+);
+
+export const walkthroughItems = pgTable(
+  "walkthrough_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    walkthroughId: uuid("walkthrough_id")
+      .notNull()
+      .references(() => walkthroughs.id, { onDelete: "cascade" }),
+    locationId: uuid("location_id").references(() => locations.id, { onDelete: "set null" }),
+    note: text("note"),
+    photos: jsonb("photos").$type<string[]>().notNull().default([]),
+    // null until someone decides. work_order = send to a vendor, in_house = our
+    // own staff, wait = keep an eye on it, not_yet = needs doing but later.
+    action: text("action", { enum: ["work_order", "in_house", "wait", "not_yet"] }),
+    workOrderId: uuid("work_order_id").references(() => workOrders.id, { onDelete: "set null" }),
+    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    decidedById: uuid("decided_by_id").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("walkthrough_items_walk_idx").on(t.walkthroughId), index("walkthrough_items_org_action_idx").on(t.orgId, t.action)],
+);
+
+export type Walkthrough = typeof walkthroughs.$inferSelect;
+export type WalkthroughItem = typeof walkthroughItems.$inferSelect;

@@ -20,6 +20,12 @@ const ICONS: Record<string, React.ReactNode> = {
   invoices: <path d="M6 3h12v18l-3-2-3 2-3-2-3 2zm3 5h6m-6 4h6m-6 4h3" strokeLinecap="round" strokeLinejoin="round" />,
   utilities: <path d="M13 3 5 14h6l-1 7 8-11h-6z" strokeLinejoin="round" />,
   more: <path d="M5 12h.01M12 12h.01M19 12h.01" strokeLinecap="round" strokeWidth="3" />,
+  walk: (
+    <>
+      <path d="M4 8h3l1.5-2h7L17 8h3v11H4z" strokeLinejoin="round" />
+      <circle cx="12" cy="13" r="3.2" />
+    </>
+  ),
   settings: (
     <>
       <circle cx="12" cy="12" r="3" />
@@ -31,10 +37,11 @@ const ICONS: Record<string, React.ReactNode> = {
 const ITEMS: { href: string; label: string; short: string; icon: string; desktopOnly?: boolean }[] = [
   { href: "/dashboard", label: "Dashboard", short: "Home", icon: "dashboard" },
   { href: "/work-orders", label: "Work orders", short: "Work", icon: "work" },
+  { href: "/walkthroughs", label: "Walkthroughs", short: "Walk", icon: "walk" },
   { href: "/assets", label: "Assets", short: "Assets", icon: "assets" },
   { href: "/maintenance", label: "Maintenance", short: "Upkeep", icon: "maintenance", desktopOnly: true },
   { href: "/compliance", label: "Compliance", short: "Comply", icon: "compliance", desktopOnly: true },
-  { href: "/vendors", label: "Vendors", short: "Vendors", icon: "vendors" },
+  { href: "/vendors", label: "Vendors", short: "Vendors", icon: "vendors", desktopOnly: true },
   { href: "/invoices", label: "Invoices", short: "Bills", icon: "invoices", desktopOnly: true },
   { href: "/utilities", label: "Utilities", short: "Utilities", icon: "utilities", desktopOnly: true },
   { href: "/thermostats", label: "Thermostats", short: "Temps", icon: "thermostats", desktopOnly: true },

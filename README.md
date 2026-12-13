@@ -56,6 +56,15 @@ Postgres database, uploaded photos and the session secret). Back that folder up.
 - `src/lib/pricing.ts`: finds similar past invoices. Keyword-based today; the place to plug in an AI matcher.
 - `src/lib/uploads.ts`: photo storage (local disk today; the one file to change for cloud storage).
 
+## Walkthroughs
+
+Walk a building with a phone: take photos one after another or pick a batch from the camera roll, choose the room, add a
+note if you like. Photos are shrunk on the phone and uploaded one item at a time. Afterwards, on a phone or laptop, each
+item gets an action step: **Work order** (goes to a vendor through approval and dispatch), **In house** (a work order
+assigned to your own team), **Wait** (keep an eye on it) or **Not yet** (needs doing, later). Wait and Not yet items
+collect on the Walkthroughs page until someone acts on them. Each walkthrough has a printable findings report.
+No AI diagnosis and no QR room scanning yet; photos need a signal to upload.
+
 ## Invoices, compliance and utilities
 
 - **Invoice files**: attach a PDF or photo to any work order, with the amount, invoice number and date. Vendors can attach
