@@ -21,6 +21,7 @@ Kept here so they are not lost between sessions. Order is the suggested priority
 10. A clean second organization for the bakery (five locations).
 11. Monthly client summary page: work done, money spent, what's open, inspections due.
 
-## Being discussed
-- Read an equipment nameplate from a phone photo and create the asset automatically.
-- Use the phone's location to place the asset on a satellite image.
+## Built, waiting to go live (branch `nameplate-gps`)
+- Scan a nameplate: a phone photo of the data plate fills in the asset (make, model, serial, build year, specs). Needs `ANTHROPIC_API_KEY`.
+- GPS pinning: the phone's location drops a pin on an uploaded map picture, after a one-time two-spot setup per map.
+- Equipment shows on the Map page (item 8 above).

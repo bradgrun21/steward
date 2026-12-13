@@ -43,8 +43,8 @@ Postgres database, uploaded photos and the session secret). Back that folder up.
 | `HONEYWELL_CLIENT_ID`, `HONEYWELL_CLIENT_SECRET` | From your Honeywell developer app. Its redirect address must be `<APP_URL>/integrations/honeywell/callback`. |
 | `THERMOSTAT_OFFLINE_MINUTES`, `THERMOSTAT_DEVIATION_MINUTES` | Optional. How long a problem must last before a work order opens (defaults 30 and 60). |
 | `APP_URL` | Public address, e.g. `https://facilities.example.org`. Used in QR codes. |
+| `ANTHROPIC_API_KEY` | Turns on nameplate reading (optional) |
 | `DATA_DIR` | Where to keep the embedded database and photos. Default `./data`. |
-
 ## Layout
 
 - `src/db/schema.ts`: the tables. After changing it run `npm run db:generate`.
@@ -91,6 +91,12 @@ No AI diagnosis and no QR room scanning yet; photos need a signal to upload.
 
 Not built: reading invoices from an email inbox and a direct QuickBooks connection. Both need outside accounts
 (an inbound-email address on your domain; an Intuit developer app) and a hosted address for them to call.
+
+## Nameplate scan and GPS pins
+
+- **Assets > Scan a nameplate** takes a photo of an equipment data plate and fills in the asset form for review. It needs `ANTHROPIC_API_KEY` set; without it the photo is kept and the form is filled in by hand.
+- A map picture can be given GPS once (Map page, "Set up GPS" under the map): mark two spots far apart and enter their coordinates, or stand on each spot. After that "Use my location" drops pins from the phone's position.
+- Equipment pins show on the Map page under Show: Equipment.
 
 ## Not in version 1
 

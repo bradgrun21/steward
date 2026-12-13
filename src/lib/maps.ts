@@ -3,7 +3,7 @@ import { getDb, schema } from "@/db";
 import type { SiteMap } from "@/db/schema";
 import { ACTIVE_STATUSES } from "./constants";
 
-const { siteMaps, workOrders, focusItems, pmTasks, vendors } = schema;
+const { siteMaps, workOrders, focusItems, pmTasks, vendors, assets } = schema;
 
 export type PinSpot = { pinMapId: string | null; pinX: number | null; pinY: number | null };
 export const NO_PIN: PinSpot = { pinMapId: null, pinX: null, pinY: null };
@@ -16,10 +16,12 @@ export type Pin = {
   title: string;
   /** the vendor says it's done and the team hasn't checked yet */
   waiting?: boolean;
+  /** a piece of equipment rather than work to do */
+  asset?: boolean;
   href?: string;
 };
 
-export type MapChoice = Pick<SiteMap, "id" | "name" | "image">;
+export type MapChoice = Pick<SiteMap, "id" | "name" | "image" | "geo">;
 
 export async function listMaps(orgId: string): Promise<SiteMap[]> {
   const db = await getDb();
@@ -47,7 +49,7 @@ export async function parsePin(orgId: string, fd: FormData): Promise<PinSpot | n
 
 export type OpenPin = {
   key: string;
-  kind: "work_order" | "focus";
+  kind: "work_order" | "focus" | "asset";
   mapId: string;
   x: number;
   y: number;
@@ -128,4 +130,28 @@ export async function openPins(orgId: string): Promise<OpenPin[]> {
       };
     }),
   ];
+}
+
+/** Every piece of equipment in service that has been pinned on a map. */
+export async function assetPins(orgId: string): Promise<OpenPin[]> {
+  const db = await getDb();
+  const rows = await db
+    .select()
+    .from(assets)
+    .where(and(eq(assets.orgId, orgId), eq(assets.status, "active"), isNotNull(assets.pinMapId)))
+    .orderBy(asc(assets.name));
+  return rows.map((a) => ({
+    key: `a${a.id}`,
+    kind: "asset" as const,
+    mapId: a.pinMapId!,
+    x: a.pinX ?? 0.5,
+    y: a.pinY ?? 0.5,
+    title: a.name,
+    href: `/assets/${a.id}`,
+    waiting: false,
+    vendorId: null,
+    vendorName: null,
+    focusId: null,
+    parent: [a.category, [a.manufacturer, a.model].filter(Boolean).join(" ")].filter(Boolean).join(" · "),
+  }));
 }

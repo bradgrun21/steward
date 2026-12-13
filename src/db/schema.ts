@@ -12,6 +12,8 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
+export type GeoRef = { x: number; y: number; lat: number; lng: number };
+
 // Every table except `organizations` carries org_id. All queries must filter
 // on it: that is what keeps one customer's data separate from another's.
 
@@ -84,6 +86,12 @@ export const assets = pgTable(
     status: text("status", { enum: ["active", "retired"] }).notNull().default("active"),
     notes: text("notes"),
     photo: text("photo"),
+    // where it is: a spot on a site map, and the GPS reading taken with the photo
+    pinMapId: uuid("pin_map_id").references(() => siteMaps.id, { onDelete: "set null" }),
+    pinX: doublePrecision("pin_x"),
+    pinY: doublePrecision("pin_y"),
+    lat: doublePrecision("lat"),
+    lng: doublePrecision("lng"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("assets_org_idx").on(t.orgId), uniqueIndex("assets_code_idx").on(t.code)],
@@ -100,6 +108,9 @@ export const siteMaps = pgTable(
       .references(() => organizations.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     image: text("image").notNull(), // stored photo name
+    // two known spots on the picture with their GPS coordinates, so a phone's
+    // location can be turned into a spot on the picture
+    geo: jsonb("geo").$type<{ a: GeoRef; b: GeoRef; aspect: number }>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("site_maps_org_idx").on(t.orgId)],

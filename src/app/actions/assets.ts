@@ -7,9 +7,10 @@ import { getDb, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 import { isValidDate } from "@/lib/dates";
 import { int, oneOf, optional, str, type ActionState } from "@/lib/form";
+import { parsePin } from "@/lib/maps";
 import { ownedId } from "@/lib/queries";
 import { newAssetCode } from "@/lib/asset-code";
-import { savePhotos } from "@/lib/uploads";
+import { readPhoto, savePhotos } from "@/lib/uploads";
 
 const { assets, locations } = schema;
 
@@ -28,6 +29,13 @@ export async function saveAsset(id: string | null, _prev: ActionState, fd: FormD
   } catch (e) {
     return { error: (e as Error).message };
   }
+  // a photo already uploaded by the nameplate scan
+  const scanPhoto = str(fd, "scanPhoto", 60);
+  if (!photo && scanPhoto && (await readPhoto(org.id, scanPhoto))) photo = scanPhoto;
+  const lat = Number(str(fd, "lat"));
+  const lng = Number(str(fd, "lng"));
+  const hasGps = str(fd, "lat") !== "" && str(fd, "lng") !== "" && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+  const pin = await parsePin(org.id, fd);
   const values = {
     name,
     category: str(fd, "category", 60) || "Other",
@@ -42,6 +50,8 @@ export async function saveAsset(id: string | null, _prev: ActionState, fd: FormD
     status: oneOf(fd, "status", ["active", "retired"] as const, "active"),
     notes: optional(fd, "notes"),
     ...(photo ? { photo } : {}),
+    ...(hasGps ? { lat, lng } : {}),
+    ...(pin ?? {}),
   };
   const db = await getDb();
   let assetId = id;
@@ -60,5 +70,5 @@ export async function saveAsset(id: string | null, _prev: ActionState, fd: FormD
     assetId = row.id;
   }
   revalidatePath("/", "layout");
-  redirect(`/assets/${assetId}`);
+  redirect(str(fd, "next") === "scan" ? `/assets/scan?saved=${assetId}` : `/assets/${assetId}`);
 }

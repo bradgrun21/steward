@@ -2,6 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
 import QRCode from "qrcode";
+import { setPin } from "@/app/actions/maps";
+import { ActionForm, Submit } from "@/components/action-form";
+import { PinPicker } from "@/components/pin-picker";
 import { WorkOrderList } from "@/components/work-order-list";
 import { Card, Detail, Empty, PageHeader, Tag, buttonClass, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
@@ -9,6 +12,7 @@ import { getAsset } from "@/lib/asset-lookup";
 import { requireSession } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { daysBetween, describeInterval, formatDate, todayIn } from "@/lib/dates";
+import { listMaps } from "@/lib/maps";
 import { locationOptions } from "@/lib/queries";
 import { listWorkOrders } from "@/lib/work-order-list";
 
@@ -21,7 +25,7 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
   const db = await getDb();
   const today = todayIn(org.timezone);
   const url = `${await baseUrl()}/a/${asset.code}`;
-  const [history, tasks, locs, qr] = await Promise.all([
+  const [history, tasks, locs, qr, maps] = await Promise.all([
     listWorkOrders(org.id, { where: eq(workOrders.assetId, asset.id), limit: 50 }),
     db
       .select()
@@ -30,6 +34,7 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
       .orderBy(asc(pmTasks.nextDueDate)),
     locationOptions(org.id),
     QRCode.toDataURL(url, { margin: 1, width: 320 }),
+    listMaps(org.id),
   ]);
   const location = locs.find((l) => l.id === asset.locationId)?.label;
 
@@ -130,6 +135,7 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
           </section>
         </div>
 
+        <div className="space-y-6">
         <Card className="h-fit p-5 text-center">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={qr} alt={`QR code for ${asset.name}`} width={200} height={200} className="mx-auto" />
@@ -141,6 +147,25 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
             Print this label
           </Link>
         </Card>
+        {(maps.length > 0 || asset.lat !== null) && (
+          <Card className="p-5">
+            <h2 className="mb-3 font-semibold text-slate-900">Where it is</h2>
+            {maps.length > 0 && (
+              <ActionForm key={`${asset.pinMapId}|${asset.pinX}|${asset.pinY}`} action={setPin.bind(null, "asset", asset.id)} className="space-y-3">
+                <PinPicker maps={maps} initial={asset} open={!!asset.pinMapId} />
+                <Submit variant="secondary" className="w-full">Save pin</Submit>
+              </ActionForm>
+            )}
+            {asset.lat !== null && asset.lng !== null && (
+              <p className="mt-3 text-sm">
+                <a href={`https://www.google.com/maps?q=${asset.lat},${asset.lng}`} target="_blank" rel="noreferrer" className="font-medium text-brand hover:underline">
+                  Open its GPS location in a maps app
+                </a>
+              </p>
+            )}
+          </Card>
+        )}
+        </div>
       </div>
     </>
   );

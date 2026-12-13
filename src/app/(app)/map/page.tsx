@@ -3,26 +3,29 @@ import { toggleFocus } from "@/app/actions/focus";
 import { addMap, removeMap } from "@/app/actions/maps";
 import { ActionForm, Submit } from "@/components/action-form";
 import { fileInputClass } from "@/components/documents-card";
+import { MapCalibrate } from "@/components/map-calibrate";
 import { PinMap, PinNumber } from "@/components/pin-map";
 import { Card, Empty, Field, PageHeader, Tag, inputClass, secondaryButtonClass } from "@/components/ui";
 import { requireSession } from "@/lib/auth";
-import { listMaps, openPins } from "@/lib/maps";
+import { assetPins, listMaps, openPins } from "@/lib/maps";
 
 export const metadata = { title: "Map" };
 
 export default async function MapPage({ searchParams }: { searchParams: Promise<{ vendor?: string; type?: string }> }) {
   const { org } = await requireSession();
-  const [maps, all, sp] = await Promise.all([listMaps(org.id), openPins(org.id), searchParams]);
+  const sp = await searchParams;
+  const equipment = sp.type === "asset";
+  const [maps, all] = await Promise.all([listMaps(org.id), equipment ? assetPins(org.id) : openPins(org.id)]);
   const vendors = [...new Map(all.filter((p) => p.vendorId).map((p) => [p.vendorId!, p.vendorName ?? "Vendor"])).entries()].sort((a, b) =>
     a[1].localeCompare(b[1]),
   );
   const shown = all.filter(
     (p) =>
-      (!sp.vendor || (sp.vendor === "none" ? !p.vendorId : p.vendorId === sp.vendor)) &&
+      (equipment || !sp.vendor || (sp.vendor === "none" ? !p.vendorId : p.vendorId === sp.vendor)) &&
       (!sp.type || (sp.type === "waiting" ? p.waiting : p.kind === sp.type)),
   );
   // one run of numbers across every map, so the list underneath reads straight down
-  const numbered = maps.flatMap((m) => shown.filter((p) => p.mapId === m.id)).map((p, i) => ({ ...p, n: i + 1 }));
+  const numbered = maps.flatMap((m) => shown.filter((p) => p.mapId === m.id)).map((p, i) => ({ ...p, n: i + 1, asset: p.kind === "asset" }));
   const filtered = !!(sp.vendor || sp.type);
 
   return (
@@ -53,6 +56,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
                 <option value="work_order">Work orders</option>
                 <option value="focus">Visit items</option>
                 <option value="waiting">Reported done, to be checked</option>
+                <option value="asset">Equipment</option>
               </select>
             </Field>
             <button type="submit" className={secondaryButtonClass}>Filter</button>
@@ -67,12 +71,12 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
                 <Card key={m.id} className="p-4">
                   <PinMap src={`/files/${m.image}`} name={m.name} pins={pins} />
                   {pins.length === 0 ? (
-                    <p className="mt-3 text-sm text-slate-500">{filtered ? "Nothing matches on this map." : "Nothing open is pinned on this map."}</p>
+                    <p className="mt-3 text-sm text-slate-500">{equipment ? "No equipment is pinned on this map yet." : filtered ? "Nothing matches on this map." : "Nothing open is pinned on this map."}</p>
                   ) : (
                     <ul className="mt-3 divide-y divide-slate-100 border-t border-slate-100">
                       {pins.map((p) => (
                         <li key={p.key} className="flex items-start gap-3 py-2.5">
-                          <PinNumber n={p.n} waiting={p.waiting} />
+                          <PinNumber n={p.n} waiting={p.waiting} asset={p.asset} />
                           <div className="min-w-0 flex-1">
                             <Link href={p.href} className="text-sm font-medium text-slate-900 hover:text-brand hover:underline">
                               {p.title}
@@ -111,11 +115,14 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
         {maps.length > 0 && (
           <ul className="mt-3 divide-y divide-slate-100 border-y border-slate-100">
             {maps.map((m) => (
-              <li key={m.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                <span>{m.name}</span>
-                <ActionForm action={removeMap.bind(null, m.id)}>
-                  <Submit variant="link-danger" confirm={`Remove “${m.name}”? Pins on it are removed too; the work itself is kept.`}>Remove</Submit>
-                </ActionForm>
+              <li key={m.id} className="py-2 text-sm">
+                <div className="flex items-center justify-between gap-3">
+                  <span>{m.name}</span>
+                  <ActionForm action={removeMap.bind(null, m.id)}>
+                    <Submit variant="link-danger" confirm={`Remove “${m.name}”? Pins on it are removed too; the work itself is kept.`}>Remove</Submit>
+                  </ActionForm>
+                </div>
+                <MapCalibrate key={JSON.stringify(m.geo)} id={m.id} image={m.image} geo={m.geo} />
               </li>
             ))}
           </ul>

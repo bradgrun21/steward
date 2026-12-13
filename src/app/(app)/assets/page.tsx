@@ -41,7 +41,8 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
         action={
           <>
             <Link href="/assets/labels" className={secondaryButtonClass}>Print QR labels</Link>
-            <Link href="/assets/new" className={buttonClass}>Add asset</Link>
+            <Link href="/assets/new" className={secondaryButtonClass}>Add asset</Link>
+            <Link href="/assets/scan" className={buttonClass}>Scan a nameplate</Link>
           </>
         }
       />

@@ -5,10 +5,11 @@ import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 import { str, type ActionState } from "@/lib/form";
+import { geoProblem, parseLatLng, type MapGeo } from "@/lib/geo";
 import { parsePin } from "@/lib/maps";
 import { savePhotos } from "@/lib/uploads";
 
-const { siteMaps, workOrders, focusItems } = schema;
+const { siteMaps, workOrders, focusItems, assets } = schema;
 
 const UUID = /^[0-9a-f-]{36}$/;
 
@@ -39,13 +40,13 @@ export async function removeMap(id: string, _prev: ActionState): Promise<ActionS
 }
 
 /** Sets, moves or removes the pin on a work order or a focus item. */
-export async function setPin(target: "workOrder" | "focus", id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+export async function setPin(target: "workOrder" | "focus" | "asset", id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
   const { org } = await requireSession();
   if (!UUID.test(id)) return { error: "Not found." };
   const pin = await parsePin(org.id, fd);
   if (!pin) return { error: "Tap the map first." };
   const db = await getDb();
-  const table = target === "workOrder" ? workOrders : focusItems;
+  const table = target === "workOrder" ? workOrders : target === "asset" ? assets : focusItems;
   const changed = await db
     .update(table)
     .set(pin)
@@ -54,4 +55,43 @@ export async function setPin(target: "workOrder" | "focus", id: string, _prev: A
   if (!changed.length) return { error: "That no longer exists." };
   revalidatePath("/", "layout");
   return { ok: pin.pinMapId ? "Pin saved" : "Pin removed" };
+}
+
+/**
+ * Ties a map picture to the real world: two spots on the picture and the GPS
+ * coordinates of each. After this a phone's location can drop the pin.
+ */
+export async function calibrateMap(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { org } = await requireSession();
+  if (!UUID.test(id)) return { error: "Not found." };
+  const db = await getDb();
+  if (str(fd, "clear") === "1") {
+    await db.update(siteMaps).set({ geo: null }).where(and(eq(siteMaps.id, id), eq(siteMaps.orgId, org.id)));
+    revalidatePath("/", "layout");
+    return { ok: "GPS turned off for this map" };
+  }
+  const spot = (k: string) => {
+    const x = Number(str(fd, `${k}x`));
+    const y = Number(str(fd, `${k}y`));
+    const at = parseLatLng(str(fd, `${k}coords`, 80));
+    if (str(fd, `${k}x`) === "" || !(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return "tap";
+    if (!at) return "coords";
+    return { x, y, ...at };
+  };
+  const a = spot("a");
+  const b = spot("b");
+  if (a === "tap" || b === "tap") return { error: "Tap both spots on the picture: one for each location." };
+  if (a === "coords" || b === "coords")
+    return { error: "Each spot needs its coordinates, like 33.4484, -112.0740. Copy them from a maps app, or stand there and use your location." };
+  const geo: MapGeo = { a, b, aspect: Number(str(fd, "aspect")) };
+  const problem = geoProblem(geo);
+  if (problem) return { error: problem };
+  const changed = await db
+    .update(siteMaps)
+    .set({ geo })
+    .where(and(eq(siteMaps.id, id), eq(siteMaps.orgId, org.id)))
+    .returning({ id: siteMaps.id });
+  if (!changed.length) return { error: "That map no longer exists." };
+  revalidatePath("/", "layout");
+  return { ok: "GPS is set up for this map" };
 }
