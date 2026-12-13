@@ -9,6 +9,10 @@ Facilities management for churches. Version 1 covers:
 - **Vendors and dispatch**: work orders are routed to an outside vendor by trade and site. The vendor gets a
   private link (no login) to accept, schedule, and report the work complete with photos and an invoice total.
   Each job carries a not-to-exceed amount, and bills over it are flagged for review.
+- **Approval with price history** (off by default, in Settings): new requests wait for an admin. The approval
+  panel shows what similar past jobs were billed, matched by equipment, trade and shared words, and suggests a
+  spending limit. Approving can send the job to the vendor in the same step. Scheduled maintenance and an
+  admin's own work orders skip approval.
 - **Automatic dispatch** (off by default, in Settings): a new work order with a trade goes straight to the matching vendor
 - **Thermostats** (Honeywell Home, read-only): an admin connects the account, each thermostat is matched to its
   AC unit, and readings are pulled every 5 minutes. A thermostat offline for 30 minutes, or a room 4°F or more
@@ -49,11 +53,12 @@ Postgres database, uploaded photos and the session secret). Back that folder up.
 - `src/app/v/`: the page a vendor sees from their link. `src/lib/dispatch.ts`: vendor matching and sending.
 - `src/lib/honeywell.ts`: everything that talks to Honeywell. `src/instrumentation.ts`: the 5-minute timer, which
   needs a server that stays running.
+- `src/lib/pricing.ts`: finds similar past invoices. Keyword-based today; the place to plug in an AI matcher.
 - `src/lib/uploads.ts`: photo storage (local disk today; the one file to change for cloud storage).
 
 ## Not in version 1
 
-Text-message alerts, password reset by email, vendor contracts and insurance tracking, approvals, the capital
+Text-message alerts, password reset by email, vendor contracts and insurance tracking, invoice file uploads, the capital
 replacement forecast, AI photo intake, calendar integration and the 3D campus model.
 The Honeywell connection has been tested only against a stand-in service written from the published API shape,
 not against Honeywell itself. It reads thermostats and never changes a set point or schedule.

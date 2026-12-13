@@ -52,7 +52,7 @@ export async function updateOrg(_prev: ActionState, fd: FormData): Promise<Actio
   const db = await getDb();
   await db
     .update(organizations)
-    .set({ name, timezone, autoDispatch: fd.get("autoDispatch") === "on", defaultNte: int(fd, "defaultNte") })
+    .set({ name, timezone, autoDispatch: fd.get("autoDispatch") === "on", requireApproval: fd.get("requireApproval") === "on", defaultNte: int(fd, "defaultNte") })
     .where(eq(organizations.id, org.id));
   revalidatePath("/", "layout");
   return { ok: "Saved" };

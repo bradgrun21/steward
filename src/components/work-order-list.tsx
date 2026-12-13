@@ -34,7 +34,12 @@ export function WorkOrderList({ rows, today }: { rows: WorkOrderRow[]; today: st
                     {dueLabel(wo.dueDate, today)}
                   </span>
                 )}
-                {wo.source === "public" && wo.status === "open" && !wo.vendorStatus && <Tag>New report</Tag>}
+                {wo.source === "public" && wo.status === "open" && !wo.vendorStatus && wo.approvalStatus !== "pending" && <Tag>New report</Tag>}
+                {active && wo.approvalStatus === "pending" && (
+                  <span className="inline-flex items-center whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
+                    Needs approval
+                  </span>
+                )}
                 {active && wo.vendorStatus === "completed" && <Tag>Ready for review</Tag>}
                 {active && wo.vendorStatus === "declined" && <Tag>Vendor declined</Tag>}
                 {active && wo.vendorStatus === "sent" && <Tag>Waiting for vendor</Tag>}

@@ -25,7 +25,9 @@ export default async function Dashboard() {
     db.select({ n: count() }).from(workOrders).where(active),
     db.select({ n: count() }).from(workOrders).where(and(active, inArray(workOrders.priority, ["urgent", "high"]))),
     db.select({ n: count() }).from(workOrders).where(and(active, lt(workOrders.dueDate, today))),
-    db.select({ n: count() }).from(workOrders).where(and(active, isNull(workOrders.assignedToId))),
+    org.requireApproval
+      ? db.select({ n: count() }).from(workOrders).where(and(active, eq(workOrders.approvalStatus, "pending")))
+      : db.select({ n: count() }).from(workOrders).where(and(active, isNull(workOrders.assignedToId))),
     db.select({ n: count() }).from(assets).where(eq(assets.orgId, org.id)),
     listWorkOrders(org.id, { view: "active", limit: 8 }),
     db
@@ -40,7 +42,9 @@ export default async function Dashboard() {
     { label: "Open work orders", value: open.n, href: "/work-orders" },
     { label: "Urgent or high", value: urgent.n, href: "/work-orders", alert: urgent.n > 0 },
     { label: "Overdue", value: overdue.n, href: "/work-orders", alert: overdue.n > 0 },
-    { label: "Unassigned", value: unassigned.n, href: "/work-orders" },
+    org.requireApproval
+      ? { label: "Need your approval", value: unassigned.n, href: "/work-orders?view=approval", alert: unassigned.n > 0 }
+      : { label: "Unassigned", value: unassigned.n, href: "/work-orders" },
   ];
   const fresh = open.n === 0 && assetCount.n === 0 && upcoming.length === 0;
 

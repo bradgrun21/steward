@@ -6,6 +6,7 @@ import { ActionForm, Submit } from "@/components/action-form";
 import { PhotoInput } from "@/components/photo-input";
 import { Card, Detail, Field, PageHeader, PriorityBadge, StatusBadge, inputClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
+import { ApprovalCard, PriceGuide } from "@/components/approval-card";
 import { DispatchCard } from "@/components/dispatch-card";
 import { requireSession } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
@@ -13,6 +14,7 @@ import { ASSET_CATEGORIES, PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL } 
 import { formatDateTime } from "@/lib/dates";
 import { matchVendors } from "@/lib/dispatch";
 import { emailConfigured } from "@/lib/notify";
+import { priceHistory } from "@/lib/pricing";
 import { locationOptions, teamOptions } from "@/lib/queries";
 
 const { workOrders, workOrderEvents, users, assets, vendors } = schema;
@@ -20,7 +22,7 @@ const { workOrders, workOrderEvents, users, assets, vendors } = schema;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export default async function WorkOrderPage({ params }: { params: Promise<{ id: string }> }) {
-  const { org } = await requireSession();
+  const { org, user } = await requireSession();
   const { id } = await params;
   if (!UUID.test(id)) notFound();
   const db = await getDb();
@@ -32,7 +34,8 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
     .where(and(eq(workOrders.id, id), eq(workOrders.orgId, org.id)));
   if (!row) notFound();
   const { wo, asset, vendor } = row;
-  const [events, team, locs, vendorOptions, base] = await Promise.all([
+  const active = wo.status !== "done" && wo.status !== "cancelled";
+  const [events, team, locs, vendorOptions, base, history] = await Promise.all([
     db
       .select({ e: workOrderEvents, who: users.name })
       .from(workOrderEvents)
@@ -43,7 +46,10 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
     locationOptions(org.id),
     matchVendors(org.id, wo.category, wo.locationId),
     baseUrl(),
+    // price guidance matters until a bill comes in
+    active && wo.invoiceAmount === null ? priceHistory(wo) : Promise.resolve(null),
   ]);
+  const pending = wo.approvalStatus === "pending" && active;
   const location = locs.find((l) => l.id === wo.locationId)?.label;
 
   return (
@@ -112,7 +118,17 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
         </div>
 
         <div className="space-y-6">
-          <DispatchCard org={org} wo={wo} vendor={vendor} options={vendorOptions} base={base} emailOn={emailConfigured()} />
+          {pending ? (
+            <ApprovalCard org={org} wo={wo} history={history} options={vendorOptions} admin={user.role === "admin"} />
+          ) : (
+            <DispatchCard org={org} wo={wo} vendor={vendor} options={vendorOptions} base={base} emailOn={emailConfigured()} />
+          )}
+          {!pending && active && wo.invoiceAmount === null && history && (
+            <Card className="p-5">
+              <h2 className="mb-3 font-semibold text-slate-900">Past pricing</h2>
+              <PriceGuide history={history} timezone={org.timezone} />
+            </Card>
+          )}
           <Card className="p-5">
             <ActionForm
               key={`${wo.status}|${wo.priority}|${wo.assignedToId}|${wo.dueDate}|${wo.category}`}

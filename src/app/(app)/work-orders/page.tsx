@@ -11,6 +11,7 @@ export const metadata = { title: "Work orders" };
 
 const VIEWS = [
   { key: "active", label: "Active" },
+  { key: "approval", label: "Needs approval" },
   { key: "mine", label: "Assigned to me" },
   { key: "done", label: "Closed" },
   { key: "all", label: "All" },

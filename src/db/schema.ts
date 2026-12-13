@@ -22,6 +22,8 @@ export const organizations = pgTable("organizations", {
   nextWorkOrderNumber: integer("next_work_order_number").notNull().default(1),
   // send new work orders straight to the preferred vendor for their trade
   autoDispatch: boolean("auto_dispatch").notNull().default(false),
+  // new work orders wait for an admin's approval before going to a vendor
+  requireApproval: boolean("require_approval").notNull().default(false),
   // default spending limit a vendor may reach without asking, whole dollars
   defaultNte: integer("default_nte"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -151,6 +153,11 @@ export const workOrders = pgTable(
       .default("normal"),
     source: text("source", { enum: ["staff", "public", "pm", "monitor"] }).notNull().default("staff"),
     thermostatId: uuid("thermostat_id"),
+    approvalStatus: text("approval_status", { enum: ["not_required", "pending", "approved", "rejected"] })
+      .notNull()
+      .default("not_required"),
+    approvedById: uuid("approved_by_id").references(() => users.id, { onDelete: "set null" }),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
     locationId: uuid("location_id").references(() => locations.id, { onDelete: "set null" }),
     assetId: uuid("asset_id").references(() => assets.id, { onDelete: "set null" }),
     pmTaskId: uuid("pm_task_id").references(() => pmTasks.id, { onDelete: "set null" }),
@@ -241,7 +248,7 @@ export const workOrderEvents = pgTable(
       .notNull()
       .references(() => workOrders.id, { onDelete: "cascade" }),
     userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
-    type: text("type", { enum: ["created", "comment", "status", "assigned", "vendor"] }).notNull(),
+    type: text("type", { enum: ["created", "comment", "status", "assigned", "vendor", "approval"] }).notNull(),
     body: text("body"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

@@ -18,7 +18,7 @@ async function main() {
   const today = todayIn(tz);
   const [org] = await db
     .insert(organizations)
-    .values({ name: "Demo Community Church", slug: "demo", timezone: tz })
+    .values({ name: "Demo Community Church", slug: "demo", timezone: tz, requireApproval: true, defaultNte: 500 })
     .returning();
   const hash = await bcrypt.hash("demo-password", 11);
   const [admin, tech] = await db
@@ -68,11 +68,40 @@ async function main() {
     installDate: "2020-01-15", expectedLifeYears: 10, replacementCost: 22000,
   });
 
-  await db.insert(vendors).values([
-    { orgId: org.id, name: "Desert Air Mechanical", trades: ["HVAC"], contactName: "Dana", phone: "555-0110", email: "dispatch@desertair.example", preferred: true },
-    { orgId: org.id, name: "Valley Plumbing Co.", trades: ["Plumbing", "Kitchen"], contactName: "Chris", phone: "555-0125", email: "service@valleyplumbing.example" },
-    { orgId: org.id, name: "Brightline Electric", trades: ["Electrical"], phone: "555-0133" },
-  ]);
+  const [hvac, plumber, electric] = await db
+    .insert(vendors)
+    .values([
+      { orgId: org.id, name: "Desert Air Mechanical", trades: ["HVAC"], contactName: "Dana", phone: "555-0110", email: "dispatch@desertair.example", preferred: true },
+      { orgId: org.id, name: "Valley Plumbing Co.", trades: ["Plumbing", "Kitchen"], contactName: "Chris", phone: "555-0125", email: "service@valleyplumbing.example" },
+      { orgId: org.id, name: "Brightline Electric", trades: ["Electrical"], phone: "555-0133" },
+    ])
+    .returning();
+
+  // Finished jobs with invoices, so the approval screen has pricing history to show.
+  const { eq } = await import("drizzle-orm");
+  const past = async (
+    title: string,
+    amount: number,
+    daysAgo: number,
+    vendorId: string,
+    v: { assetId?: string; locationId?: string; category: string; notes?: string },
+  ) => {
+    const wo = await createWorkOrder({ orgId: org.id, title, source: "staff", createdById: admin.id, ...v });
+    const when = new Date(Date.now() - daysAgo * 86400000);
+    await db
+      .update(workOrders)
+      .set({ status: "done", createdAt: when, completedAt: when, vendorId, vendorStatus: "completed", invoiceAmount: amount, vendorNotes: v.notes ?? null, nte: 500 })
+      .where(eq(workOrders.id, wo.id));
+  };
+  await past("Rooftop unit 1 not cooling, replaced capacitor", 285, 410, hvac.id, { assetId: rtu1, locationId: roof, category: "HVAC" });
+  await past("Sanctuary warm on Sunday, condenser fan motor replaced", 780, 260, hvac.id, { assetId: rtu1, locationId: roof, category: "HVAC" });
+  await past("Rooftop unit 1 low on refrigerant, leak check and recharge", 640, 95, hvac.id, { assetId: rtu1, locationId: roof, category: "HVAC" });
+  await past("Lobby unit short cycling, replaced contactor", 320, 180, hvac.id, { assetId: rtu2, locationId: roof, category: "HVAC" });
+  await past("Dishwasher not draining, cleared drain line", 240, 300, plumber.id, { assetId: dishwasher, locationId: kitchen, category: "Kitchen" });
+  await past("Dishwasher leaking and not draining, replaced drain pump", 520, 120, plumber.id, { assetId: dishwasher, locationId: kitchen, category: "Kitchen" });
+  await past("Kitchen floor drain backed up", 195, 200, plumber.id, { locationId: kitchen, category: "Plumbing" });
+  await past("Lobby restroom toilet running, rebuilt flush valve", 165, 75, plumber.id, { locationId: lobby, category: "Plumbing" });
+  await past("Parking lot lights out, replaced two LED drivers", 410, 150, electric.id, { locationId: grounds, category: "Electrical" });
 
   await db.insert(pmTasks).values([
     { orgId: org.id, title: "Replace HVAC filters, rooftop unit 1", instructions: "6 filters, 20x25x2. Write the date on each.", assetId: rtu1, locationId: roof, assignedToId: tech.id, intervalValue: 3, intervalUnit: "month", nextDueDate: addDays(today, 4), leadDays: 7 },
@@ -82,12 +111,11 @@ async function main() {
     { orgId: org.id, title: "Flush water heater", assetId: heater, locationId: kitchen, intervalValue: 6, intervalUnit: "month", nextDueDate: addDays(today, 110), leadDays: 14 },
   ]);
 
-  await createWorkOrder({ orgId: org.id, title: "Water stain on ceiling near stage left", description: "About the size of a dinner plate. Showed up after Tuesday's rain.", priority: "urgent", source: "staff", locationId: sanctuary, createdById: admin.id, assignedToId: tech.id, dueDate: addDays(today, 1) });
+  await createWorkOrder({ orgId: org.id, title: "Water stain on ceiling near stage left", category: "Roofing", description: "About the size of a dinner plate. Showed up after Tuesday's rain.", priority: "urgent", source: "staff", locationId: sanctuary, createdById: admin.id, assignedToId: tech.id, dueDate: addDays(today, 1) });
   await createWorkOrder({ orgId: org.id, title: "Dishwasher not draining", priority: "high", source: "public", assetId: dishwasher, locationId: kitchen, reporterName: "Jordan (kitchen team)", reporterContact: "555-0142" });
-  await createWorkOrder({ orgId: org.id, title: "Two parking lot lights out, row C", source: "staff", locationId: grounds, createdById: admin.id, dueDate: addDays(today, -3) });
+  await createWorkOrder({ orgId: org.id, title: "Two parking lot lights out, row C", source: "staff", category: "Electrical", locationId: grounds, createdById: admin.id, dueDate: addDays(today, -3) });
   await createWorkOrder({ orgId: org.id, title: "Changing table strap is frayed", source: "public", locationId: nursery, reporterName: "Pat", priority: "normal" });
   const done = await createWorkOrder({ orgId: org.id, title: "Lobby door closer slamming", source: "staff", locationId: lobby, createdById: tech.id, assignedToId: tech.id });
-  const { eq } = await import("drizzle-orm");
   await db.update(workOrders).set({ status: "done", completedAt: new Date() }).where(eq(workOrders.id, done.id));
 
   console.log("Sample data loaded. Sign in as admin@example.com / demo-password");

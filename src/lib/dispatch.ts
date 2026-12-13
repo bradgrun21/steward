@@ -96,6 +96,7 @@ export async function dispatchWorkOrder(
 /** Auto-dispatch: only when switched on and a vendor fits the trade and site. */
 export async function maybeAutoDispatch(org: Organization, wo: WorkOrder, base: string) {
   if (!org.autoDispatch || wo.vendorId || !wo.category) return;
+  if (wo.approvalStatus === "pending" || wo.approvalStatus === "rejected") return;
   const [best] = (await matchVendors(org.id, wo.category, wo.locationId)).filter((v) => v.suggested);
   if (!best) return;
   await dispatchWorkOrder(org, wo, best, { nte: org.defaultNte, userId: null, base, auto: true });

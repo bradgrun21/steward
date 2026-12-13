@@ -4,8 +4,9 @@ import type { Organization } from "@/db/schema";
 import { ACTIVE_STATUSES, type Priority } from "./constants";
 import { addDays, addInterval, todayIn } from "./dates";
 import { maybeAutoDispatch } from "./dispatch";
+import { notifyStaff } from "./notify";
 
-const { organizations, workOrders, workOrderEvents, pmTasks, assets } = schema;
+const { organizations, workOrders, workOrderEvents, pmTasks, assets, users } = schema;
 
 type NewWorkOrder = {
   orgId: string;
@@ -35,6 +36,18 @@ export async function createWorkOrder({ base, ...input }: NewWorkOrder) {
     const [a] = await db.select({ category: assets.category }).from(assets).where(eq(assets.id, input.assetId));
     input.category = a?.category ?? null;
   }
+  const [org] = await db.select().from(organizations).where(eq(organizations.id, input.orgId));
+  // Who must approve: scheduled maintenance was approved when it was scheduled,
+  // and an admin's own work orders need no second sign-off. Everything else waits.
+  let approvalStatus: "not_required" | "pending" | "approved" = "not_required";
+  if (org.requireApproval) {
+    let byAdmin = false;
+    if (input.createdById) {
+      const [u] = await db.select({ role: users.role }).from(users).where(eq(users.id, input.createdById));
+      byAdmin = u?.role === "admin";
+    }
+    approvalStatus = input.source === "pm" || byAdmin ? "approved" : "pending";
+  }
   const wo = await db.transaction(async (tx) => {
     // Claim the next number for this organisation.
     const [{ number }] = await tx
@@ -44,7 +57,7 @@ export async function createWorkOrder({ base, ...input }: NewWorkOrder) {
       .returning({ number: sql<number>`${organizations.nextWorkOrderNumber} - 1` });
     const [wo] = await tx
       .insert(workOrders)
-      .values({ ...input, number, photos: input.photos ?? [] })
+      .values({ ...input, number, photos: input.photos ?? [], approvalStatus })
       .returning();
     await tx.insert(workOrderEvents).values({
       orgId: input.orgId,
@@ -62,8 +75,14 @@ export async function createWorkOrder({ base, ...input }: NewWorkOrder) {
     });
     return wo;
   });
-  if (base) {
-    const [org] = await db.select().from(organizations).where(eq(organizations.id, input.orgId));
+  if (approvalStatus === "pending") {
+    await notifyStaff(
+      org.id,
+      null,
+      `Approval needed: #${wo.number} ${wo.title}`,
+      `A new work order is waiting for your approval.${base ? `\n\n${base}/work-orders/${wo.id}` : ""}`,
+    );
+  } else if (base) {
     await maybeAutoDispatch(org, wo, base);
   }
   return wo;

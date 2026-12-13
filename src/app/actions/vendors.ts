@@ -67,6 +67,7 @@ export async function dispatchAction(workOrderId: string, _prev: ActionState, fd
     .where(and(eq(vendors.id, vendorId), eq(vendors.orgId, org.id), eq(vendors.active, true)));
   if (!wo || !vendor) return { error: "That work order or vendor no longer exists." };
   if (wo.status === "done" || wo.status === "cancelled") return { error: "Reopen the work order before sending it out." };
+  if (wo.approvalStatus === "pending") return { error: "This work order needs approval before it can go to a vendor." };
   const { emailed } = await dispatchWorkOrder(org, wo, vendor, {
     nte: int(fd, "nte"),
     userId: user.id,

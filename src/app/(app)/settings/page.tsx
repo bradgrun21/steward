@@ -50,6 +50,16 @@ export default async function SettingsPage() {
                 <input name="timezone" required defaultValue={org.timezone} className={inputClass} />
               </Field>
               <label className="flex items-start gap-2 text-sm text-slate-700">
+                <input type="checkbox" name="requireApproval" defaultChecked={org.requireApproval} className="mt-0.5 h-4 w-4 rounded border-slate-300" />
+                <span>
+                  <span className="font-medium">Require approval before work goes to a vendor</span>
+                  <span className="block text-xs text-slate-500">
+                    An admin approves each new request and sees what similar work cost before. Scheduled maintenance and an
+                    admin&apos;s own work orders skip this step.
+                  </span>
+                </span>
+              </label>
+              <label className="flex items-start gap-2 text-sm text-slate-700">
                 <input type="checkbox" name="autoDispatch" defaultChecked={org.autoDispatch} className="mt-0.5 h-4 w-4 rounded border-slate-300" />
                 <span>
                   <span className="font-medium">Send work orders to vendors automatically</span>

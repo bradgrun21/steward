@@ -11,7 +11,7 @@ export type WorkOrderRow = Awaited<ReturnType<typeof listWorkOrders>>[number];
 
 export async function listWorkOrders(
   orgId: string,
-  opts: { view?: "active" | "mine" | "done" | "all"; userId?: string; q?: string; where?: SQL; limit?: number } = {},
+  opts: { view?: "active" | "mine" | "approval" | "done" | "all"; userId?: string; q?: string; where?: SQL; limit?: number } = {},
 ) {
   const db = await getDb();
   const conds: (SQL | undefined)[] = [eq(workOrders.orgId, orgId), opts.where];
@@ -19,6 +19,7 @@ export async function listWorkOrders(
   if (view === "active") conds.push(inArray(workOrders.status, ACTIVE_STATUSES));
   if (view === "mine" && opts.userId)
     conds.push(inArray(workOrders.status, ACTIVE_STATUSES), eq(workOrders.assignedToId, opts.userId));
+  if (view === "approval") conds.push(inArray(workOrders.status, ACTIVE_STATUSES), eq(workOrders.approvalStatus, "pending"));
   if (view === "done") conds.push(inArray(workOrders.status, ["done", "cancelled"]));
   if (opts.q) {
     const like = `%${opts.q.replace(/[%_\\]/g, "\\$&")}%`;
