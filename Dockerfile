@@ -9,4 +9,5 @@ ENV NODE_ENV=production
 # Uploaded photos and files live here; mount a persistent disk at this path.
 ENV DATA_DIR=/data
 EXPOSE 3000
-CMD ["npm", "run", "start", "--", "-p", "3000", "-H", "0.0.0.0"]
+# Hosts such as Render say which port to listen on through PORT.
+CMD ["sh", "-c", "npx next start -H 0.0.0.0 -p ${PORT:-3000}"]
