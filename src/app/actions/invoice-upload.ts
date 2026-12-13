@@ -13,7 +13,7 @@ import { dollars } from "@/lib/money";
 import { aiConfigured } from "@/lib/nameplate";
 import { documentExists, readDocument, removeStored, saveDocument } from "@/lib/uploads";
 
-const { organizations, workOrders, workOrderEvents, vendors, documents } = schema;
+const { organizations, workOrders, workOrderEvents, vendors, documents, invoiceLines, assets } = schema;
 
 const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
@@ -24,6 +24,11 @@ export type BillRow = {
   amount: string;
   description: string;
   trade: string;
+  items: BillItem[];
+  /** the vendor's own details as printed, used when the vendor is new */
+  vendorPhone: string;
+  vendorEmail: string;
+  vendorAddress: string;
   /** id of an existing work order this bill looks like it belongs to, or "" */
   attachTo: string;
   /** set when a bill like this is already recorded */
@@ -31,11 +36,49 @@ export type BillRow = {
   unsure: string[];
 };
 
+export type BillItem = {
+  description: string;
+  detail: string;
+  quantity: string;
+  unit: string;
+  amount: string;
+  /** equipment this line is for: an asset id, or "" */
+  assetId: string;
+  /** what the bill called the equipment, shown when no asset matched */
+  unitName: string;
+};
+
+/**
+ * Finds the one asset a bill's wording points at ("Unit #9", "RTU 3"). Returns
+ * "" unless exactly one asset fits, so a wrong unit is never guessed.
+ */
+function matchAsset(said: string | null, list: { id: string; name: string; code: string }[]): string {
+  const want = key(said ?? "");
+  if (!want) return "";
+  const byCode = list.filter((a) => key(a.code) === want);
+  if (byCode.length === 1) return byCode[0].id;
+  const byName = list.filter((a) => key(a.name) === want);
+  if (byName.length === 1) return byName[0].id;
+  const within = list.filter((a) => ` ${key(a.name)} `.includes(` ${want} `));
+  if (within.length === 1) return within[0].id;
+  // "Unit #9" against "Rooftop unit 9 (Gym)": same number, and every other word the bill used is in the name
+  const words = want.split(" ");
+  const numbers = words.filter((w) => /^\d+$/.test(w));
+  if (!numbers.length) return "";
+  const loose = list.filter((a) => {
+    const have = key(a.name).split(" ");
+    return words.every((w) => have.includes(w));
+  });
+  return loose.length === 1 ? loose[0].id : "";
+}
+
+const money = (n: number | null) => (n !== null && Number.isFinite(n) && Math.abs(n) < 20_000_000 ? n.toFixed(2) : "");
+
 export type BillFile =
   | { error: string }
   | { storedName: string; filename: string; message: string | null; rows: BillRow[] };
 
-const BLANK: BillRow = { vendor: "", invoiceNumber: "", date: "", amount: "", description: "", trade: "", attachTo: "", duplicate: null, unsure: [] };
+const BLANK: BillRow = { vendor: "", invoiceNumber: "", date: "", amount: "", description: "", trade: "", items: [], vendorPhone: "", vendorEmail: "", vendorAddress: "", attachTo: "", duplicate: null, unsure: [] };
 
 /** Keeps one uploaded PDF or picture and, when AI is set up, reads the bills in it. */
 export async function readBills(fd: FormData): Promise<BillFile> {
@@ -57,7 +100,8 @@ export async function readBills(fd: FormData): Promise<BillFile> {
   if (!result.invoices.length) return { ...base, message: "No invoice could be read in this file. Type the details in, or remove it.", rows: [BLANK] };
 
   const db = await getDb();
-  const [vendorRows, targets, billed] = await Promise.all([
+  const [assetRows, vendorRows, targets, billed] = await Promise.all([
+    db.select({ id: assets.id, name: assets.name, code: assets.code }).from(assets).where(eq(assets.orgId, org.id)),
     db.select({ id: vendors.id, name: vendors.name }).from(vendors).where(eq(vendors.orgId, org.id)),
     billTargets(org.id),
     db
@@ -87,6 +131,18 @@ export async function readBills(fd: FormData): Promise<BillFile> {
       amount: total === null ? "" : (total / 100).toFixed(2),
       description: (r.description ?? "").slice(0, 200),
       trade: r.trade ?? "",
+      items: r.lineItems.slice(0, 60).map((i) => ({
+        description: i.description.slice(0, 300),
+        detail: (i.detail ?? "").slice(0, 1000),
+        quantity: i.quantity !== null && Number.isFinite(i.quantity) ? String(i.quantity) : "",
+        unit: money(i.unitPrice),
+        amount: money(i.amount),
+        assetId: matchAsset(i.unit, assetRows),
+        unitName: (i.unit ?? "").slice(0, 80),
+      })),
+      vendorPhone: (r.vendorPhone ?? "").slice(0, 40),
+      vendorEmail: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(r.vendorEmail ?? "") ? r.vendorEmail!.toLowerCase().slice(0, 200) : "",
+      vendorAddress: (r.vendorAddress ?? "").replace(/\s+/g, " ").slice(0, 300),
       attachTo: attach?.id ?? "",
       duplicate: dupe ? `This looks like the bill already recorded on work order #${dupe.number}.` : null,
       unsure: r.unsure.slice(0, 6),
@@ -115,7 +171,17 @@ export async function saveBill(fd: FormData): Promise<BillSaved> {
   const filename = (str(fd, "filename", 120) || "invoice").replace(/[^\w .()-]/g, "_");
   const invoice = { invoiceAmount: Math.round(exact / 100), invoiceCents: exact, invoiceNumber, invoiceDate: date };
   const doc = { orgId: org.id, kind: "invoice" as const, filename, storedName, mime: stored.mime, size: stored.data.length, uploadedById: user.id };
+  const lines = parseItems(str(fd, "items", 200_000));
+  if (lines === null) return { error: "One of the line items has a number that isn't understood." };
   const db = await getDb();
+  // a line can only point at this organisation's equipment
+  const owned = lines.some((l) => l.assetId)
+    ? new Map((await db.select({ id: assets.id, locationId: assets.locationId }).from(assets).where(eq(assets.orgId, org.id))).map((a) => [a.id, a.locationId]))
+    : new Map<string, string | null>();
+  for (const l of lines) if (l.assetId && !owned.has(l.assetId)) l.assetId = null;
+  // when every line that names a unit names the same one, the whole job is about that unit
+  const units = [...new Set(lines.map((l) => l.assetId).filter((a): a is string => !!a))];
+  const soleAsset = units.length === 1 ? units[0] : null;
 
   if (attachTo) {
     if (!/^[0-9a-f-]{36}$/.test(attachTo)) return { error: "Choose the work order again." };
@@ -126,8 +192,10 @@ export async function saveBill(fd: FormData): Promise<BillSaved> {
     if (!wo) return { error: "That work order no longer exists. Choose another, or record it as a new one." };
     if (wo.invoiceAmount !== null) return { error: `Work order #${wo.number} already has a bill recorded. Choose another, or record this as a new one.` };
     await db.transaction(async (tx) => {
-      await tx.update(workOrders).set(invoice).where(eq(workOrders.id, wo.id));
+      await tx.update(workOrders).set({ ...invoice, assetId: wo.assetId ?? soleAsset }).where(eq(workOrders.id, wo.id));
       await tx.insert(documents).values({ ...doc, workOrderId: wo.id });
+      await tx.delete(invoiceLines).where(eq(invoiceLines.workOrderId, wo.id));
+      if (lines.length) await tx.insert(invoiceLines).values(lines.map((l) => ({ ...l, orgId: org.id, workOrderId: wo.id })));
       await tx.insert(workOrderEvents).values({ orgId: org.id, workOrderId: wo.id, userId: user.id, type: "comment", body: `Recorded an invoice for ${dollars(exact)} (${filename})` });
     });
     revalidatePath("/", "layout");
@@ -144,7 +212,14 @@ export async function saveBill(fd: FormData): Promise<BillSaved> {
       if (!vendorId) {
         const [v] = await tx
           .insert(vendors)
-          .values({ orgId: org.id, name: vendorName, trades: trade ? [trade] : [] })
+          .values({
+            orgId: org.id,
+            name: vendorName,
+            trades: trade ? [trade] : [],
+            phone: str(fd, "vendorPhone", 40) || null,
+            email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(str(fd, "vendorEmail", 200)) ? str(fd, "vendorEmail", 200).toLowerCase() : null,
+            address: str(fd, "vendorAddress", 300) || null,
+          })
           .returning({ id: vendors.id });
         vendorId = v.id;
       }
@@ -167,6 +242,8 @@ export async function saveBill(fd: FormData): Promise<BillSaved> {
         createdAt: when,
         completedAt: when,
         category: trade,
+        assetId: soleAsset,
+        locationId: soleAsset ? (owned.get(soleAsset) ?? null) : null,
         vendorId,
         ...invoice,
         invoiceExportedAt: inBooks ? new Date() : null,
@@ -174,11 +251,53 @@ export async function saveBill(fd: FormData): Promise<BillSaved> {
       })
       .returning({ id: workOrders.id, number: workOrders.number });
     await tx.insert(documents).values({ ...doc, workOrderId: wo.id });
+    if (lines.length) await tx.insert(invoiceLines).values(lines.map((l) => ({ ...l, orgId: org.id, workOrderId: wo.id })));
     await tx.insert(workOrderEvents).values({ orgId: org.id, workOrderId: wo.id, userId: user.id, type: "created", body: `Created from an uploaded invoice (${filename})` });
     return wo;
   });
   revalidatePath("/", "layout");
   return made;
+}
+
+type Line = { assetId: string | null; position: number; description: string; detail: string | null; quantity: number | null; unitCents: number | null; amountCents: number | null };
+
+/** The line items a review form posts, as JSON. Null when a number in them is not a number. */
+function parseItems(json: string): Line[] | null {
+  if (!json) return [];
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(raw)) return [];
+  const out: Line[] = [];
+  const num = (v: unknown): number | null | undefined => {
+    const s = String(v ?? "").replace(/[$,\s]/g, "");
+    if (!s) return null;
+    const n = Number(s);
+    return Number.isFinite(n) && Math.abs(n) < 20_000_000 ? n : undefined;
+  };
+  for (const r of raw.slice(0, 60)) {
+    if (!r || typeof r !== "object") continue;
+    const i = r as Record<string, unknown>;
+    const description = String(i.description ?? "").trim().slice(0, 300);
+    const quantity = num(i.quantity);
+    const unit = num(i.unit);
+    const amount = num(i.amount);
+    if (quantity === undefined || unit === undefined || amount === undefined) return null;
+    if (!description && amount === null) continue;
+    out.push({
+      assetId: /^[0-9a-f-]{36}$/.test(String(i.assetId ?? "")) ? String(i.assetId) : null,
+      position: out.length,
+      description: description || "(no description)",
+      detail: String(i.detail ?? "").trim().slice(0, 1000) || null,
+      quantity,
+      unitCents: unit === null ? null : Math.round(unit * 100),
+      amountCents: amount === null ? null : Math.round(amount * 100),
+    });
+  }
+  return out;
 }
 
 /** Throws away an uploaded file that was never recorded as a bill. */

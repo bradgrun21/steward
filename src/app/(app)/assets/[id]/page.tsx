@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import QRCode from "qrcode";
 import { setPin } from "@/app/actions/maps";
 import { ActionForm, Submit } from "@/components/action-form";
@@ -13,10 +13,11 @@ import { requireSession } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { daysBetween, describeInterval, formatDate, todayIn } from "@/lib/dates";
 import { listMaps } from "@/lib/maps";
+import { dollars } from "@/lib/money";
 import { locationOptions } from "@/lib/queries";
 import { listWorkOrders } from "@/lib/work-order-list";
 
-const { workOrders, pmTasks } = schema;
+const { workOrders, pmTasks, invoiceLines, vendors } = schema;
 
 export default async function AssetPage({ params }: { params: Promise<{ id: string }> }) {
   const { org } = await requireSession();
@@ -36,6 +37,16 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
     QRCode.toDataURL(url, { margin: 1, width: 320 }),
     listMaps(org.id),
   ]);
+  // bill lines charged to this unit, including lines on bills that covered several units
+  const billed = await db
+    .select({ l: invoiceLines, woId: workOrders.id, number: workOrders.number, date: workOrders.invoiceDate, vendor: vendors.name })
+    .from(invoiceLines)
+    .innerJoin(workOrders, eq(workOrders.id, invoiceLines.workOrderId))
+    .leftJoin(vendors, eq(vendors.id, workOrders.vendorId))
+    .where(and(eq(invoiceLines.assetId, asset.id), eq(invoiceLines.orgId, org.id)))
+    .orderBy(desc(workOrders.invoiceDate), asc(invoiceLines.position))
+    .limit(200);
+  const billedTotal = billed.reduce((s, b) => s + (b.l.amountCents ?? 0), 0);
   const location = locs.find((l) => l.id === asset.locationId)?.label;
 
   const ageYears = asset.installDate ? daysBetween(asset.installDate, today) / 365.25 : null;
@@ -128,6 +139,27 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
               </Empty>
             )}
           </section>
+
+          {billed.length > 0 && (
+            <section>
+              <h2 className="mb-2 font-semibold text-slate-900">
+                Billed to this unit <span className="font-normal text-slate-500">· {dollars(billedTotal)} across {billed.length} line{billed.length === 1 ? "" : "s"}</span>
+              </h2>
+              <Card className="divide-y divide-slate-100">
+                {billed.map((b) => (
+                  <Link key={b.l.id} href={`/work-orders/${b.woId}`} className="flex items-start justify-between gap-3 px-4 py-2.5 text-sm hover:bg-slate-50">
+                    <span className="min-w-0">
+                      <span className="block text-slate-900">{b.l.description}</span>
+                      <span className="block text-xs text-slate-500">
+                        {[b.date ? formatDate(b.date) : null, b.vendor, `Work order #${b.number}`].filter(Boolean).join(" · ")}
+                      </span>
+                    </span>
+                    <span className="shrink-0 font-medium tabular-nums text-slate-900">{b.l.amountCents !== null ? dollars(b.l.amountCents) : ""}</span>
+                  </Link>
+                ))}
+              </Card>
+            </section>
+          )}
 
           <section>
             <h2 className="mb-2 font-semibold text-slate-900">Service history</h2>

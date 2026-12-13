@@ -1,5 +1,5 @@
 import { addDocument, removeDocument } from "@/app/actions/documents";
-import type { Document, WorkOrder } from "@/db/schema";
+import type { Document, InvoiceLine, WorkOrder } from "@/db/schema";
 import { formatDate } from "@/lib/dates";
 import { dollars } from "@/lib/money";
 import { ActionForm, Submit } from "./action-form";
@@ -13,11 +13,13 @@ export const fileInputClass =
 export function DocumentsCard({
   wo,
   docs,
+  lines = [],
   needsReport,
   today,
 }: {
   wo: WorkOrder;
   docs: Document[];
+  lines?: (InvoiceLine & { unit?: string | null })[];
   needsReport: boolean;
   today: string;
 }) {
@@ -36,6 +38,38 @@ export function DocumentsCard({
             </span>
           )}
         </p>
+      )}
+      {lines.length > 0 && (
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="text-xs uppercase tracking-wide text-slate-500">
+              <tr className="border-b border-slate-200">
+                <th className="py-1.5 pr-3 font-semibold">On the invoice</th>
+                <th className="px-2 py-1.5 text-right font-semibold">Qty</th>
+                <th className="px-2 py-1.5 text-right font-semibold">Each</th>
+                <th className="py-1.5 pl-2 text-right font-semibold">Amount</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {lines.map((l) => (
+                <tr key={l.id} className="align-top">
+                  <td className="py-2 pr-3">
+                    <span className="text-slate-900">{l.description}</span>
+                    {l.unit && l.assetId && (
+                      <a href={`/assets/${l.assetId}`} className="ml-2 rounded-full bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-900 hover:underline">
+                        {l.unit}
+                      </a>
+                    )}
+                    {l.detail && <span className="mt-0.5 block text-xs text-slate-500">{l.detail}</span>}
+                  </td>
+                  <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums text-slate-600">{l.quantity ?? ""}</td>
+                  <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums text-slate-600">{l.unitCents !== null ? dollars(l.unitCents) : ""}</td>
+                  <td className="whitespace-nowrap py-2 pl-2 text-right font-medium tabular-nums text-slate-900">{l.amountCents !== null ? dollars(l.amountCents) : ""}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {needsReport && !hasReport && (
         <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">

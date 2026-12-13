@@ -63,6 +63,14 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
     db.select().from(focusItems).where(eq(focusItems.workOrderId, wo.id)).orderBy(asc(focusItems.createdAt)),
     listMaps(org.id),
   ]);
+  const invoiceLines = (
+    await db
+      .select({ l: schema.invoiceLines, unit: schema.assets.name })
+      .from(schema.invoiceLines)
+      .leftJoin(schema.assets, eq(schema.assets.id, schema.invoiceLines.assetId))
+      .where(eq(schema.invoiceLines.workOrderId, wo.id))
+      .orderBy(asc(schema.invoiceLines.position))
+  ).map((r) => ({ ...r.l, unit: r.unit }));
   const pinnedOn = maps.find((m) => m.id === wo.pinMapId);
   const pending = wo.approvalStatus === "pending" && active;
   const location = locs.find((l) => l.id === wo.locationId)?.label;
@@ -186,7 +194,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               )}
             </Card>
           )}
-          <DocumentsCard wo={wo} docs={docs} needsReport={!!task?.requiresDocument && active} today={todayIn(org.timezone)} />
+          <DocumentsCard wo={wo} docs={docs} lines={invoiceLines} needsReport={!!task?.requiresDocument && active} today={todayIn(org.timezone)} />
           <Card className="p-5">
             <ActionForm
               key={`${wo.status}|${wo.priority}|${wo.assignedToId}|${wo.dueDate}|${wo.category}|${wo.reminderDays}`}

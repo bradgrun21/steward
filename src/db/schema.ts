@@ -309,6 +309,29 @@ export const documents = pgTable(
   (t) => [index("documents_wo_idx").on(t.workOrderId)],
 );
 
+// The lines of a vendor's bill, kept as the vendor wrote them.
+export const invoiceLines = pgTable(
+  "invoice_lines",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    workOrderId: uuid("work_order_id")
+      .notNull()
+      .references(() => workOrders.id, { onDelete: "cascade" }),
+    // the piece of equipment this line was for, when the bill covers several
+    assetId: uuid("asset_id").references(() => assets.id, { onDelete: "set null" }),
+    position: integer("position").notNull().default(0),
+    description: text("description").notNull(),
+    detail: text("detail"), // the smaller print under the line, if any
+    quantity: doublePrecision("quantity"),
+    unitCents: integer("unit_cents"),
+    amountCents: integer("amount_cents"),
+  },
+  (t) => [index("invoice_lines_wo_idx").on(t.workOrderId), index("invoice_lines_asset_idx").on(t.assetId)],
+);
+
 export const utilityAccounts = pgTable(
   "utility_accounts",
   {
@@ -508,5 +531,6 @@ export const focusItems = pgTable(
 
 export type FocusItem = typeof focusItems.$inferSelect;
 export type VendorContact = typeof vendorContacts.$inferSelect;
+export type InvoiceLine = typeof invoiceLines.$inferSelect;
 export type MapMarker = typeof mapMarkers.$inferSelect;
 export type SiteMap = typeof siteMaps.$inferSelect;
