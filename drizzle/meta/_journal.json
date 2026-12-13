@@ -92,6 +92,13 @@
       "when": 1797204012443,
       "tag": "0012_invoice_lines",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797204831318,
+      "tag": "0013_purchase_cost",
+      "breakpoints": true
     }
   ]
 }

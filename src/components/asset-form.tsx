@@ -47,6 +47,9 @@ export function AssetForm({ asset, locations }: { asset?: Asset; locations: Loca
         <Field label="Expected life (years)">
           <input name="expectedLifeYears" type="number" min={0} max={200} defaultValue={asset?.expectedLifeYears ?? ""} className={inputClass} />
         </Field>
+        <Field label="Price paid ($)" hint="What it cost when bought, installed. Used for book value on the capital plan.">
+          <input name="purchaseCost" inputMode="numeric" defaultValue={asset?.purchaseCost ?? ""} className={inputClass} />
+        </Field>
         <Field label="Replacement cost ($)" hint="A rough figure is fine. It feeds the replacement forecast.">
           <input name="replacementCost" inputMode="numeric" defaultValue={asset?.replacementCost ?? ""} className={inputClass} />
         </Field>

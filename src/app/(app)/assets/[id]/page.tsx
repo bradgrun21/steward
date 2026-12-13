@@ -11,6 +11,7 @@ import { getDb, schema } from "@/db";
 import { getAsset } from "@/lib/asset-lookup";
 import { requireSession } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
+import { schedule } from "@/lib/capital";
 import { daysBetween, describeInterval, formatDate, todayIn } from "@/lib/dates";
 import { listMaps } from "@/lib/maps";
 import { dollars } from "@/lib/money";
@@ -47,6 +48,12 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
     .orderBy(desc(workOrders.invoiceDate), asc(invoiceLines.position))
     .limit(200);
   const billedTotal = billed.reduce((s, b) => s + (b.l.amountCents ?? 0), 0);
+  const basis = asset.purchaseCost ?? asset.replacementCost;
+  const thisYear = Number(today.slice(0, 4));
+  const years =
+    basis && asset.installDate && asset.expectedLifeYears && asset.expectedLifeYears <= 60
+      ? schedule(basis, Number(asset.installDate.slice(0, 4)), asset.expectedLifeYears)
+      : null;
   const location = locs.find((l) => l.id === asset.locationId)?.label;
 
   const ageYears = asset.installDate ? daysBetween(asset.installDate, today) / 365.25 : null;
@@ -111,6 +118,9 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
                   </>
                 )}
               </Detail>
+              <Detail label="Price paid">
+                {asset.purchaseCost !== null && `$${asset.purchaseCost.toLocaleString("en-US")}`}
+              </Detail>
               <Detail label="Replacement cost">
                 {asset.replacementCost !== null && `$${asset.replacementCost.toLocaleString("en-US")}`}
               </Detail>
@@ -139,6 +149,38 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
               </Empty>
             )}
           </section>
+
+          {years && (
+            <details className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+              <summary className="cursor-pointer font-semibold text-slate-900">
+                Depreciation, year by year{" "}
+                <span className="font-normal text-slate-500">
+                  · ${Math.round(basis! / asset.expectedLifeYears!).toLocaleString("en-US")} a year{asset.purchaseCost === null && " (estimate: no price paid entered)"}
+                </span>
+              </summary>
+              <table className="mt-3 w-full text-right text-sm tabular-nums">
+                <thead className="text-xs uppercase tracking-wide text-slate-500">
+                  <tr className="border-b border-slate-200">
+                    <th className="py-1.5 text-left font-semibold">Year</th>
+                    <th className="px-2 py-1.5 font-semibold">Depreciation</th>
+                    <th className="px-2 py-1.5 font-semibold">Total so far</th>
+                    <th className="py-1.5 pl-2 font-semibold">Book value</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {years.map((y) => (
+                    <tr key={y.year} className={y.year === thisYear ? "bg-emerald-50 font-semibold" : ""}>
+                      <td className="py-1.5 text-left">{y.year}{y.year === thisYear && " (this year)"}</td>
+                      <td className="px-2 py-1.5">{dollars(Math.round(y.depreciation * 100))}</td>
+                      <td className="px-2 py-1.5">{dollars(Math.round(y.total * 100))}</td>
+                      <td className="py-1.5 pl-2">{dollars(Math.round(y.bookValue * 100))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="mt-2 text-xs text-slate-500">Straight-line over the expected life, for planning. Not tax depreciation.</p>
+            </details>
+          )}
 
           {billed.length > 0 && (
             <section>

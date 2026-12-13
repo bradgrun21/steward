@@ -1,0 +1,1 @@
+ALTER TABLE "assets" ADD COLUMN "purchase_cost" integer;

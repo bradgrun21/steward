@@ -105,6 +105,12 @@ Not built: reading invoices from an email inbox and a direct QuickBooks connecti
 - **Invoices > Upload invoices** takes many PDFs or pictures at once. With `ANTHROPIC_API_KEY` set each file is read into lines to check (a PDF holding several bills becomes several lines); without it the details are typed. Each line is saved onto an open work order or as a new finished one, with the file attached.
 - **Vendors > Import from a spreadsheet** loads companies from a CSV, one row per person. The first person is the main contact; the rest become extra contacts with notes.
 
+## Invoice lines and the capital plan
+
+- Uploaded bills keep the vendor's line items, and each line can be tied to a unit. A unit's page lists what was billed to it.
+- **Capital plan** shows equipment cost, straight-line book value, replacement cost falling due by year, a suggested yearly reserve, and a repair-or-replace flag. It prints, and exports a fixed-asset list as CSV. Figures are for planning, not tax depreciation.
+- Each unit has a **Price paid** field; without it the replacement cost stands in and the row is marked as an estimate.
+
 ## Not in version 1
 
 Text-message alerts, password reset by email, vendor contracts and insurance tracking, the capital

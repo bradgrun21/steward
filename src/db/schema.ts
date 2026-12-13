@@ -83,6 +83,7 @@ export const assets = pgTable(
     warrantyExpires: date("warranty_expires"),
     expectedLifeYears: integer("expected_life_years"),
     replacementCost: integer("replacement_cost"), // whole dollars
+    purchaseCost: integer("purchase_cost"), // what was paid for it, whole dollars
     status: text("status", { enum: ["active", "retired"] }).notNull().default("active"),
     notes: text("notes"),
     photo: text("photo"),

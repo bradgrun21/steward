@@ -19,6 +19,7 @@ const ICONS: Record<string, React.ReactNode> = {
   compliance: <path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6zm-3 9 2 2 4-4" strokeLinecap="round" strokeLinejoin="round" />,
   invoices: <path d="M6 3h12v18l-3-2-3 2-3-2-3 2zm3 5h6m-6 4h6m-6 4h3" strokeLinecap="round" strokeLinejoin="round" />,
   utilities: <path d="M13 3 5 14h6l-1 7 8-11h-6z" strokeLinejoin="round" />,
+  capital: <path d="M5 20V11m7 9V4m7 16v-6M3 20h18" strokeLinecap="round" />,
   map: <path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zm0 0v14m6-12v14" strokeLinejoin="round" />,
   more: <path d="M5 12h.01M12 12h.01M19 12h.01" strokeLinecap="round" strokeWidth="3" />,
   walk: (
@@ -46,6 +47,7 @@ const ITEMS: { href: string; label: string; short: string; icon: string; desktop
   { href: "/compliance", label: "Compliance", short: "Comply", icon: "compliance", desktopOnly: true },
   { href: "/vendors", label: "Vendors", short: "Vendors", icon: "vendors", desktopOnly: true },
   { href: "/invoices", label: "Invoices", short: "Bills", icon: "invoices", desktopOnly: true },
+  { href: "/capital", label: "Capital plan", short: "Capital", icon: "capital", desktopOnly: true },
   { href: "/utilities", label: "Utilities", short: "Utilities", icon: "utilities", desktopOnly: true },
   { href: "/thermostats", label: "Thermostats", short: "Temps", icon: "thermostats", desktopOnly: true },
   { href: "/locations", label: "Locations", short: "Places", icon: "locations", desktopOnly: true },

@@ -47,6 +47,7 @@ export async function saveAsset(id: string | null, _prev: ActionState, fd: FormD
     warrantyExpires: warrantyExpires || null,
     expectedLifeYears: int(fd, "expectedLifeYears"),
     replacementCost: int(fd, "replacementCost"),
+    purchaseCost: int(fd, "purchaseCost"),
     status: oneOf(fd, "status", ["active", "retired"] as const, "active"),
     notes: optional(fd, "notes"),
     ...(photo ? { photo } : {}),

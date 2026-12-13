@@ -10,6 +10,7 @@ const LINKS = [
   { href: "/vendors", label: "Vendors", hint: "Contractors and their trades" },
   { href: "/compliance", label: "Compliance", hint: "Required inspections and their reports" },
   { href: "/invoices", label: "Invoices", hint: "Bills, accounting export, import" },
+  { href: "/capital", label: "Capital plan", hint: "Replacement forecast and book value of equipment" },
   { href: "/utilities", label: "Utilities", hint: "Electric, water and gas bills" },
   { href: "/maintenance", label: "Maintenance", hint: "Recurring tasks" },
   { href: "/thermostats", label: "Thermostats", hint: "Live readings and alerts" },
