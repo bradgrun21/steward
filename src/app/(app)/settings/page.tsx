@@ -134,6 +134,9 @@ export default async function SettingsPage() {
           </ActionForm>
         </Card>
       </div>
+      <p className="mt-6 text-xs text-slate-500">
+        Data is stored in {process.env.DATABASE_URL ? "the hosted database" : "the built-in database on this server"}.
+      </p>
     </>
   );
 }
