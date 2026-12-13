@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { decideItem, removeItem, reopenItem } from "@/app/actions/walkthroughs";
 import type { WalkthroughItem } from "@/db/schema";
+import type { MapChoice } from "@/lib/maps";
 import { ASSET_CATEGORIES, PRIORITIES, PRIORITY_LABEL } from "@/lib/constants";
 import { ACTIONS, ACTION_HINT, ACTION_LABEL, ACTION_STYLE, titleFrom } from "@/lib/walkthroughs";
 import { ActionForm, Submit } from "./action-form";
+import { PinPicker } from "./pin-picker";
 import { Card, Field, inputClass } from "./ui";
 
 export function ActionBadge({ action }: { action: WalkthroughItem["action"] }) {
@@ -39,6 +41,8 @@ export function WalkItem({
   team,
   workOrder,
   walkName,
+  visits = [],
+  maps = [],
 }: {
   item: WalkthroughItem;
   number: number;
@@ -47,7 +51,12 @@ export function WalkItem({
   team: { id: string; name: string }[];
   workOrder?: { id: string; number: number; title: string } | null;
   walkName?: string;
+  /** recurring vendor visits an item can be added to */
+  visits?: { id: string; title: string }[];
+  maps?: MapChoice[];
 }) {
+  const visit = item.pmTaskId ? visits.find((v) => v.id === item.pmTaskId) : null;
+  const actions = ACTIONS.filter((a) => a !== "visit" || visits.length > 0);
   return (
     <Card className="p-4" >
       <div id={`item-${item.id}`} className="flex items-start justify-between gap-3">
@@ -70,6 +79,14 @@ export function WalkItem({
               <Link href={`/work-orders/${workOrder.id}`} className="font-medium text-brand hover:underline">
                 Work order #{workOrder.number}: {workOrder.title}
               </Link>
+            ) : item.action === "visit" ? (
+              item.pmTaskId ? (
+                <Link href={`/maintenance/${item.pmTaskId}`} className="font-medium text-brand hover:underline">
+                  On the list for: {visit?.title ?? "a recurring visit"}
+                </Link>
+              ) : (
+                <span className="text-slate-500">Added to a visit list</span>
+              )
             ) : (
               <ActionForm action={reopenItem.bind(null, item.id)}>
                 <Submit variant="secondary" className="!px-3 !py-1.5">Decide again</Submit>
@@ -121,8 +138,18 @@ export function WalkItem({
               </Field>
             </div>
           </details>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {ACTIONS.map((a) => (
+          <PinPicker maps={maps} />
+          {visits.length > 0 && (
+            <Field label="Visit list" hint="Used when you tap “Visit list”: the item goes to that vendor for their next visit.">
+              <select name="visitTaskId" defaultValue={visits[0].id} className={inputClass}>
+                {visits.map((v) => (
+                  <option key={v.id} value={v.id}>{v.title}</option>
+                ))}
+              </select>
+            </Field>
+          )}
+          <div className={`grid grid-cols-2 gap-2 ${actions.length > 4 ? "sm:grid-cols-5" : "sm:grid-cols-4"}`}>
+            {actions.map((a) => (
               <button
                 key={a}
                 type="submit"
@@ -140,7 +167,7 @@ export function WalkItem({
           </div>
         </ActionForm>
       )}
-      {!workOrder && (
+      {!workOrder && item.action !== "visit" && (
         <div className="mt-2 text-right">
           <ActionForm action={removeItem.bind(null, item.id)}>
             <Submit variant="link-danger" confirm="Remove this item and its photos from the walkthrough?">Remove</Submit>

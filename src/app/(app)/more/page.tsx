@@ -6,6 +6,7 @@ export const metadata = { title: "More" };
 
 const LINKS = [
   { href: "/calendar", label: "Calendar", hint: "Everything with a date, in one place" },
+  { href: "/map", label: "Map", hint: "Open work pinned where it is" },
   { href: "/vendors", label: "Vendors", hint: "Contractors and their trades" },
   { href: "/compliance", label: "Compliance", hint: "Required inspections and their reports" },
   { href: "/invoices", label: "Invoices", hint: "Bills, accounting export, import" },

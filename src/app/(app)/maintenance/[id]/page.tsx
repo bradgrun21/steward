@@ -11,6 +11,7 @@ import { isUuid } from "@/lib/asset-lookup";
 import { requireSession } from "@/lib/auth";
 import { ACTIVE_STATUSES } from "@/lib/constants";
 import { todayIn } from "@/lib/dates";
+import { listMaps } from "@/lib/maps";
 import { assetOptions, locationOptions, teamOptions, vendorOptions } from "@/lib/queries";
 import { listWorkOrders } from "@/lib/work-order-list";
 
@@ -29,7 +30,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
     .where(and(eq(pmTasks.id, id), eq(pmTasks.orgId, org.id)));
   if (!task) notFound();
   const today = todayIn(org.timezone);
-  const [locations, assets, team, vendors, history, focus, open] = await Promise.all([
+  const [locations, assets, team, vendors, history, focus, open, maps] = await Promise.all([
     locationOptions(org.id),
     assetOptions(org.id),
     teamOptions(org.id),
@@ -42,6 +43,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
       .where(and(eq(workOrders.pmTaskId, task.id), inArray(workOrders.status, ACTIVE_STATUSES)))
       .limit(1)
       .then((r) => r[0] ?? null),
+    listMaps(org.id),
   ]);
   // what's waiting for the next visit, plus anything on the visit that's open now
   const current = focus.filter((f) => !f.workOrderId || f.workOrderId === open?.id);
@@ -57,6 +59,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
           id={task.id}
           items={current}
           timezone={org.timezone}
+          maps={maps}
           hint={
             open
               ? `Work order #${open.number} is open for this round, so anything you add goes on it and the vendor sees it right away.`

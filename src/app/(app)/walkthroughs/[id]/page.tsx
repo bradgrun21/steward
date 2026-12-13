@@ -17,7 +17,7 @@ export default async function WalkthroughPage({ params }: { params: Promise<{ id
   const { org } = await requireSession();
   const data = await loadWalkthrough(org.id, (await params).id);
   if (!data) notFound();
-  const { walk, items, rooms, roomLabel, workOrder } = data;
+  const { walk, items, rooms, roomLabel, workOrder, visits, maps } = data;
   const team = await teamOptions(org.id);
   const numbered = items.map((item, i) => ({ item, number: i + 1 }));
   const todo = numbered.filter((x) => !x.item.action);
@@ -32,6 +32,8 @@ export default async function WalkthroughPage({ params }: { params: Promise<{ id
       room={x.item.locationId ? roomLabel.get(x.item.locationId) : undefined}
       rooms={rooms}
       team={team}
+      visits={visits}
+      maps={maps}
       workOrder={x.item.workOrderId ? workOrder.get(x.item.workOrderId) : null}
     />
   );

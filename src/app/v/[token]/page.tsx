@@ -7,6 +7,7 @@ import { Card, Detail, Field, PriorityBadge, inputClass } from "@/components/ui"
 import { formatDate, formatSchedule, todayIn } from "@/lib/dates";
 import { locationOptions } from "@/lib/queries";
 import { loadVendorJob } from "@/lib/vendor-portal";
+import { ensureListToken } from "@/lib/visit";
 
 export const metadata = { title: "Service request", robots: { index: false, follow: false } };
 
@@ -19,6 +20,7 @@ export default async function VendorJobPage({ params }: { params: Promise<{ toke
   const location = (await locationOptions(org.id)).find((l) => l.id === wo.locationId)?.label;
   const closed = wo.status === "done" || wo.status === "cancelled";
   const today = todayIn(org.timezone);
+  const listToken = await ensureListToken(vendor);
 
   return (
     <main className="mx-auto w-full max-w-lg px-4 py-8">
@@ -78,6 +80,15 @@ export default async function VendorJobPage({ params }: { params: Promise<{ toke
             ))}
           </ol>
         </Card>
+      )}
+
+      {!closed && (
+        <p className="mt-4 text-sm">
+          <a href={`/visit/${listToken}`} className="font-medium text-brand hover:underline">
+            See your full list and the map
+          </a>
+          <span className="text-slate-500"> — every open job for {org.name}, and where each one is.</span>
+        </p>
       )}
 
       {closed && (

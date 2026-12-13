@@ -5,6 +5,7 @@ import { ACTIVE_STATUSES } from "./constants";
 import { addDays, formatSchedule, todayIn } from "./dates";
 import { vendorLink } from "./dispatch";
 import { sendEmail } from "./notify";
+import { ensureListToken, visitLink } from "./visit";
 
 const { workOrders, workOrderEvents, vendors, organizations, focusItems } = schema;
 
@@ -27,7 +28,7 @@ export function visitDate(wo: Pick<WorkOrder, "scheduledFor" | "dueDate">): stri
 }
 
 /** The summary a vendor gets: what the job is, when, and what to focus on. */
-export async function reminderMessage(org: Organization, wo: WorkOrder, base: string) {
+export async function reminderMessage(org: Organization, wo: WorkOrder, base: string, listToken?: string) {
   const db = await getDb();
   const items = await db
     .select()
@@ -44,6 +45,7 @@ export async function reminderMessage(org: Organization, wo: WorkOrder, base: st
           .join("\n")}`
       : null,
     wo.vendorToken && base ? `Details and photos:\n${vendorLink(base, wo.vendorToken)}` : null,
+    listToken && base ? `Your full list with the map:\n${visitLink(base, listToken)}` : null,
   ];
   return { subject: `Reminder from ${org.name}: ${wo.title}`, text: lines.filter(Boolean).join("\n\n"), focusCount: items.length };
 }
@@ -51,7 +53,7 @@ export async function reminderMessage(org: Organization, wo: WorkOrder, base: st
 /** Sends one reminder and records it on the work order, whether or not email went out. */
 export async function sendReminder(org: Organization, wo: WorkOrder, vendor: Vendor, base: string, userId: string | null = null) {
   const db = await getDb();
-  const msg = await reminderMessage(org, wo, base);
+  const msg = await reminderMessage(org, wo, base, await ensureListToken(vendor));
   const emailed = vendor.email ? await sendEmail({ to: vendor.email, subject: msg.subject, text: msg.text }) : false;
   await db.update(workOrders).set({ reminderSentAt: new Date() }).where(eq(workOrders.id, wo.id));
   await db.insert(workOrderEvents).values({

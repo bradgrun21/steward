@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
 import { remindNow } from "@/app/actions/focus";
+import { setPin } from "@/app/actions/maps";
 import { addComment, updateWorkOrder } from "@/app/actions/work-orders";
 import { ActionForm, Submit } from "@/components/action-form";
 import { PhotoInput } from "@/components/photo-input";
@@ -11,11 +12,14 @@ import { ApprovalCard, PriceGuide } from "@/components/approval-card";
 import { DispatchCard } from "@/components/dispatch-card";
 import { DocumentsCard } from "@/components/documents-card";
 import { FocusCard } from "@/components/focus-card";
+import { PinMap } from "@/components/pin-map";
+import { PinPicker } from "@/components/pin-picker";
 import { requireSession } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { ASSET_CATEGORIES, PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL } from "@/lib/constants";
 import { formatDateTime, todayIn } from "@/lib/dates";
 import { matchVendors } from "@/lib/dispatch";
+import { listMaps } from "@/lib/maps";
 import { emailConfigured } from "@/lib/notify";
 import { priceHistory } from "@/lib/pricing";
 import { REMINDER_OPTIONS } from "@/lib/reminders";
@@ -39,7 +43,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
   if (!row) notFound();
   const { wo, asset, vendor } = row;
   const active = wo.status !== "done" && wo.status !== "cancelled";
-  const [events, team, locs, vendorOptions, base, history, docs, task, focus] = await Promise.all([
+  const [events, team, locs, vendorOptions, base, history, docs, task, focus, maps] = await Promise.all([
     db
       .select({ e: workOrderEvents, who: users.name })
       .from(workOrderEvents)
@@ -57,7 +61,9 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
       ? db.select().from(pmTasks).where(eq(pmTasks.id, wo.pmTaskId)).then((r) => r[0] ?? null)
       : Promise.resolve(null),
     db.select().from(focusItems).where(eq(focusItems.workOrderId, wo.id)).orderBy(asc(focusItems.createdAt)),
+    listMaps(org.id),
   ]);
+  const pinnedOn = maps.find((m) => m.id === wo.pinMapId);
   const pending = wo.approvalStatus === "pending" && active;
   const location = locs.find((l) => l.id === wo.locationId)?.label;
 
@@ -105,6 +111,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               id={wo.id}
               items={focus}
               timezone={org.timezone}
+              maps={maps}
               hint={
                 vendor
                   ? `${vendor.name} sees these, with photos, on their job link${wo.reminderDays !== null && !wo.reminderSentAt ? " and in the reminder email" : ""}.`
@@ -158,6 +165,25 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
             <Card className="p-5">
               <h2 className="mb-3 font-semibold text-slate-900">Past pricing</h2>
               <PriceGuide history={history} timezone={org.timezone} />
+            </Card>
+          )}
+          {maps.length > 0 && (active || pinnedOn) && (
+            <Card className="p-5">
+              <h2 className="mb-3 font-semibold text-slate-900">On the map</h2>
+              {active ? (
+                <ActionForm key={`${wo.pinMapId}|${wo.pinX}|${wo.pinY}`} action={setPin.bind(null, "workOrder", wo.id)} className="space-y-3">
+                  <PinPicker maps={maps} initial={wo} open={!!pinnedOn} />
+                  <Submit variant="secondary" className="w-full">Save pin</Submit>
+                </ActionForm>
+              ) : (
+                pinnedOn && (
+                  <PinMap
+                    src={`/files/${pinnedOn.image}`}
+                    name={pinnedOn.name}
+                    pins={[{ n: wo.number, x: wo.pinX ?? 0.5, y: wo.pinY ?? 0.5, title: wo.title, waiting: true }]}
+                  />
+                )
+              )}
             </Card>
           )}
           <DocumentsCard wo={wo} docs={docs} needsReport={!!task?.requiresDocument && active} today={todayIn(org.timezone)} />

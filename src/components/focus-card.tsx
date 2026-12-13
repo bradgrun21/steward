@@ -1,8 +1,11 @@
 import { addFocus, removeFocus, toggleFocus } from "@/app/actions/focus";
+import { setPin } from "@/app/actions/maps";
 import type { FocusItem } from "@/db/schema";
 import { formatDateTime } from "@/lib/dates";
+import type { MapChoice } from "@/lib/maps";
 import { ActionForm, Submit } from "./action-form";
 import { PhotoInput } from "./photo-input";
+import { PinPicker } from "./pin-picker";
 import { Card, inputClass } from "./ui";
 
 /** Focus items on a recurring task or a work order: list, tick off, add. */
@@ -12,6 +15,7 @@ export function FocusCard({
   items,
   timezone,
   hint,
+  maps = [],
   children,
 }: {
   target: "task" | "workOrder";
@@ -19,6 +23,7 @@ export function FocusCard({
   items: FocusItem[];
   timezone: string;
   hint: string;
+  maps?: MapChoice[];
   children?: React.ReactNode;
 }) {
   return (
@@ -33,7 +38,7 @@ export function FocusCard({
                 <ActionForm action={toggleFocus.bind(null, f.id)}>
                   <button
                     type="submit"
-                    aria-label={f.done ? "Mark as not done" : "Mark as done"}
+                    aria-label={f.done ? "Mark as not checked" : "Check off as done"}
                     className={`mt-0.5 grid h-6 w-6 place-items-center rounded-md border text-sm font-bold ${
                       f.done ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-400 bg-white text-transparent hover:border-brand"
                     }`}
@@ -53,7 +58,21 @@ export function FocusCard({
                       ))}
                     </div>
                   )}
-                  <p className="mt-1 text-xs text-slate-500">Added {formatDateTime(f.createdAt, timezone)}</p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Added {formatDateTime(f.createdAt, timezone)}
+                    {f.pinMapId && " · On the map"}
+                  </p>
+                  {f.vendorDoneAt && !f.done && (
+                    <p className="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
+                      Vendor says done {formatDateTime(f.vendorDoneAt, timezone)}. Tick the box once you&apos;ve checked it.
+                    </p>
+                  )}
+                  {maps.length > 0 && !f.done && (
+                    <ActionForm key={`${f.pinMapId}|${f.pinX}|${f.pinY}`} action={setPin.bind(null, "focus", f.id)} className="mt-2 space-y-2">
+                      <PinPicker maps={maps} initial={f} />
+                      <Submit variant="secondary" className="!px-3 !py-1.5">Save pin</Submit>
+                    </ActionForm>
+                  )}
                 </div>
                 <ActionForm action={removeFocus.bind(null, f.id)}>
                   <Submit variant="link-danger" confirm="Remove this focus item?">Remove</Submit>
@@ -65,6 +84,7 @@ export function FocusCard({
       )}
       <ActionForm key={items.length} action={addFocus.bind(null, target, id)} className="mt-3 space-y-3">
         <textarea name="note" rows={2} maxLength={1000} placeholder="e.g. Weeds along the north fence; trim the hedge by the sign" aria-label="Focus item" className={inputClass} />
+        <PinPicker maps={maps} />
         <div className="flex flex-wrap items-center gap-3">
           <PhotoInput name="photos" />
           <Submit variant="secondary">Add focus item</Submit>

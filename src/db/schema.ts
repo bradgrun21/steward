@@ -89,6 +89,22 @@ export const assets = pgTable(
   (t) => [index("assets_org_idx").on(t.orgId), uniqueIndex("assets_code_idx").on(t.code)],
 );
 
+// A picture of a site (an aerial photo, a site plan, a floor plan) that work
+// can be pinned on.
+export const siteMaps = pgTable(
+  "site_maps",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    image: text("image").notNull(), // stored photo name
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("site_maps_org_idx").on(t.orgId)],
+);
+
 export const vendors = pgTable(
   "vendors",
   {
@@ -107,9 +123,11 @@ export const vendors = pgTable(
     notes: text("notes"),
     preferred: boolean("preferred").notNull().default(false),
     active: boolean("active").notNull().default(true),
+    // secret in the link to this vendor's visit list (everything open for them)
+    listToken: text("list_token"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("vendors_org_idx").on(t.orgId)],
+  (t) => [index("vendors_org_idx").on(t.orgId), uniqueIndex("vendors_list_token_idx").on(t.listToken)],
 );
 
 export const pmTasks = pgTable(
@@ -197,6 +215,10 @@ export const workOrders = pgTable(
     invoiceDate: date("invoice_date"),
     // set when the invoice was included in an accounting export
     invoiceExportedAt: timestamp("invoice_exported_at", { withTimezone: true }),
+    // where the work is, as a spot on a site map (x and y are 0..1 across the picture)
+    pinMapId: uuid("pin_map_id").references(() => siteMaps.id, { onDelete: "set null" }),
+    pinX: doublePrecision("pin_x"),
+    pinY: doublePrecision("pin_y"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     completedAt: timestamp("completed_at", { withTimezone: true }),
   },
@@ -386,8 +408,10 @@ export const walkthroughItems = pgTable(
     photos: jsonb("photos").$type<string[]>().notNull().default([]),
     // null until someone decides. work_order = send to a vendor, in_house = our
     // own staff, wait = keep an eye on it, not_yet = needs doing but later.
-    action: text("action", { enum: ["work_order", "in_house", "wait", "not_yet"] }),
+    // visit = added to a recurring task's list for the vendor's next visit.
+    action: text("action", { enum: ["work_order", "in_house", "visit", "wait", "not_yet"] }),
     workOrderId: uuid("work_order_id").references(() => workOrders.id, { onDelete: "set null" }),
+    pmTaskId: uuid("pm_task_id").references(() => pmTasks.id, { onDelete: "set null" }),
     createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
     decidedById: uuid("decided_by_id").references(() => users.id, { onDelete: "set null" }),
     decidedAt: timestamp("decided_at", { withTimezone: true }),
@@ -413,7 +437,12 @@ export const focusItems = pgTable(
     workOrderId: uuid("work_order_id").references(() => workOrders.id, { onDelete: "cascade" }),
     note: text("note"),
     photos: jsonb("photos").$type<string[]>().notNull().default([]),
+    // done = checked by our own team. The vendor can only say they did it.
     done: boolean("done").notNull().default(false),
+    vendorDoneAt: timestamp("vendor_done_at", { withTimezone: true }),
+    pinMapId: uuid("pin_map_id").references(() => siteMaps.id, { onDelete: "set null" }),
+    pinX: doublePrecision("pin_x"),
+    pinY: doublePrecision("pin_y"),
     createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -421,3 +450,4 @@ export const focusItems = pgTable(
 );
 
 export type FocusItem = typeof focusItems.$inferSelect;
+export type SiteMap = typeof siteMaps.$inferSelect;

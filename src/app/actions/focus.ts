@@ -7,6 +7,7 @@ import { requireSession } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { ACTIVE_STATUSES } from "@/lib/constants";
 import { optional, type ActionState } from "@/lib/form";
+import { parsePin } from "@/lib/maps";
 import { sendReminder } from "@/lib/reminders";
 import { savePhotos } from "@/lib/uploads";
 
@@ -46,7 +47,8 @@ export async function addFocus(target: "task" | "workOrder", id: string, _prev: 
     return { error: (e as Error).message };
   }
   if (!note && !photos.length) return { error: "Add a note or a photo." };
-  await db.insert(focusItems).values({ orgId: org.id, pmTaskId, workOrderId, note, photos, createdById: user.id });
+  const pin = await parsePin(org.id, fd);
+  await db.insert(focusItems).values({ orgId: org.id, pmTaskId, workOrderId, note, photos, createdById: user.id, ...(pin ?? {}) });
   revalidatePath("/", "layout");
   return { ok: workOrderId && target === "task" ? "Added to the open work order" : "Added" };
 }

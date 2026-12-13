@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb, schema } from "@/db";
@@ -9,12 +9,13 @@ import { baseUrl } from "@/lib/base-url";
 import { PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL } from "@/lib/constants";
 import { isValidDate } from "@/lib/dates";
 import { oneOf, optional, str, type ActionState } from "@/lib/form";
+import { parsePin } from "@/lib/maps";
 import { ownedId } from "@/lib/queries";
 import { parseReminder } from "@/lib/reminders";
 import { savePhotos } from "@/lib/uploads";
 import { advanceSchedule, createWorkOrder } from "@/lib/work-orders";
 
-const { workOrders, workOrderEvents, assets, locations, users, pmTasks, documents } = schema;
+const { workOrders, workOrderEvents, assets, locations, users, pmTasks, documents, focusItems } = schema;
 
 async function loadOwned(orgId: string, id: string) {
   const db = await getDb();
@@ -60,6 +61,11 @@ export async function createWorkOrderAction(_prev: ActionState, fd: FormData): P
     category: optional(fd, "category", 60),
     base: await baseUrl(),
   });
+  const pin = await parsePin(org.id, fd);
+  if (pin?.pinMapId) {
+    const db = await getDb();
+    await db.update(workOrders).set(pin).where(eq(workOrders.id, wo.id));
+  }
   revalidatePath("/", "layout");
   redirect(`/work-orders/${wo.id}`);
 }
@@ -124,8 +130,28 @@ export async function updateWorkOrder(id: string, _prev: ActionState, fd: FormDa
       .values(events.map((e) => ({ ...e, orgId: org.id, workOrderId: wo.id, userId: user.id })));
   }
   if (finishing && wo.pmTaskId) await advanceSchedule(org, wo.pmTaskId);
+  // anything on a recurring visit that the team hasn't checked off goes back
+  // on the list for the next visit instead of disappearing with this job
+  let moved = 0;
+  if ((status === "done" || status === "cancelled") && status !== wo.status) {
+    const rolled = await db
+      .update(focusItems)
+      .set({ workOrderId: null, vendorDoneAt: null })
+      .where(and(eq(focusItems.workOrderId, wo.id), eq(focusItems.done, false), isNotNull(focusItems.pmTaskId)))
+      .returning({ id: focusItems.id });
+    moved = rolled.length;
+    if (moved) {
+      await db.insert(workOrderEvents).values({
+        orgId: org.id,
+        workOrderId: wo.id,
+        userId: user.id,
+        type: "status",
+        body: `${moved} focus item${moved === 1 ? " was" : "s were"} not checked off and moved to the next visit`,
+      });
+    }
+  }
   revalidatePath("/", "layout");
-  return { ok: "Saved" };
+  return { ok: moved ? `Saved. ${moved} unchecked focus item${moved === 1 ? "" : "s"} moved to the next visit.` : "Saved" };
 }
 
 export async function addComment(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {

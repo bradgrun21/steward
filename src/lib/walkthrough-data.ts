@@ -1,9 +1,20 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { isUuid } from "./asset-lookup";
+import { listMaps } from "./maps";
 import { locationOptions } from "./queries";
 
-const { walkthroughs, walkthroughItems, workOrders } = schema;
+const { walkthroughs, walkthroughItems, workOrders, pmTasks } = schema;
+
+/** Recurring tasks done by a vendor: the visits a walkthrough item can be added to. */
+export async function visitOptions(orgId: string) {
+  const db = await getDb();
+  return db
+    .select({ id: pmTasks.id, title: pmTasks.title })
+    .from(pmTasks)
+    .where(and(eq(pmTasks.orgId, orgId), eq(pmTasks.active, true), isNotNull(pmTasks.vendorId)))
+    .orderBy(asc(pmTasks.title));
+}
 
 /** One walkthrough with its items, room labels and linked work orders. */
 export async function loadWalkthrough(orgId: string, id: string) {
@@ -14,9 +25,11 @@ export async function loadWalkthrough(orgId: string, id: string) {
     .from(walkthroughs)
     .where(and(eq(walkthroughs.id, id), eq(walkthroughs.orgId, orgId)));
   if (!walk) return null;
-  const [items, locs] = await Promise.all([
+  const [items, locs, visits, maps] = await Promise.all([
     db.select().from(walkthroughItems).where(eq(walkthroughItems.walkthroughId, walk.id)).orderBy(asc(walkthroughItems.createdAt)),
     locationOptions(orgId),
+    visitOptions(orgId),
+    listMaps(orgId),
   ]);
   const woIds = items.map((i) => i.workOrderId).filter((x): x is string => !!x);
   const wos = woIds.length
@@ -33,6 +46,8 @@ export async function loadWalkthrough(orgId: string, id: string) {
     walk,
     items,
     rooms,
+    visits,
+    maps,
     roomLabel: new Map(locs.map((l) => [l.id, l.label])),
     workOrder: new Map(wos.map((w) => [w.id, w])),
   };

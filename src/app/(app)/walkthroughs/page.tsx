@@ -7,7 +7,9 @@ import { WalkItem } from "@/components/walk-item";
 import { getDb, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 import { formatDateTime } from "@/lib/dates";
+import { listMaps } from "@/lib/maps";
 import { locationOptions, teamOptions } from "@/lib/queries";
+import { visitOptions } from "@/lib/walkthrough-data";
 
 export const metadata = { title: "Walkthroughs" };
 
@@ -16,7 +18,7 @@ const { walkthroughs, walkthroughItems } = schema;
 export default async function WalkthroughsPage() {
   const { org } = await requireSession();
   const db = await getDb();
-  const [walks, items, locs, team] = await Promise.all([
+  const [walks, items, locs, team, visits, maps] = await Promise.all([
     db.select().from(walkthroughs).where(eq(walkthroughs.orgId, org.id)).orderBy(desc(walkthroughs.createdAt)).limit(100),
     db
       .select({ id: walkthroughItems.id, walkthroughId: walkthroughItems.walkthroughId, action: walkthroughItems.action })
@@ -24,6 +26,8 @@ export default async function WalkthroughsPage() {
       .where(eq(walkthroughItems.orgId, org.id)),
     locationOptions(org.id),
     teamOptions(org.id),
+    visitOptions(org.id),
+    listMaps(org.id),
   ]);
   const sites = locs.filter((l) => !l.parentId);
   const parked = await db
@@ -103,6 +107,8 @@ export default async function WalkthroughsPage() {
                 room={item.locationId ? roomLabel.get(item.locationId) : undefined}
                 rooms={locs}
                 team={team}
+                visits={visits}
+                maps={maps}
                 walkName={walkName.get(item.walkthroughId)}
               />
             ))}

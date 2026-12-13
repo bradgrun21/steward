@@ -1,0 +1,135 @@
+import Link from "next/link";
+import { toggleFocus } from "@/app/actions/focus";
+import { addMap, removeMap } from "@/app/actions/maps";
+import { ActionForm, Submit } from "@/components/action-form";
+import { fileInputClass } from "@/components/documents-card";
+import { PinMap, PinNumber } from "@/components/pin-map";
+import { Card, Empty, Field, PageHeader, Tag, inputClass, secondaryButtonClass } from "@/components/ui";
+import { requireSession } from "@/lib/auth";
+import { listMaps, openPins } from "@/lib/maps";
+
+export const metadata = { title: "Map" };
+
+export default async function MapPage({ searchParams }: { searchParams: Promise<{ vendor?: string; type?: string }> }) {
+  const { org } = await requireSession();
+  const [maps, all, sp] = await Promise.all([listMaps(org.id), openPins(org.id), searchParams]);
+  const vendors = [...new Map(all.filter((p) => p.vendorId).map((p) => [p.vendorId!, p.vendorName ?? "Vendor"])).entries()].sort((a, b) =>
+    a[1].localeCompare(b[1]),
+  );
+  const shown = all.filter(
+    (p) =>
+      (!sp.vendor || (sp.vendor === "none" ? !p.vendorId : p.vendorId === sp.vendor)) &&
+      (!sp.type || (sp.type === "waiting" ? p.waiting : p.kind === sp.type)),
+  );
+  // one run of numbers across every map, so the list underneath reads straight down
+  const numbered = maps.flatMap((m) => shown.filter((p) => p.mapId === m.id)).map((p, i) => ({ ...p, n: i + 1 }));
+  const filtered = !!(sp.vendor || sp.type);
+
+  return (
+    <>
+      <PageHeader
+        title="Map"
+        subtitle="Open work pinned where it is. A pin comes off when your team closes the work order or ticks the item as checked."
+      />
+      {maps.length === 0 ? (
+        <Empty title="No maps yet">
+          Add a picture of the site below: a screenshot from a satellite map, a site plan, or a floor plan. Then pin work orders and visit items on it.
+        </Empty>
+      ) : (
+        <>
+          <form key={JSON.stringify(sp)} className="no-print mb-4 flex flex-wrap items-end gap-3">
+            <Field label="Vendor">
+              <select name="vendor" defaultValue={sp.vendor ?? ""} className={inputClass}>
+                <option value="">Everyone</option>
+                {vendors.map(([id, name]) => (
+                  <option key={id} value={id}>{name}</option>
+                ))}
+                <option value="none">No vendor (our team)</option>
+              </select>
+            </Field>
+            <Field label="Show">
+              <select name="type" defaultValue={sp.type ?? ""} className={inputClass}>
+                <option value="">Everything open</option>
+                <option value="work_order">Work orders</option>
+                <option value="focus">Visit items</option>
+                <option value="waiting">Reported done, to be checked</option>
+              </select>
+            </Field>
+            <button type="submit" className={secondaryButtonClass}>Filter</button>
+            {filtered && (
+              <Link href="/map" className="pb-2.5 text-sm font-medium text-brand hover:underline">Clear</Link>
+            )}
+          </form>
+          <div className="space-y-6">
+            {maps.map((m) => {
+              const pins = numbered.filter((p) => p.mapId === m.id);
+              return (
+                <Card key={m.id} className="p-4">
+                  <PinMap src={`/files/${m.image}`} name={m.name} pins={pins} />
+                  {pins.length === 0 ? (
+                    <p className="mt-3 text-sm text-slate-500">{filtered ? "Nothing matches on this map." : "Nothing open is pinned on this map."}</p>
+                  ) : (
+                    <ul className="mt-3 divide-y divide-slate-100 border-t border-slate-100">
+                      {pins.map((p) => (
+                        <li key={p.key} className="flex items-start gap-3 py-2.5">
+                          <PinNumber n={p.n} waiting={p.waiting} />
+                          <div className="min-w-0 flex-1">
+                            <Link href={p.href} className="text-sm font-medium text-slate-900 hover:text-brand hover:underline">
+                              {p.title}
+                            </Link>
+                            <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                              {p.parent && <span>{p.parent}</span>}
+                              {p.vendorName && <Tag>{p.vendorName}</Tag>}
+                              {p.waiting && <span className="font-semibold text-emerald-800">Reported done, to be checked</span>}
+                            </p>
+                          </div>
+                          {p.focusId ? (
+                            <ActionForm action={toggleFocus.bind(null, p.focusId)}>
+                              <Submit variant="secondary" className="!px-3 !py-1.5" confirm="Checked and done? It comes off the map and the vendor's list.">
+                                Checked
+                              </Submit>
+                            </ActionForm>
+                          ) : (
+                            <Link href={p.href} className="shrink-0 text-sm font-medium text-brand hover:underline">Open</Link>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Card>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      <Card className="no-print mt-8 p-5">
+        <h2 className="font-semibold text-slate-900">Maps</h2>
+        <p className="mt-1 text-sm text-slate-500">
+          Any picture works. For outdoor work, screenshot the satellite view of the property; for indoor work, use a floor plan.
+        </p>
+        {maps.length > 0 && (
+          <ul className="mt-3 divide-y divide-slate-100 border-y border-slate-100">
+            {maps.map((m) => (
+              <li key={m.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                <span>{m.name}</span>
+                <ActionForm action={removeMap.bind(null, m.id)}>
+                  <Submit variant="link-danger" confirm={`Remove “${m.name}”? Pins on it are removed too; the work itself is kept.`}>Remove</Submit>
+                </ActionForm>
+              </li>
+            ))}
+          </ul>
+        )}
+        <ActionForm key={maps.length} action={addMap} className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+          <Field label="Name">
+            <input name="name" required maxLength={80} placeholder="e.g. Campus from above" className={inputClass} />
+          </Field>
+          <Field label="Picture">
+            <input name="image" type="file" required accept="image/jpeg,image/png,image/webp" className={fileInputClass} />
+          </Field>
+          <Submit>Add map</Submit>
+        </ActionForm>
+      </Card>
+    </>
+  );
+}

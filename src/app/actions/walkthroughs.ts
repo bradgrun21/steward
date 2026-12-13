@@ -1,21 +1,22 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
-import { PRIORITIES } from "@/lib/constants";
+import { ACTIVE_STATUSES, PRIORITIES } from "@/lib/constants";
 import { formatDate, todayIn } from "@/lib/dates";
 import { siteOf } from "@/lib/dispatch";
 import { oneOf, optional, str, type ActionState } from "@/lib/form";
+import { parsePin } from "@/lib/maps";
 import { ownedId } from "@/lib/queries";
 import { savePhotos } from "@/lib/uploads";
 import { ACTIONS, titleFrom } from "@/lib/walkthroughs";
 import { createWorkOrder } from "@/lib/work-orders";
 
-const { walkthroughs, walkthroughItems, locations, users } = schema;
+const { walkthroughs, walkthroughItems, locations, users, pmTasks, workOrders, focusItems } = schema;
 
 const UUID = /^[0-9a-f-]{36}$/;
 
@@ -124,10 +125,38 @@ export async function decideItem(itemId: string, _prev: ActionState, fd: FormDat
       base: action === "work_order" ? await baseUrl() : undefined,
     });
     workOrderId = wo.id;
+    const pin = await parsePin(org.id, fd);
+    if (pin?.pinMapId) await db.update(workOrders).set(pin).where(eq(workOrders.id, wo.id));
+  }
+  let pmTaskId: string | null = null;
+  if (action === "visit") {
+    const taskId = str(fd, "visitTaskId");
+    const [task] = UUID.test(taskId)
+      ? await db.select().from(pmTasks).where(and(eq(pmTasks.id, taskId), eq(pmTasks.orgId, org.id)))
+      : [];
+    if (!task) return { error: "Choose which recurring visit this belongs to." };
+    if (!note && !item.photos.length) return { error: "Add a description or a photo first." };
+    // if this round's work order is already open, the item goes straight on it
+    const [open] = await db
+      .select({ id: workOrders.id })
+      .from(workOrders)
+      .where(and(eq(workOrders.pmTaskId, task.id), inArray(workOrders.status, ACTIVE_STATUSES)))
+      .limit(1);
+    const pin = await parsePin(org.id, fd);
+    await db.insert(focusItems).values({
+      orgId: org.id,
+      pmTaskId: task.id,
+      workOrderId: open?.id ?? null,
+      note,
+      photos: item.photos.slice(0, 6),
+      createdById: user.id,
+      ...(pin ?? {}),
+    });
+    pmTaskId = task.id;
   }
   await db
     .update(walkthroughItems)
-    .set({ action, note, locationId, workOrderId, decidedById: user.id, decidedAt: new Date() })
+    .set({ action, note, locationId, workOrderId, pmTaskId, decidedById: user.id, decidedAt: new Date() })
     .where(eq(walkthroughItems.id, item.id));
   revalidatePath("/", "layout");
   return { ok: "Saved" };
@@ -139,6 +168,7 @@ export async function reopenItem(itemId: string, _prev: ActionState): Promise<Ac
   const row = await ownedItem(org.id, itemId);
   if (!row) return { error: "That item no longer exists." };
   if (row.item.workOrderId) return { error: "This item already has a work order." };
+  if (row.item.action === "visit") return { error: "This item is already on a visit list." };
   const db = await getDb();
   await db
     .update(walkthroughItems)

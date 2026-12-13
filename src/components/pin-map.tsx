@@ -1,0 +1,55 @@
+import type { Pin } from "@/lib/maps";
+
+/** Shared look of a pin so the picker, the maps and the lists all match. */
+export function pinClass(waiting?: boolean): string {
+  return `grid h-7 min-w-7 place-items-center rounded-full border-2 px-1 text-xs font-bold shadow ${
+    waiting ? "border-emerald-700 bg-white text-emerald-800" : "border-white bg-red-700 text-white"
+  }`;
+}
+
+export function PinNumber({ n, waiting }: { n: number; waiting?: boolean }) {
+  return (
+    <span className={`${pinClass(waiting)} shrink-0 print:border-slate-900`} aria-hidden>
+      {n}
+    </span>
+  );
+}
+
+/** A map picture with numbered pins on it. */
+export function PinMap({ src, name, pins }: { src: string; name: string; pins: Pin[] }) {
+  return (
+    <figure className="break-inside-avoid">
+      <div className="relative overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt={`Map: ${name}`} className="block h-auto w-full" />
+        {pins.map((p) => {
+          const style = { left: `${p.x * 100}%`, top: `${p.y * 100}%` };
+          const cls = `absolute -translate-x-1/2 -translate-y-1/2 ${pinClass(p.waiting)}`;
+          const label = `${p.n}: ${p.title}${p.waiting ? " (reported done, waiting for a check)" : ""}`;
+          return p.href ? (
+            <a key={p.n} href={p.href} style={style} className={`${cls} hover:z-10 hover:scale-110`} title={label} aria-label={label}>
+              {p.n}
+            </a>
+          ) : (
+            <span key={p.n} style={style} className={cls} title={label} role="img" aria-label={label}>
+              {p.n}
+            </span>
+          );
+        })}
+      </div>
+      <figcaption className="mt-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-slate-500">
+        <span className="font-medium text-slate-700">{name}</span>
+        {pins.some((p) => p.waiting) && (
+          <span className="flex items-center gap-3">
+            <span className="flex items-center gap-1">
+              <span className="inline-block h-3 w-3 rounded-full bg-red-700" /> To do
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="inline-block h-3 w-3 rounded-full border-2 border-emerald-700 bg-white" /> Reported done, to be checked
+            </span>
+          </span>
+        )}
+      </figcaption>
+    </figure>
+  );
+}

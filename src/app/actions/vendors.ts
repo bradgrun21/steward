@@ -9,7 +9,9 @@ import { baseUrl } from "@/lib/base-url";
 import { ASSET_CATEGORIES } from "@/lib/constants";
 import { dispatchWorkOrder } from "@/lib/dispatch";
 import { int, optional, str, type ActionState, stillOn } from "@/lib/form";
+import { sendEmail } from "@/lib/notify";
 import { locationOptions } from "@/lib/queries";
+import { ensureListToken, loadVisit, visitLink } from "@/lib/visit";
 
 const { vendors, workOrders, workOrderEvents } = schema;
 
@@ -101,4 +103,29 @@ export async function recallDispatch(workOrderId: string, _prev: ActionState): P
   });
   revalidatePath(`/work-orders/${wo.id}`);
   return { ok: "Recalled" };
+}
+
+/** Emails a vendor the link to their whole visit list. */
+export async function emailVisit(vendorId: string, _prev: ActionState): Promise<ActionState> {
+  const { org } = await requireSession();
+  if (!/^[0-9a-f-]{36}$/.test(vendorId)) return { error: "Not found." };
+  const db = await getDb();
+  const [vendor] = await db
+    .select()
+    .from(vendors)
+    .where(and(eq(vendors.id, vendorId), eq(vendors.orgId, org.id)));
+  if (!vendor) return { error: "That vendor no longer exists." };
+  if (!vendor.email) return { error: "This vendor has no email address. Copy the link and send it yourself." };
+  const visit = await loadVisit(vendor);
+  const link = visitLink(await baseUrl(), await ensureListToken(vendor));
+  const lines = [
+    ...visit.jobs.flatMap((j) => [`${j.n}. ${j.wo.title}`, ...j.lines.map((l) => `${l.n}. ${l.focus.note || "See photo"}`)]),
+    ...visit.upcoming.flatMap((u) => u.lines.map((l) => `${l.n}. ${l.focus.note || "See photo"} (next ${u.task.title})`)),
+  ];
+  const ok = await sendEmail({
+    to: vendor.email,
+    subject: `Your list from ${org.name}`,
+    text: `Here is everything open for you at ${org.name}:\n\n${lines.join("\n")}\n\nPhotos and the map with each one pinned:\n${link}`,
+  });
+  return ok ? { ok: `Emailed to ${vendor.name}` } : { error: "It couldn't be emailed. Copy the link and send it yourself." };
 }
