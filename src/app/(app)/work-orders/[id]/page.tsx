@@ -8,16 +8,17 @@ import { Card, Detail, Field, PageHeader, PriorityBadge, StatusBadge, inputClass
 import { getDb, schema } from "@/db";
 import { ApprovalCard, PriceGuide } from "@/components/approval-card";
 import { DispatchCard } from "@/components/dispatch-card";
+import { DocumentsCard } from "@/components/documents-card";
 import { requireSession } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { ASSET_CATEGORIES, PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL } from "@/lib/constants";
-import { formatDateTime } from "@/lib/dates";
+import { formatDateTime, todayIn } from "@/lib/dates";
 import { matchVendors } from "@/lib/dispatch";
 import { emailConfigured } from "@/lib/notify";
 import { priceHistory } from "@/lib/pricing";
 import { locationOptions, teamOptions } from "@/lib/queries";
 
-const { workOrders, workOrderEvents, users, assets, vendors } = schema;
+const { workOrders, workOrderEvents, users, assets, vendors, documents, pmTasks } = schema;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -35,7 +36,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
   if (!row) notFound();
   const { wo, asset, vendor } = row;
   const active = wo.status !== "done" && wo.status !== "cancelled";
-  const [events, team, locs, vendorOptions, base, history] = await Promise.all([
+  const [events, team, locs, vendorOptions, base, history, docs, task] = await Promise.all([
     db
       .select({ e: workOrderEvents, who: users.name })
       .from(workOrderEvents)
@@ -48,6 +49,10 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
     baseUrl(),
     // price guidance matters until a bill comes in
     active && wo.invoiceAmount === null ? priceHistory(wo) : Promise.resolve(null),
+    db.select().from(documents).where(eq(documents.workOrderId, wo.id)).orderBy(asc(documents.createdAt)),
+    wo.pmTaskId
+      ? db.select().from(pmTasks).where(eq(pmTasks.id, wo.pmTaskId)).then((r) => r[0] ?? null)
+      : Promise.resolve(null),
   ]);
   const pending = wo.approvalStatus === "pending" && active;
   const location = locs.find((l) => l.id === wo.locationId)?.label;
@@ -129,6 +134,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               <PriceGuide history={history} timezone={org.timezone} />
             </Card>
           )}
+          <DocumentsCard wo={wo} docs={docs} needsReport={!!task?.requiresDocument && active} today={todayIn(org.timezone)} />
           <Card className="p-5">
             <ActionForm
               key={`${wo.status}|${wo.priority}|${wo.assignedToId}|${wo.dueDate}|${wo.category}`}

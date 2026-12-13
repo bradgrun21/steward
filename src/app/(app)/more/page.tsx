@@ -1,0 +1,36 @@
+import Link from "next/link";
+import { Card, PageHeader } from "@/components/ui";
+import { requireSession } from "@/lib/auth";
+
+export const metadata = { title: "More" };
+
+const LINKS = [
+  { href: "/compliance", label: "Compliance", hint: "Required inspections and their reports" },
+  { href: "/invoices", label: "Invoices", hint: "Bills, accounting export, import" },
+  { href: "/utilities", label: "Utilities", hint: "Electric, water and gas bills" },
+  { href: "/maintenance", label: "Maintenance", hint: "Recurring tasks" },
+  { href: "/thermostats", label: "Thermostats", hint: "Live readings and alerts" },
+  { href: "/locations", label: "Locations", hint: "Buildings and rooms" },
+  { href: "/settings", label: "Settings", hint: "Organisation, team, password" },
+];
+
+// The phone's bottom bar has room for five things; the rest live here.
+export default async function MorePage() {
+  await requireSession();
+  return (
+    <>
+      <PageHeader title="More" />
+      <Card className="divide-y divide-slate-100 overflow-hidden">
+        {LINKS.map((l) => (
+          <Link key={l.href} href={l.href} className="flex items-center justify-between gap-3 px-4 py-3.5 hover:bg-slate-50">
+            <span>
+              <span className="block font-semibold text-slate-900">{l.label}</span>
+              <span className="block text-sm text-slate-500">{l.hint}</span>
+            </span>
+            <span aria-hidden className="text-slate-400">›</span>
+          </Link>
+        ))}
+      </Card>
+    </>
+  );
+}

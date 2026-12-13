@@ -13,7 +13,7 @@ import { ownedId } from "@/lib/queries";
 import { savePhotos } from "@/lib/uploads";
 import { advanceSchedule, createWorkOrder } from "@/lib/work-orders";
 
-const { workOrders, workOrderEvents, assets, locations, users } = schema;
+const { workOrders, workOrderEvents, assets, locations, users, pmTasks, documents } = schema;
 
 async function loadOwned(orgId: string, id: string) {
   const db = await getDb();
@@ -88,6 +88,17 @@ export async function updateWorkOrder(id: string, _prev: ActionState, fd: FormDa
   }
 
   const finishing = status === "done" && wo.status !== "done";
+  if (finishing && wo.pmTaskId) {
+    const [task] = await db.select().from(pmTasks).where(eq(pmTasks.id, wo.pmTaskId));
+    if (task?.requiresDocument) {
+      const reports = await db
+        .select({ id: documents.id })
+        .from(documents)
+        .where(and(eq(documents.workOrderId, wo.id), eq(documents.kind, "report")))
+        .limit(1);
+      if (!reports.length) return { error: "Attach the inspection report before marking this done." };
+    }
+  }
   await db
     .update(workOrders)
     .set({

@@ -4,9 +4,10 @@ import bcrypt from "bcryptjs";
 import { getDb, schema } from "@/db";
 import { newAssetCode } from "@/lib/asset-code";
 import { addDays, todayIn } from "@/lib/dates";
+import { recheckAccount } from "@/lib/utilities";
 import { createWorkOrder } from "@/lib/work-orders";
 
-const { organizations, users, locations, assets, pmTasks, workOrders, vendors } = schema;
+const { organizations, users, locations, assets, pmTasks, workOrders, vendors, utilityAccounts, utilityBills } = schema;
 
 async function main() {
   const db = await getDb();
@@ -106,8 +107,9 @@ async function main() {
   await db.insert(pmTasks).values([
     { orgId: org.id, title: "Replace HVAC filters, rooftop unit 1", instructions: "6 filters, 20x25x2. Write the date on each.", assetId: rtu1, locationId: roof, assignedToId: tech.id, intervalValue: 3, intervalUnit: "month", nextDueDate: addDays(today, 4), leadDays: 7 },
     { orgId: org.id, title: "Replace HVAC filters, rooftop unit 2", assetId: rtu2, locationId: roof, assignedToId: tech.id, intervalValue: 3, intervalUnit: "month", nextDueDate: addDays(today, 32), leadDays: 7 },
-    { orgId: org.id, title: "Monthly fire extinguisher check", instructions: "Check gauge, pin and tag on every extinguisher. Initial the tag.", intervalValue: 1, intervalUnit: "month", nextDueDate: addDays(today, -2), leadDays: 5 },
-    { orgId: org.id, title: "Annual backflow test", instructions: "Schedule the certified tester; file the report with the city.", locationId: grounds, intervalValue: 1, intervalUnit: "year", nextDueDate: addDays(today, 75), leadDays: 30 },
+    { orgId: org.id, title: "Monthly fire extinguisher check", instructions: "Check gauge, pin and tag on every extinguisher. Initial the tag.", intervalValue: 1, intervalUnit: "month", nextDueDate: addDays(today, -2), leadDays: 5, compliance: true, authority: "Fire marshal", category: "Fire & life safety" },
+    { orgId: org.id, title: "Annual backflow test", instructions: "Schedule the certified tester; file the report with the city.", locationId: grounds, intervalValue: 1, intervalUnit: "year", nextDueDate: addDays(today, 75), leadDays: 30, compliance: true, authority: "Water utility", requiresDocument: true, category: "Plumbing" },
+    { orgId: org.id, title: "Fire sprinkler annual inspection", instructions: "Licensed sprinkler contractor inspects and tests the system, including the riser room. Get the signed report and new tag.", intervalValue: 1, intervalUnit: "year", nextDueDate: addDays(today, 20), leadDays: 30, compliance: true, authority: "Fire marshal", requiresDocument: true, category: "Fire & life safety" },
     { orgId: org.id, title: "Flush water heater", assetId: heater, locationId: kitchen, intervalValue: 6, intervalUnit: "month", nextDueDate: addDays(today, 110), leadDays: 14 },
   ]);
 
@@ -117,6 +119,29 @@ async function main() {
   await createWorkOrder({ orgId: org.id, title: "Changing table strap is frayed", source: "public", locationId: nursery, reporterName: "Pat", priority: "normal" });
   const done = await createWorkOrder({ orgId: org.id, title: "Lobby door closer slamming", source: "staff", locationId: lobby, createdById: tech.id, assignedToId: tech.id });
   await db.update(workOrders).set({ status: "done", completedAt: new Date() }).where(eq(workOrders.id, done.id));
+
+  // Two years of utility bills. The latest water bill jumps, as a leak would.
+  const [power, water] = await db
+    .insert(utilityAccounts)
+    .values([
+      { orgId: org.id, name: "Main building electric", type: "electric", provider: "City Power", accountNumber: "40-118-22", unit: "kWh" },
+      { orgId: org.id, name: "Main building water", type: "water", provider: "City Water", accountNumber: "W-77120", unit: "gal" },
+    ])
+    .returning();
+  const summer = [0.7, 0.68, 0.75, 0.9, 1.15, 1.45, 1.6, 1.58, 1.35, 1.0, 0.78, 0.72];
+  const bills = [];
+  for (let back = 23; back >= 0; back--) {
+    const periodEnd = addDays(today, -back * 30 - 6);
+    const month = Number(periodEnd.slice(5, 7)) - 1;
+    const wobble = 1 + (((back * 37) % 11) - 5) / 100;
+    const kwh = Math.round(14000 * summer[month] * wobble);
+    bills.push({ orgId: org.id, accountId: power.id, periodEnd, days: 30, usage: kwh, cost: Math.round(kwh * 13.2 + 4200) });
+    const gal = Math.round(42000 * (0.8 + summer[month] * 0.25) * wobble * (back === 0 ? 1.62 : 1));
+    bills.push({ orgId: org.id, accountId: water.id, periodEnd, days: 30, usage: gal, cost: Math.round(gal * 0.62 + 3800) });
+  }
+  await db.insert(utilityBills).values(bills);
+  await recheckAccount(power.id);
+  await recheckAccount(water.id);
 
   console.log("Sample data loaded. Sign in as admin@example.com / demo-password");
 }

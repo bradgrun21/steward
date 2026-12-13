@@ -16,6 +16,10 @@ const ICONS: Record<string, React.ReactNode> = {
   vendors: <path d="M3 7h11v9H3zm11 3h4l3 3v3h-7zM7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm10 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4z" strokeLinejoin="round" />,
   thermostats: <path d="M12 4a2 2 0 0 0-2 2v7.5a4 4 0 1 0 4 0V6a2 2 0 0 0-2-2zm0 6v6" strokeLinecap="round" strokeLinejoin="round" />,
   locations: <path d="M4 20V6l8-3 8 3v14M9 20v-5h6v5M9 9h.01M15 9h.01M9 12h.01M15 12h.01" strokeLinecap="round" strokeLinejoin="round" />,
+  compliance: <path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6zm-3 9 2 2 4-4" strokeLinecap="round" strokeLinejoin="round" />,
+  invoices: <path d="M6 3h12v18l-3-2-3 2-3-2-3 2zm3 5h6m-6 4h6m-6 4h3" strokeLinecap="round" strokeLinejoin="round" />,
+  utilities: <path d="M13 3 5 14h6l-1 7 8-11h-6z" strokeLinejoin="round" />,
+  more: <path d="M5 12h.01M12 12h.01M19 12h.01" strokeLinecap="round" strokeWidth="3" />,
   settings: (
     <>
       <circle cx="12" cy="12" r="3" />
@@ -24,15 +28,26 @@ const ICONS: Record<string, React.ReactNode> = {
   ),
 };
 
-const ITEMS = [
+const ITEMS: { href: string; label: string; short: string; icon: string; desktopOnly?: boolean }[] = [
   { href: "/dashboard", label: "Dashboard", short: "Home", icon: "dashboard" },
   { href: "/work-orders", label: "Work orders", short: "Work", icon: "work" },
   { href: "/assets", label: "Assets", short: "Assets", icon: "assets" },
-  { href: "/maintenance", label: "Maintenance", short: "Upkeep", icon: "maintenance" },
+  { href: "/maintenance", label: "Maintenance", short: "Upkeep", icon: "maintenance", desktopOnly: true },
+  { href: "/compliance", label: "Compliance", short: "Comply", icon: "compliance", desktopOnly: true },
   { href: "/vendors", label: "Vendors", short: "Vendors", icon: "vendors" },
+  { href: "/invoices", label: "Invoices", short: "Bills", icon: "invoices", desktopOnly: true },
+  { href: "/utilities", label: "Utilities", short: "Utilities", icon: "utilities", desktopOnly: true },
   { href: "/thermostats", label: "Thermostats", short: "Temps", icon: "thermostats", desktopOnly: true },
   { href: "/locations", label: "Locations", short: "Places", icon: "locations", desktopOnly: true },
-  { href: "/settings", label: "Settings", short: "Settings", icon: "settings" },
+  { href: "/settings", label: "Settings", short: "Settings", icon: "settings", desktopOnly: true },
+];
+
+const on = (path: string, href: string) => path === href || path.startsWith(href + "/");
+
+// On a phone the bottom bar shows the everyday screens; the rest are under More.
+const PHONE = [
+  ...ITEMS.filter((i) => !i.desktopOnly),
+  { href: "/more", label: "More", short: "More", icon: "more" },
 ];
 
 function Icon({ name }: { name: string }) {
@@ -74,8 +89,9 @@ export function BottomNav() {
       aria-label="Main"
       className="no-print fixed inset-x-0 bottom-0 z-20 flex border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden"
     >
-      {ITEMS.filter((i) => !("desktopOnly" in i)).map((i) => {
-        const active = path === i.href || path.startsWith(i.href + "/");
+      {PHONE.map((i) => {
+        const active =
+          i.href === "/more" ? on(path, "/more") || ITEMS.some((x) => x.desktopOnly && on(path, x.href)) : on(path, i.href);
         return (
           <Link
             key={i.href}

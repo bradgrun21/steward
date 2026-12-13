@@ -5,11 +5,11 @@ import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
 import { baseUrl } from "@/lib/base-url";
 import { formatSchedule } from "@/lib/dates";
-import { int, rateLimited, str, type ActionState } from "@/lib/form";
+import { cents, rateLimited, str, type ActionState } from "@/lib/form";
 import { notifyStaff } from "@/lib/notify";
-import { savePhotos } from "@/lib/uploads";
+import { saveDocument, savePhotos, type StoredFile } from "@/lib/uploads";
 
-const { workOrders, workOrderEvents, vendors } = schema;
+const { workOrders, workOrderEvents, vendors, documents } = schema;
 
 // These actions are used by vendors, who have no login. The secret token in
 // their link is the only credential, and it is tied to one work order.
@@ -72,20 +72,36 @@ export async function vendorComplete(token: string, _prev: ActionState, fd: Form
   if (!row) return CLOSED;
   const notes = str(fd, "notes", 4000);
   if (!notes) return { error: "Describe the work you did." };
-  const amount = int(fd, "invoiceAmount");
+  const exact = cents(fd, "invoiceAmount");
+  const amount = exact === null ? null : Math.round(exact / 100);
   let photos: string[];
+  let invoiceFile: StoredFile | null;
+  let reportFile: StoredFile | null;
   try {
     photos = await savePhotos(row.wo.orgId, fd.getAll("photos"), 6);
+    invoiceFile = await saveDocument(row.wo.orgId, fd.get("invoiceFile"));
+    reportFile = await saveDocument(row.wo.orgId, fd.get("reportFile"));
   } catch (e) {
     return { error: (e as Error).message };
   }
   const db = await getDb();
+  const files = [
+    invoiceFile && { ...invoiceFile, kind: "invoice" as const },
+    reportFile && { ...reportFile, kind: "report" as const },
+  ].filter((f) => !!f);
+  if (files.length) {
+    await db
+      .insert(documents)
+      .values(files.map((f) => ({ ...f, orgId: row.wo.orgId, workOrderId: row.wo.id, byVendor: true })));
+  }
   await db
     .update(workOrders)
     .set({
       vendorStatus: "completed",
       vendorNotes: notes,
       invoiceAmount: amount,
+      invoiceCents: exact,
+      invoiceNumber: str(fd, "invoiceNumber", 60) || row.wo.invoiceNumber,
       photos: [...row.wo.photos, ...photos],
     })
     .where(eq(workOrders.id, row.wo.id));

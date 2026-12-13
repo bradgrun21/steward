@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { vendorAccept, vendorComplete, vendorDecline } from "@/app/actions/vendor-portal";
 import { ActionForm, Submit } from "@/components/action-form";
+import { fileInputClass } from "@/components/documents-card";
 import { PhotoInput } from "@/components/photo-input";
 import { Card, Detail, Field, PriorityBadge, inputClass } from "@/components/ui";
 import { formatDate, formatSchedule, todayIn } from "@/lib/dates";
@@ -97,6 +98,15 @@ export default async function VendorJobPage({ params }: { params: Promise<{ toke
             </Field>
             <Field label="Invoice total ($)" hint="Leave blank if you'll bill later.">
               <input name="invoiceAmount" inputMode="decimal" className={inputClass} />
+            </Field>
+            <Field label="Invoice number (optional)">
+              <input name="invoiceNumber" maxLength={60} className={inputClass} />
+            </Field>
+            <Field label="Attach your invoice (optional)" hint="PDF or a photo.">
+              <input name="invoiceFile" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className={fileInputClass} />
+            </Field>
+            <Field label="Inspection report or other paperwork (optional)">
+              <input name="reportFile" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className={fileInputClass} />
             </Field>
             <PhotoInput name="photos" label="Add photos of the finished work" />
             <Submit className="w-full">Mark complete</Submit>

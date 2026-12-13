@@ -18,6 +18,14 @@ export function int(fd: FormData, key: string): number | null {
   return Number.isFinite(n) && n >= 0 && n < 2_000_000_000 ? Math.round(n) : null;
 }
 
+/** A dollar amount as cents. "$1,180.50" → 118050. Null when blank or not a number. */
+export function cents(fd: FormData, key: string): number | null {
+  const v = str(fd, key).replace(/[$,\s]/g, "");
+  if (!v) return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 && n < 20_000_000 ? Math.round(n * 100) : null;
+}
+
 export function oneOf<T extends string>(fd: FormData, key: string, allowed: readonly T[], fallback: T): T {
   const v = str(fd, key) as T;
   return allowed.includes(v) ? v : fallback;

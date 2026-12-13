@@ -7,7 +7,7 @@ const nextConfig: NextConfig = {
   experimental: {
     serverActions: {
       // Photos are downsized in the browser first, but allow headroom.
-      bodySizeLimit: "12mb",
+      bodySizeLimit: "20mb",
     },
   },
   turbopack: {

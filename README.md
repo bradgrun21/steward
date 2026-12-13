@@ -56,9 +56,26 @@ Postgres database, uploaded photos and the session secret). Back that folder up.
 - `src/lib/pricing.ts`: finds similar past invoices. Keyword-based today; the place to plug in an AI matcher.
 - `src/lib/uploads.ts`: photo storage (local disk today; the one file to change for cloud storage).
 
+## Invoices, compliance and utilities
+
+- **Invoice files**: attach a PDF or photo to any work order, with the amount, invoice number and date. Vendors can attach
+  their invoice and inspection report from their job link.
+- **Invoices page**: every bill in one list, a spreadsheet download (Bill No, Vendor, Bill Date, Amount, Category, Memo,
+  Location) that accounting software can import as vendor bills, and "Mark as sent" so nothing is entered twice.
+- **Import past invoices**: upload a CSV of old bills; each row becomes a finished work order so price guidance works
+  from day one. Re-uploading the same file adds nothing.
+- **Compliance**: recurring tasks marked as required inspections show as Overdue / Due soon / Current with the last
+  report on file. A task can refuse to be marked done until its report is attached. The built-in list of common
+  inspections is a starting point with typical US schedules, not legal advice.
+- **Utilities**: one account per meter, bills entered by hand or imported from CSV, a use-per-bill chart, and a flag when
+  use per day is 25% above the same month last year (or 40% above the previous three bills when there is no last year).
+
+Not built: reading invoices from an email inbox and a direct QuickBooks connection. Both need outside accounts
+(an inbound-email address on your domain; an Intuit developer app) and a hosted address for them to call.
+
 ## Not in version 1
 
-Text-message alerts, password reset by email, vendor contracts and insurance tracking, invoice file uploads, the capital
+Text-message alerts, password reset by email, vendor contracts and insurance tracking, the capital
 replacement forecast, AI photo intake, calendar integration and the 3D campus model.
 The Honeywell connection has been tested only against a stand-in service written from the published API shape,
 not against Honeywell itself. It reads thermostats and never changes a set point or schedule.

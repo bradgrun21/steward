@@ -29,6 +29,20 @@
       "when": 1797163427268,
       "tag": "0003_approvals",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797163655638,
+      "tag": "0004_documents_compliance_utilities",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797164382509,
+      "tag": "0005_invoice_cents",
+      "breakpoints": true
     }
   ]
 }

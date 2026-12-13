@@ -1,0 +1,1 @@
+ALTER TABLE "work_orders" ADD COLUMN "invoice_cents" integer;

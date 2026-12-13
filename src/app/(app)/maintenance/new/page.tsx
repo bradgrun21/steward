@@ -1,12 +1,13 @@
 import { TaskForm } from "@/components/task-form";
 import { Card, PageHeader } from "@/components/ui";
 import { requireSession } from "@/lib/auth";
+import { COMPLIANCE_TEMPLATES } from "@/lib/compliance-templates";
 import { todayIn } from "@/lib/dates";
 import { assetOptions, locationOptions, teamOptions } from "@/lib/queries";
 
 export const metadata = { title: "Add recurring task" };
 
-export default async function NewTask({ searchParams }: { searchParams: Promise<{ asset?: string }> }) {
+export default async function NewTask({ searchParams }: { searchParams: Promise<{ asset?: string; template?: string; compliance?: string }> }) {
   const { org } = await requireSession();
   const [locations, assets, team, sp] = await Promise.all([
     locationOptions(org.id),
@@ -14,11 +15,18 @@ export default async function NewTask({ searchParams }: { searchParams: Promise<
     teamOptions(org.id),
     searchParams,
   ]);
+  const template = COMPLIANCE_TEMPLATES.find((t) => t.key === sp.template);
+  const inspection = !!template || sp.compliance === "1";
+  const preset = template ? { ...template, compliance: true } : inspection ? { compliance: true, intervalValue: 1, intervalUnit: "year" as const, leadDays: 30 } : undefined;
   return (
     <>
-      <PageHeader title="Add recurring task" back={{ href: "/maintenance", label: "Maintenance" }} />
+      <PageHeader
+        title={inspection ? "Add required inspection" : "Add recurring task"}
+        subtitle={template ? "Check the schedule and set when it's next due." : undefined}
+        back={inspection ? { href: "/compliance", label: "Compliance" } : { href: "/maintenance", label: "Maintenance" }}
+      />
       <Card className="p-5">
-        <TaskForm locations={locations} assets={assets} team={team} presetAssetId={sp.asset} today={todayIn(org.timezone)} />
+        <TaskForm locations={locations} assets={assets} team={team} presetAssetId={sp.asset} preset={preset} today={todayIn(org.timezone)} />
       </Card>
     </>
   );

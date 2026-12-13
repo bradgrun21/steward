@@ -1,6 +1,7 @@
 import {
   boolean,
   date,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -124,6 +125,11 @@ export const pmTasks = pgTable(
     locationId: uuid("location_id").references(() => locations.id, { onDelete: "set null" }),
     assignedToId: uuid("assigned_to_id").references(() => users.id, { onDelete: "set null" }),
     category: text("category"),
+    // required inspections (fire, backflow, hood...) are tracked on the Compliance page
+    compliance: boolean("compliance").notNull().default(false),
+    authority: text("authority"), // who requires it, e.g. "Fire marshal"
+    // the work order cannot be closed until the inspection report is attached
+    requiresDocument: boolean("requires_document").notNull().default(false),
     intervalValue: integer("interval_value").notNull(),
     intervalUnit: text("interval_unit", { enum: ["day", "week", "month", "year"] }).notNull(),
     nextDueDate: date("next_due_date").notNull(),
@@ -179,6 +185,12 @@ export const workOrders = pgTable(
     nte: integer("nte"), // not-to-exceed, whole dollars
     invoiceAmount: integer("invoice_amount"), // whole dollars
     vendorNotes: text("vendor_notes"),
+    // exact bill total in cents, for accounting; invoiceAmount is the rounded figure
+    invoiceCents: integer("invoice_cents"),
+    invoiceNumber: text("invoice_number"),
+    invoiceDate: date("invoice_date"),
+    // set when the invoice was included in an accounting export
+    invoiceExportedAt: timestamp("invoice_exported_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     completedAt: timestamp("completed_at", { withTimezone: true }),
   },
@@ -187,6 +199,71 @@ export const workOrders = pgTable(
     uniqueIndex("work_orders_org_number_idx").on(t.orgId, t.number),
     uniqueIndex("work_orders_vendor_token_idx").on(t.vendorToken),
   ],
+);
+
+// Files attached to a work order: invoices, inspection reports, anything else.
+export const documents = pgTable(
+  "documents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    workOrderId: uuid("work_order_id")
+      .notNull()
+      .references(() => workOrders.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["invoice", "report", "other"] }).notNull().default("other"),
+    filename: text("filename").notNull(), // the name the uploader gave it
+    storedName: text("stored_name").notNull(),
+    mime: text("mime").notNull(),
+    size: integer("size").notNull(),
+    uploadedById: uuid("uploaded_by_id").references(() => users.id, { onDelete: "set null" }),
+    byVendor: boolean("by_vendor").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("documents_wo_idx").on(t.workOrderId)],
+);
+
+export const utilityAccounts = pgTable(
+  "utility_accounts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(), // e.g. "Worship Center electric"
+    type: text("type", { enum: ["electric", "water", "gas", "sewer", "trash", "other"] }).notNull(),
+    provider: text("provider"),
+    accountNumber: text("account_number"),
+    unit: text("unit").notNull().default("kWh"),
+    siteId: uuid("site_id").references(() => locations.id, { onDelete: "set null" }),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("utility_accounts_org_idx").on(t.orgId)],
+);
+
+export const utilityBills = pgTable(
+  "utility_bills",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => utilityAccounts.id, { onDelete: "cascade" }),
+    periodEnd: date("period_end").notNull(), // the bill's service-through date
+    days: integer("days"), // length of the billing period, when known
+    usage: doublePrecision("usage"),
+    cost: integer("cost").notNull(), // cents
+    storedName: text("stored_name"), // the bill file, if uploaded
+    // set when usage is well above what this account normally uses
+    flagReason: text("flag_reason"),
+    workOrderId: uuid("work_order_id").references(() => workOrders.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("utility_bills_account_period_idx").on(t.accountId, t.periodEnd)],
 );
 
 // One row per connected outside system per organisation (e.g. Honeywell).
@@ -259,6 +336,9 @@ export type Organization = typeof organizations.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Location = typeof locations.$inferSelect;
 export type Asset = typeof assets.$inferSelect;
+export type Document = typeof documents.$inferSelect;
+export type UtilityAccount = typeof utilityAccounts.$inferSelect;
+export type UtilityBill = typeof utilityBills.$inferSelect;
 export type Integration = typeof integrations.$inferSelect;
 export type Thermostat = typeof thermostats.$inferSelect;
 export type Vendor = typeof vendors.$inferSelect;

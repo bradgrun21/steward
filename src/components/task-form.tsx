@@ -11,29 +11,33 @@ export function TaskForm({
   assets,
   team,
   presetAssetId,
+  preset,
   today,
 }: {
   task?: PmTask;
+  preset?: Partial<PmTask>;
   locations: LocationOption[];
   assets: { id: string; name: string }[];
   team: { id: string; name: string }[];
   presetAssetId?: string;
   today: string;
 }) {
+  // a template fills the form in the same way an existing task would
+  const v = task ?? preset;
   return (
     <ActionForm action={saveTask.bind(null, task?.id ?? null)} className="space-y-4">
       <Field label="Task">
-        <input name="title" required maxLength={200} defaultValue={task?.title} placeholder="e.g. Replace HVAC filters" className={inputClass} />
+        <input name="title" required maxLength={200} defaultValue={v?.title} placeholder="e.g. Replace HVAC filters" className={inputClass} />
       </Field>
       <Field label="Instructions" hint="Copied into each work order: steps, parts, filter sizes.">
-        <textarea name="instructions" rows={4} defaultValue={task?.instructions ?? ""} className={inputClass} />
+        <textarea name="instructions" rows={4} defaultValue={v?.instructions ?? ""} className={inputClass} />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <span className="mb-1 block text-sm font-medium text-slate-700">Repeats every</span>
           <div className="flex gap-2">
-            <input name="intervalValue" type="number" min={1} max={1000} required defaultValue={task?.intervalValue ?? 3} aria-label="Interval" className={`${inputClass} w-24`} />
-            <select name="intervalUnit" defaultValue={task?.intervalUnit ?? "month"} aria-label="Interval unit" className={inputClass}>
+            <input name="intervalValue" type="number" min={1} max={1000} required defaultValue={v?.intervalValue ?? 3} aria-label="Interval" className={`${inputClass} w-24`} />
+            <select name="intervalUnit" defaultValue={v?.intervalUnit ?? "month"} aria-label="Interval unit" className={inputClass}>
               {INTERVAL_UNITS.map((u) => (
                 <option key={u} value={u}>{u}s</option>
               ))}
@@ -44,7 +48,7 @@ export function TaskForm({
           <input name="nextDueDate" type="date" required defaultValue={task?.nextDueDate ?? today} className={inputClass} />
         </Field>
         <Field label="Open the work order this many days early">
-          <input name="leadDays" type="number" min={0} max={365} defaultValue={task?.leadDays ?? 7} className={inputClass} />
+          <input name="leadDays" type="number" min={0} max={365} defaultValue={v?.leadDays ?? 7} className={inputClass} />
         </Field>
         <Field label="Assign to">
           <select name="assignedToId" defaultValue={task?.assignedToId ?? ""} className={inputClass}>
@@ -63,7 +67,7 @@ export function TaskForm({
           </select>
         </Field>
         <Field label="Trade" hint="Used to route the work order to a vendor.">
-          <select name="category" defaultValue={task?.category ?? ""} className={inputClass}>
+          <select name="category" defaultValue={v?.category ?? ""} className={inputClass}>
             <option value="">Use the asset&apos;s category</option>
             {ASSET_CATEGORIES.map((c) => (
               <option key={c}>{c}</option>
@@ -79,6 +83,19 @@ export function TaskForm({
           </select>
         </Field>
       </div>
+      <fieldset className="space-y-3 rounded-lg border border-slate-200 p-4">
+        <label className="flex items-center gap-2 text-sm font-medium text-slate-800">
+          <input type="checkbox" name="compliance" defaultChecked={v?.compliance ?? false} className="h-4 w-4 rounded border-slate-300" />
+          This is a required inspection (show it on the Compliance page)
+        </label>
+        <Field label="Required by" hint="e.g. Fire marshal, water utility, health department, insurer.">
+          <input name="authority" maxLength={120} defaultValue={v?.authority ?? ""} className={inputClass} />
+        </Field>
+        <label className="flex items-center gap-2 text-sm text-slate-700">
+          <input type="checkbox" name="requiresDocument" defaultChecked={v?.requiresDocument ?? false} className="h-4 w-4 rounded border-slate-300" />
+          Don&apos;t allow it to be marked done until the report is attached
+        </label>
+      </fieldset>
       {task && (
         <label className="flex items-center gap-2 text-sm text-slate-700">
           <input type="hidden" name="active" value="off" />

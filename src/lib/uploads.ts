@@ -50,3 +50,49 @@ export async function readPhoto(orgId: string, name: string): Promise<{ data: Bu
     return null;
   }
 }
+
+// ---- documents (invoices, inspection reports, utility bills) ----
+
+const DOC_MAX_BYTES = 15 * 1024 * 1024;
+const DOC_MIME: Record<string, string> = { ...MIME, pdf: "application/pdf" };
+
+export type StoredFile = { storedName: string; filename: string; mime: string; size: number };
+
+/** Saves one PDF or image. Returns null when no file was chosen. */
+export async function saveDocument(orgId: string, f: FormDataEntryValue | null): Promise<StoredFile | null> {
+  if (!(f instanceof File) || f.size === 0) return null;
+  if (f.size > DOC_MAX_BYTES) throw new Error("Files must be under 15 MB.");
+  const buf = Buffer.from(await f.arrayBuffer());
+  const kind = buf.subarray(0, 5).toString("ascii") === "%PDF-" ? { ext: "pdf", mime: "application/pdf" } : sniff(buf);
+  if (!kind) throw new Error("Files must be a PDF or a JPEG, PNG or WebP image.");
+  const storedName = `${crypto.randomUUID()}.${kind.ext}`;
+  const dir = path.join(UPLOAD_DIR, orgId);
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, storedName), buf);
+  const filename = (f.name || `file.${kind.ext}`).replace(/[^\w .()-]/g, "_").slice(0, 120);
+  return { storedName, filename, mime: kind.mime, size: buf.length };
+}
+
+export async function readDocument(orgId: string, storedName: string): Promise<{ data: Buffer; mime: string } | null> {
+  if (!/^[0-9a-f-]{36}\.(jpg|png|webp|pdf)$/.test(storedName)) return null;
+  if (!/^[0-9a-f-]{36}$/.test(orgId)) return null;
+  try {
+    const data = await fs.readFile(path.join(UPLOAD_DIR, orgId, storedName));
+    return { data, mime: DOC_MIME[storedName.split(".").pop()!] };
+  } catch {
+    return null;
+  }
+}
+
+export function fileResponse(file: { data: Buffer; mime: string }, filename: string): Response {
+  return new Response(new Uint8Array(file.data), {
+    headers: {
+      "Content-Type": file.mime,
+      "Content-Disposition": `inline; filename="${filename.replace(/[^\w .()-]/g, "_")}"`,
+      "Cache-Control": "private, max-age=3600",
+      "X-Content-Type-Options": "nosniff",
+      // an uploaded file must never run as a page from this site
+      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    },
+  });
+}
