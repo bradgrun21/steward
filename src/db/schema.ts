@@ -156,6 +156,7 @@ export const vendors = pgTable(
     contactName: text("contact_name"),
     email: text("email"),
     phone: text("phone"),
+    address: text("address"),
     notes: text("notes"),
     preferred: boolean("preferred").notNull().default(false),
     active: boolean("active").notNull().default(true),
@@ -164,6 +165,26 @@ export const vendors = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("vendors_org_idx").on(t.orgId), uniqueIndex("vendors_list_token_idx").on(t.listToken)],
+);
+
+// Other people at a vendor besides the main contact kept on the vendor itself.
+export const vendorContacts = pgTable(
+  "vendor_contacts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    vendorId: uuid("vendor_id")
+      .notNull()
+      .references(() => vendors.id, { onDelete: "cascade" }),
+    name: text("name").notNull().default(""),
+    email: text("email"),
+    phone: text("phone"),
+    notes: text("notes"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("vendor_contacts_vendor_idx").on(t.vendorId)],
 );
 
 export const pmTasks = pgTable(
@@ -486,5 +507,6 @@ export const focusItems = pgTable(
 );
 
 export type FocusItem = typeof focusItems.$inferSelect;
+export type VendorContact = typeof vendorContacts.$inferSelect;
 export type MapMarker = typeof mapMarkers.$inferSelect;
 export type SiteMap = typeof siteMaps.$inferSelect;

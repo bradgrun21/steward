@@ -24,9 +24,14 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
         subtitle="Every bill recorded on a work order. Download them as a spreadsheet for your accounting software."
         action={
           user.role === "admin" && (
-            <Link href="/invoices/import" className={secondaryButtonClass}>
-              Import past invoices
-            </Link>
+            <div className="flex flex-wrap gap-2">
+              <Link href="/invoices/upload" className={buttonClass}>
+                Upload invoices
+              </Link>
+              <Link href="/invoices/import" className={secondaryButtonClass}>
+                Import from a spreadsheet
+              </Link>
+            </div>
           )
         }
       />

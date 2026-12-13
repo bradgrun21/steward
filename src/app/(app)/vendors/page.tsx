@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { asc, eq } from "drizzle-orm";
-import { Card, Empty, PageHeader, Tag, buttonClass } from "@/components/ui";
+import { Card, Empty, PageHeader, Tag, buttonClass, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 
 export const metadata = { title: "Vendors" };
 
 export default async function VendorsPage() {
-  const { org } = await requireSession();
+  const { org, user } = await requireSession();
   const db = await getDb();
   const rows = await db.select().from(schema.vendors).where(eq(schema.vendors.orgId, org.id)).orderBy(asc(schema.vendors.name));
   return (
@@ -15,7 +15,12 @@ export default async function VendorsPage() {
       <PageHeader
         title="Vendors"
         subtitle="The contractors who do the work. Work orders are routed to them by trade and site."
-        action={<Link href="/vendors/new" className={buttonClass}>Add vendor</Link>}
+        action={
+          <div className="flex flex-wrap gap-2">
+            <Link href="/vendors/new" className={buttonClass}>Add vendor</Link>
+            {user.role === "admin" && <Link href="/vendors/import" className={secondaryButtonClass}>Import from a spreadsheet</Link>}
+          </div>
+        }
       />
       {rows.length === 0 ? (
         <Empty title="No vendors yet">Add your HVAC, plumbing, electrical and refrigeration contractors first.</Empty>

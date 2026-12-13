@@ -52,3 +52,25 @@ export async function listInvoices(orgId: string, onlyNew: boolean): Promise<Inv
     exported: wo.invoiceExportedAt !== null,
   }));
 }
+
+export type BillTarget = { id: string; number: number; title: string; vendorId: string | null; vendorName: string | null };
+
+/**
+ * Work orders a new bill could belong to: no bill yet, not cancelled, and
+ * either still open or finished in the last six months.
+ */
+export async function billTargets(orgId: string): Promise<BillTarget[]> {
+  const db = await getDb();
+  const since = new Date(Date.now() - 183 * 86400000);
+  const rows = await db
+    .select({ id: workOrders.id, number: workOrders.number, title: workOrders.title, vendorId: workOrders.vendorId, vendorName: vendors.name, status: workOrders.status, completedAt: workOrders.completedAt })
+    .from(workOrders)
+    .leftJoin(vendors, eq(vendors.id, workOrders.vendorId))
+    .where(and(eq(workOrders.orgId, orgId), isNull(workOrders.invoiceAmount)))
+    .orderBy(desc(workOrders.number))
+    .limit(1000);
+  return rows
+    .filter((r) => r.status !== "cancelled" && (!r.completedAt || r.completedAt > since))
+    .slice(0, 300)
+    .map(({ id, number, title, vendorId, vendorName }) => ({ id, number, title, vendorId, vendorName }));
+}

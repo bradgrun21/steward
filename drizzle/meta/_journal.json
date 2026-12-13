@@ -78,6 +78,13 @@
       "when": 1797201477935,
       "tag": "0010_floor_plans_safety",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797202802047,
+      "tag": "0011_vendor_contacts",
+      "breakpoints": true
     }
   ]
 }

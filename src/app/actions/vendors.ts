@@ -35,6 +35,7 @@ export async function saveVendor(id: string | null, _prev: ActionState, fd: Form
     contactName: optional(fd, "contactName", 120),
     email: email || null,
     phone: optional(fd, "phone", 40),
+    address: optional(fd, "address", 300),
     notes: optional(fd, "notes"),
     preferred: fd.get("preferred") === "on",
     active: stillOn(fd, "active"),

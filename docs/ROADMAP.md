@@ -36,3 +36,7 @@ Kept here so they are not lost between sessions. Order is the suggested priority
 - Printable building report with equipment ages and a replacement forecast.
 - Read-only client view, and a survey-only account type, to sell the building record as a standalone service.
 - 3D model viewer or a walkthrough link on a building page.
+
+## Built, waiting to go live (branch `bulk-invoices`)
+- Upload invoices in bulk (PDFs or pictures), read automatically when the AI key is set.
+- Import vendors from a spreadsheet with several contacts each; address and extra contacts on the vendor page.

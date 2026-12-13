@@ -100,6 +100,11 @@ Not built: reading invoices from an email inbox and a direct QuickBooks connecti
 - A map can belong to a building and floor, so each building has its own floor plans.
 - **Show: Shutoffs and safety** on the Map page marks water, gas and electrical shutoffs, extinguishers, AEDs and the like. The page prints cleanly for an on-call binder.
 
+## Bulk invoices and vendor import
+
+- **Invoices > Upload invoices** takes many PDFs or pictures at once. With `ANTHROPIC_API_KEY` set each file is read into lines to check (a PDF holding several bills becomes several lines); without it the details are typed. Each line is saved onto an open work order or as a new finished one, with the file attached.
+- **Vendors > Import from a spreadsheet** loads companies from a CSV, one row per person. The first person is the main contact; the rest become extra contacts with notes.
+
 ## Not in version 1
 
 Text-message alerts, password reset by email, vendor contracts and insurance tracking, the capital

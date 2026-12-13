@@ -39,7 +39,7 @@ export function VendorForm({ vendor, sites }: { vendor?: Vendor; sites: { id: st
         </fieldset>
       )}
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Contact person">
+        <Field label="Main contact">
           <input name="contactName" maxLength={120} defaultValue={vendor?.contactName ?? ""} className={inputClass} />
         </Field>
         <Field label="Phone">
@@ -49,6 +49,9 @@ export function VendorForm({ vendor, sites }: { vendor?: Vendor; sites: { id: st
           <input name="email" type="email" maxLength={200} defaultValue={vendor?.email ?? ""} className={inputClass} />
         </Field>
       </div>
+      <Field label="Address">
+        <input name="address" maxLength={300} defaultValue={vendor?.address ?? ""} className={inputClass} />
+      </Field>
       <Field label="Notes" hint="Rates, account number, after-hours line, insurance expiry.">
         <textarea name="notes" rows={3} defaultValue={vendor?.notes ?? ""} className={inputClass} />
       </Field>

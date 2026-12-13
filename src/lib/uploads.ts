@@ -96,3 +96,18 @@ export function fileResponse(file: { data: Buffer; mime: string }, filename: str
     },
   });
 }
+
+/** True when a stored PDF or image with this name exists for the organisation. */
+export async function documentExists(orgId: string, storedName: string): Promise<boolean> {
+  if (!/^[0-9a-f-]{36}\.(jpg|png|webp|pdf)$/.test(storedName) || !/^[0-9a-f-]{36}$/.test(orgId)) return false;
+  return fs.access(path.join(UPLOAD_DIR, orgId, storedName)).then(
+    () => true,
+    () => false,
+  );
+}
+
+/** Deletes a stored file that nothing points at any more. */
+export async function removeStored(orgId: string, storedName: string): Promise<void> {
+  if (!(await documentExists(orgId, storedName))) return;
+  await fs.unlink(path.join(UPLOAD_DIR, orgId, storedName)).catch(() => {});
+}
