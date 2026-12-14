@@ -106,6 +106,13 @@
       "when": 1797245955961,
       "tag": "0014_permissions",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797253563629,
+      "tag": "0015_price_book",
+      "breakpoints": true
     }
   ]
 }

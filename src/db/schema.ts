@@ -29,6 +29,8 @@ export const organizations = pgTable("organizations", {
   requireApproval: boolean("require_approval").notNull().default(false),
   // default spending limit a vendor may reach without asking, whole dollars
   defaultNte: integer("default_nte"),
+  // coordination fee added to vendor prices when quoting, as a percentage
+  feePercent: doublePrecision("fee_percent").notNull().default(6),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -376,6 +378,8 @@ export const invoiceLines = pgTable(
     quantity: doublePrecision("quantity"),
     unitCents: integer("unit_cents"),
     amountCents: integer("amount_cents"),
+    // set when the site administrator decided this line is not a price worth keeping (tax, a trip charge, a part)
+    priceSkipped: boolean("price_skipped").notNull().default(false),
   },
   (t) => [index("invoice_lines_wo_idx").on(t.workOrderId), index("invoice_lines_asset_idx").on(t.assetId)],
 );
@@ -577,7 +581,54 @@ export const focusItems = pgTable(
   (t) => [index("focus_items_task_idx").on(t.pmTaskId), index("focus_items_wo_idx").on(t.workOrderId)],
 );
 
+// ---- price book ----
+// What work should cost, built from real bills. It belongs to the site
+// administrator's own organisation (org_id) and learns from every client's
+// jobs, so a price paid at one client informs a quote at another.
+export const priceItems = pgTable(
+  "price_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    trade: text("trade").notNull(),
+    name: text("name").notNull(), // e.g. "AC unit check, rooftop, up to 10 tons"
+    unit: text("unit", { enum: ["unit", "visit", "sqft", "zone", "job", "hour"] }).notNull().default("job"),
+    notes: text("notes"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("price_items_org_idx").on(t.orgId)],
+);
+
+// One real price for an item. The low-high range is worked out from these.
+export const pricePoints = pgTable(
+  "price_points",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => priceItems.id, { onDelete: "cascade" }),
+    cents: integer("cents").notNull(), // price for one of the item's unit
+    vendorName: text("vendor_name"),
+    source: text("source", { enum: ["invoice", "rate_card", "job_history"] }).notNull().default("invoice"),
+    pricedOn: date("priced_on").notNull(),
+    note: text("note"),
+    // where it came from, when it came from a bill; the client it was billed to
+    clientOrgId: uuid("client_org_id").references(() => organizations.id, { onDelete: "set null" }),
+    workOrderId: uuid("work_order_id").references(() => workOrders.id, { onDelete: "set null" }),
+    invoiceLineId: uuid("invoice_line_id").references(() => invoiceLines.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("price_points_item_idx").on(t.itemId), index("price_points_line_idx").on(t.invoiceLineId)],
+);
+
 export type FocusItem = typeof focusItems.$inferSelect;
+export type PriceItem = typeof priceItems.$inferSelect;
+export type PricePoint = typeof pricePoints.$inferSelect;
 export type VendorContact = typeof vendorContacts.$inferSelect;
 export type InvoiceLine = typeof invoiceLines.$inferSelect;
 export type MapMarker = typeof mapMarkers.$inferSelect;

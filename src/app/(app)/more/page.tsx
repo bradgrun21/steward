@@ -23,7 +23,12 @@ export default async function MorePage() {
   const { hidden, siteAdmin } = await requireSession();
   const links = [
     ...LINKS.filter((l) => !(hidden as string[]).includes(l.href.slice(1))),
-    ...(siteAdmin ? [{ href: "/clients", label: "Clients", hint: "Every organization on this site" }] : []),
+    ...(siteAdmin
+      ? [
+          { href: "/price-book", label: "Price book", hint: "What work should cost, from real bills" },
+          { href: "/clients", label: "Clients", hint: "Every organization on this site" },
+        ]
+      : []),
   ];
   return (
     <>

@@ -132,3 +132,11 @@ admin copies the link and sends it. Changing or resetting a password signs out t
 
 **Backup**: Settings → Download backup gives a zip with `data.json` (every record of the organization, without password
 hashes or thermostat tokens) and a `files/` folder with every photo and document. There is no restore screen yet.
+
+## Price book
+
+Site administrator only. Items (trade, name, unit) each hold real prices: from bill lines at any client, vendor rate cards,
+or job history. The low–high range uses prices from the last 24 months and, with five or more, leaves out any price over
+double or under half the typical one. Quote ranges add the coordination fee (default 6%). An item with no price in 12 months
+is flagged. Price book → "bill lines to match" lists lines from recorded bills; with `ANTHROPIC_API_KEY` set, "Suggest
+matches" proposes an item for each, and nothing is saved until confirmed.
