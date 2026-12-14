@@ -219,6 +219,7 @@ export function InvoiceBulk({ targets, vendors, assets, ai }: { targets: BillTar
                   <Link href={`/work-orders/${l.saved!.id}`} className="underline">
                     work order #{l.saved!.number}
                   </Link>
+                  , file attached
                 </span>
               ) : (
                 <button type="button" onClick={() => remove(l)} className="font-medium text-red-700 hover:underline">
