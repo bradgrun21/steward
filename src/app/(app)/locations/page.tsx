@@ -1,13 +1,13 @@
 import { addLocation, deleteLocation } from "@/app/actions/settings";
 import { ActionForm, Submit } from "@/components/action-form";
 import { Card, Empty, Field, PageHeader, inputClass } from "@/components/ui";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { locationOptions } from "@/lib/queries";
 
 export const metadata = { title: "Locations" };
 
 export default async function LocationsPage() {
-  const { org } = await requireSession();
+  const { org } = await requireTab("locations");
   const all = await locationOptions(org.id);
   const buildings = all.filter((l) => !l.parentId);
 

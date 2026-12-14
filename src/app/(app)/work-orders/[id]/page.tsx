@@ -14,7 +14,7 @@ import { DocumentsCard } from "@/components/documents-card";
 import { FocusCard } from "@/components/focus-card";
 import { PinMap } from "@/components/pin-map";
 import { PinPicker } from "@/components/pin-picker";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { ASSET_CATEGORIES, PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL } from "@/lib/constants";
 import { formatDateTime, todayIn } from "@/lib/dates";
@@ -30,7 +30,7 @@ const { workOrders, workOrderEvents, users, assets, vendors, documents, pmTasks,
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export default async function WorkOrderPage({ params }: { params: Promise<{ id: string }> }) {
-  const { org, user } = await requireSession();
+  const { org, user } = await requireTab("work-orders");
   const { id } = await params;
   if (!UUID.test(id)) notFound();
   const db = await getDb();

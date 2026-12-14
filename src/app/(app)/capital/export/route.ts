@@ -8,6 +8,7 @@ import { todayIn } from "@/lib/dates";
 export async function GET() {
   const session = await getSession();
   if (!session) return new Response("Not signed in", { status: 401 });
+  if (session.hidden.includes("capital")) return new Response("Not allowed", { status: 403 });
   const today = todayIn(session.org.timezone);
   const plan = await capitalPlan(session.org.id, today);
   const n = (v: number | null) => (v === null ? "" : Math.round(v * 100) / 100);

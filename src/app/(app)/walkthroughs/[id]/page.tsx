@@ -5,7 +5,7 @@ import { ActionForm, Submit } from "@/components/action-form";
 import { Card, PageHeader, secondaryButtonClass } from "@/components/ui";
 import { WalkCapture } from "@/components/walk-capture";
 import { WalkItem } from "@/components/walk-item";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { formatDateTime } from "@/lib/dates";
 import { teamOptions } from "@/lib/queries";
 import { loadWalkthrough } from "@/lib/walkthrough-data";
@@ -14,7 +14,7 @@ import { ACTIONS, ACTION_LABEL } from "@/lib/walkthroughs";
 export const metadata = { title: "Walkthrough" };
 
 export default async function WalkthroughPage({ params }: { params: Promise<{ id: string }> }) {
-  const { org } = await requireSession();
+  const { org } = await requireTab("walkthroughs");
   const data = await loadWalkthrough(org.id, (await params).id);
   if (!data) notFound();
   const { walk, items, rooms, roomLabel, workOrder, visits, maps } = data;

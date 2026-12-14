@@ -2,7 +2,7 @@ import Link from "next/link";
 import { and, asc, eq, ilike, or } from "drizzle-orm";
 import { Card, Empty, PageHeader, Tag, buttonClass, inputClass, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { locationOptions } from "@/lib/queries";
 
 export const metadata = { title: "Assets" };
@@ -10,7 +10,7 @@ export const metadata = { title: "Assets" };
 const { assets } = schema;
 
 export default async function AssetsPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  const { org } = await requireSession();
+  const { org } = await requireTab("assets");
   const q = ((await searchParams).q ?? "").trim().slice(0, 100);
   const like = `%${q.replace(/[%_\\]/g, "\\$&")}%`;
   const db = await getDb();

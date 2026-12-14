@@ -3,7 +3,7 @@ import { ActionForm, Submit } from "@/components/action-form";
 import { PhotoInput } from "@/components/photo-input";
 import { PinPicker } from "@/components/pin-picker";
 import { Card, Field, PageHeader, inputClass } from "@/components/ui";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { ASSET_CATEGORIES, PRIORITIES, PRIORITY_LABEL } from "@/lib/constants";
 import { listMaps } from "@/lib/maps";
 import { assetOptions, locationOptions, teamOptions } from "@/lib/queries";
@@ -11,7 +11,7 @@ import { assetOptions, locationOptions, teamOptions } from "@/lib/queries";
 export const metadata = { title: "New work order" };
 
 export default async function NewWorkOrder({ searchParams }: { searchParams: Promise<{ asset?: string }> }) {
-  const { org } = await requireSession();
+  const { org } = await requireTab("work-orders");
   const [locs, team, assetList, sp, maps] = await Promise.all([
     locationOptions(org.id),
     teamOptions(org.id),

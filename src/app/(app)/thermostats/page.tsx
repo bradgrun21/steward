@@ -4,7 +4,7 @@ import { disconnectHoneywell, syncNow, updateThermostat } from "@/app/actions/th
 import { ActionForm, Submit } from "@/components/action-form";
 import { Card, Empty, PageHeader, buttonClass, inputClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { formatDateTime } from "@/lib/dates";
 import {
@@ -28,7 +28,7 @@ const ERRORS: Record<string, string> = {
 };
 
 export default async function ThermostatsPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
-  const { org, user } = await requireSession();
+  const { org, user } = await requireTab("thermostats");
   const admin = user.role === "admin";
   const db = await getDb();
   const [integration, rows, units, sp] = await Promise.all([

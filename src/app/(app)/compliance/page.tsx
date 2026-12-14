@@ -4,7 +4,7 @@ import { openTaskNow } from "@/app/actions/maintenance";
 import { ActionForm, Submit } from "@/components/action-form";
 import { Card, Empty, PageHeader, buttonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { COMPLIANCE_TEMPLATES } from "@/lib/compliance-templates";
 import { ACTIVE_STATUSES } from "@/lib/constants";
@@ -23,7 +23,7 @@ const STATE = {
 } as const;
 
 export default async function CompliancePage() {
-  const { org } = await requireSession();
+  const { org } = await requireTab("compliance");
   await generateDueMaintenance(org, await baseUrl());
   const db = await getDb();
   const today = todayIn(org.timezone);

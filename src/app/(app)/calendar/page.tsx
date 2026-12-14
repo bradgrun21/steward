@@ -2,7 +2,7 @@ import Link from "next/link";
 import { eq } from "drizzle-orm";
 import { Card, PageHeader, buttonClass, inputClass, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { EVENT_LABEL, EVENT_STYLE, EVENT_TYPES, applyFilter, calendarEvents, type CalendarEvent } from "@/lib/calendar";
 import { ASSET_CATEGORIES } from "@/lib/constants";
@@ -52,7 +52,7 @@ export default async function CalendarPage({
 }: {
   searchParams: Promise<{ m?: string; type?: string; trade?: string; site?: string; vendor?: string }>;
 }) {
-  const { org } = await requireSession();
+  const { org } = await requireTab("calendar");
   const sp = await searchParams;
   const base = await baseUrl();
   await generateDueMaintenance(org, base);

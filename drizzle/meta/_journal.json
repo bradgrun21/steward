@@ -99,6 +99,13 @@
       "when": 1797204831318,
       "tag": "0013_purchase_cost",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797245955961,
+      "tag": "0014_permissions",
+      "breakpoints": true
     }
   ]
 }

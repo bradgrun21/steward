@@ -43,6 +43,7 @@ Postgres database, uploaded photos and the session secret). Back that folder up.
 | `HONEYWELL_CLIENT_ID`, `HONEYWELL_CLIENT_SECRET` | From your Honeywell developer app. Its redirect address must be `<APP_URL>/integrations/honeywell/callback`. |
 | `THERMOSTAT_OFFLINE_MINUTES`, `THERMOSTAT_DEVIATION_MINUTES` | Optional. How long a problem must last before a work order opens (defaults 30 and 60). |
 | `APP_URL` | Public address, e.g. `https://facilities.example.org`. Used in QR codes. |
+| `SITE_ADMIN_EMAIL` | Optional. The sign-in email of the site administrator, the one person who can see every client. Only needed if the first account ever created is not theirs. |
 | `ANTHROPIC_API_KEY` | Turns on nameplate reading (optional) |
 | `DATA_DIR` | Where to keep the embedded database and photos. Default `./data`. |
 ## Layout
@@ -118,3 +119,16 @@ replacement forecast, AI photo intake, calendar integration and the 3D campus mo
 The Honeywell connection has been tested only against a stand-in service written from the published API shape,
 not against Honeywell itself. It reads thermostats and never changes a set point or schedule.
 Photos are stored on local disk, so hosting needs a persistent disk until storage is moved to the cloud.
+
+## Access levels
+
+- **Site administrator**: one person. Sees the Clients screen, can add a client and open any client as if they were its admin.
+- **Admin**: everything inside their own organization, including inviting people, changing levels and downloading a backup.
+- **Staff**: the screens an admin leaves switched on for them (Settings → Team → Edit). Hiding a screen hides that screen
+  and blocks its address; figures that also appear elsewhere (a bill's amount on a work order) are still visible there.
+
+New accounts are by invitation only. Invitation and password-reset links are emailed when Resend is set up; otherwise the
+admin copies the link and sends it. Changing or resetting a password signs out that person's other devices.
+
+**Backup**: Settings → Download backup gives a zip with `data.json` (every record of the organization, without password
+hashes or thermostat tokens) and a `files/` folder with every photo and document. There is no restore screen yet.

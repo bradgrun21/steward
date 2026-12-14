@@ -4,7 +4,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb, schema } from "@/db";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL } from "@/lib/constants";
 import { isValidDate } from "@/lib/dates";
@@ -27,7 +27,7 @@ async function loadOwned(orgId: string, id: string) {
 }
 
 export async function createWorkOrderAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const { user, org } = await requireSession();
+  const { user, org } = await requireTab("work-orders");
   const title = str(fd, "title", 200);
   if (!title) return { error: "Give the work order a short title." };
   const due = str(fd, "dueDate");
@@ -71,7 +71,7 @@ export async function createWorkOrderAction(_prev: ActionState, fd: FormData): P
 }
 
 export async function updateWorkOrder(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
-  const { user, org } = await requireSession();
+  const { user, org } = await requireTab("work-orders");
   const wo = await loadOwned(org.id, id);
   if (!wo) return { error: "That work order no longer exists." };
   const db = await getDb();
@@ -155,7 +155,7 @@ export async function updateWorkOrder(id: string, _prev: ActionState, fd: FormDa
 }
 
 export async function addComment(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
-  const { user, org } = await requireSession();
+  const { user, org } = await requireTab("work-orders");
   const wo = await loadOwned(org.id, id);
   if (!wo) return { error: "That work order no longer exists." };
   const body = str(fd, "body", 4000);

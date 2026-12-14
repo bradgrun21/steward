@@ -7,7 +7,7 @@ import { MapCalibrate } from "@/components/map-calibrate";
 import { MarkerAdd } from "@/components/marker-add";
 import { PinMap, PinNumber } from "@/components/pin-map";
 import { Card, Empty, Field, PageHeader, Tag, inputClass, secondaryButtonClass } from "@/components/ui";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { assetPins, listMarkers, openPins, placedMaps } from "@/lib/maps";
 import { locationOptions } from "@/lib/queries";
 import { safetyKind } from "@/lib/safety";
@@ -15,7 +15,7 @@ import { safetyKind } from "@/lib/safety";
 export const metadata = { title: "Map" };
 
 export default async function MapPage({ searchParams }: { searchParams: Promise<{ vendor?: string; type?: string }> }) {
-  const { org } = await requireSession();
+  const { org } = await requireTab("map");
   const sp = await searchParams;
   const equipment = sp.type === "asset";
   const safety = sp.type === "safety";

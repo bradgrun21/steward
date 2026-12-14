@@ -2,7 +2,7 @@ import Link from "next/link";
 import { markExported } from "@/app/actions/invoices";
 import { ActionForm, Submit } from "@/components/action-form";
 import { Card, Empty, PageHeader, Tag, buttonClass, secondaryButtonClass } from "@/components/ui";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { formatDate } from "@/lib/dates";
 import { listInvoices } from "@/lib/invoices";
 import { dollars } from "@/lib/money";
@@ -10,7 +10,7 @@ import { dollars } from "@/lib/money";
 export const metadata = { title: "Invoices" };
 
 export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
-  const { org, user } = await requireSession();
+  const { org, user } = await requireTab("invoices");
   const all = (await searchParams).show === "all";
   const rows = await listInvoices(org.id, !all);
   const total = rows.reduce((s, r) => s + r.amount, 0);
@@ -67,8 +67,8 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
           </Card>
           <Card className="divide-y divide-slate-100 overflow-hidden">
             {rows.map((r) => (
-              <Link key={r.id} href={`/work-orders/${r.id}`} className="flex items-start justify-between gap-3 px-4 py-3 hover:bg-slate-50">
-                <div className="min-w-0">
+              <div key={r.id} className="flex items-start justify-between gap-3 px-4 py-3 hover:bg-slate-50">
+                <Link href={`/work-orders/${r.id}`} className="min-w-0 flex-1">
                   <p className="line-clamp-2 font-semibold text-slate-900 sm:line-clamp-1">
                     <span className="mr-1.5 font-mono text-sm font-normal text-slate-400">#{r.number}</span>
                     {r.title}
@@ -78,7 +78,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
                       .filter(Boolean)
                       .join(" · ")}
                   </p>
-                </div>
+                </Link>
                 <div className="shrink-0 text-right">
                   <p className="font-semibold text-slate-900">{dollars(Math.round(r.amount * 100))}</p>
                   {r.nte !== null && r.amount > r.nte ? (
@@ -86,8 +86,15 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
                   ) : (
                     all && r.exported && <Tag>Sent</Tag>
                   )}
+                  {r.file ? (
+                    <a href={`/docs/${r.file.id}`} target="_blank" rel="noreferrer" title={r.file.filename} className="mt-0.5 block text-sm font-medium text-brand hover:underline">
+                      View file
+                    </a>
+                  ) : (
+                    <p className="mt-0.5 text-xs text-slate-400">No file</p>
+                  )}
                 </div>
-              </Link>
+              </div>
             ))}
           </Card>
         </>

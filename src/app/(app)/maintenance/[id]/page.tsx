@@ -8,7 +8,7 @@ import { WorkOrderList } from "@/components/work-order-list";
 import { Card, PageHeader } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { isUuid } from "@/lib/asset-lookup";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { ACTIVE_STATUSES } from "@/lib/constants";
 import { todayIn } from "@/lib/dates";
 import { listMaps } from "@/lib/maps";
@@ -20,7 +20,7 @@ export const metadata = { title: "Recurring task" };
 const { pmTasks, workOrders, focusItems } = schema;
 
 export default async function TaskPage({ params }: { params: Promise<{ id: string }> }) {
-  const { org } = await requireSession();
+  const { org } = await requireTab("maintenance");
   const { id } = await params;
   if (!isUuid(id)) notFound();
   const db = await getDb();

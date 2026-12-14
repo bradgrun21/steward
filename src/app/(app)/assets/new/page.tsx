@@ -1,12 +1,12 @@
 import { AssetForm } from "@/components/asset-form";
 import { Card, PageHeader } from "@/components/ui";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { locationOptions } from "@/lib/queries";
 
 export const metadata = { title: "Add asset" };
 
 export default async function NewAsset() {
-  const { org } = await requireSession();
+  const { org } = await requireTab("assets");
   return (
     <>
       <PageHeader title="Add asset" back={{ href: "/assets", label: "Assets" }} />

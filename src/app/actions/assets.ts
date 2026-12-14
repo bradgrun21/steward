@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb, schema } from "@/db";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { isValidDate } from "@/lib/dates";
 import { int, oneOf, optional, str, type ActionState } from "@/lib/form";
 import { parsePin } from "@/lib/maps";
@@ -15,7 +15,7 @@ import { readPhoto, savePhotos } from "@/lib/uploads";
 const { assets, locations } = schema;
 
 export async function saveAsset(id: string | null, _prev: ActionState, fd: FormData): Promise<ActionState> {
-  const { org } = await requireSession();
+  const { org } = await requireTab("assets");
   const name = str(fd, "name", 200);
   if (!name) return { error: "Give the asset a name." };
   const installDate = str(fd, "installDate");

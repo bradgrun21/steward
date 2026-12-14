@@ -9,7 +9,7 @@ import { WorkOrderList } from "@/components/work-order-list";
 import { Card, Detail, Empty, PageHeader, Tag, buttonClass, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { getAsset } from "@/lib/asset-lookup";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { schedule } from "@/lib/capital";
 import { daysBetween, describeInterval, formatDate, todayIn } from "@/lib/dates";
@@ -21,7 +21,7 @@ import { listWorkOrders } from "@/lib/work-order-list";
 const { workOrders, pmTasks, invoiceLines, vendors } = schema;
 
 export default async function AssetPage({ params }: { params: Promise<{ id: string }> }) {
-  const { org } = await requireSession();
+  const { org } = await requireTab("assets");
   const asset = await getAsset(org.id, (await params).id);
   if (!asset) notFound();
   const db = await getDb();

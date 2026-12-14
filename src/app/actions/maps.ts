@@ -3,7 +3,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
-import { requireSession } from "@/lib/auth";
+import { requireSession, requireTab } from "@/lib/auth";
 import { str, type ActionState } from "@/lib/form";
 import { geoProblem, parseLatLng, type MapGeo } from "@/lib/geo";
 import { parsePin } from "@/lib/maps";
@@ -15,7 +15,7 @@ const { siteMaps, mapMarkers, locations, workOrders, focusItems, assets } = sche
 const UUID = /^[0-9a-f-]{36}$/;
 
 export async function addMap(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const { org } = await requireSession();
+  const { org } = await requireTab("map");
   const name = str(fd, "name", 80);
   if (!name) return { error: "Give the map a name, like “Campus from above”." };
   let saved: string[];
@@ -46,7 +46,7 @@ async function place(orgId: string, fd: FormData): Promise<{ locationId: string 
 
 /** Renames a map or changes which building and floor it shows. */
 export async function editMap(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
-  const { org } = await requireSession();
+  const { org } = await requireTab("map");
   if (!UUID.test(id)) return { error: "Not found." };
   const name = str(fd, "name", 80);
   if (!name) return { error: "The map needs a name." };
@@ -63,7 +63,7 @@ export async function editMap(id: string, _prev: ActionState, fd: FormData): Pro
 
 /** Marks a shutoff, panel, extinguisher or similar on a map. */
 export async function addMarker(mapId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
-  const { org } = await requireSession();
+  const { org } = await requireTab("map");
   if (!UUID.test(mapId)) return { error: "Not found." };
   const kind = str(fd, "kind");
   if (!SAFETY_KINDS.some((k) => k.id === kind)) return { error: "Choose what it is." };
@@ -82,7 +82,7 @@ export async function addMarker(mapId: string, _prev: ActionState, fd: FormData)
 }
 
 export async function removeMarker(id: string, _prev: ActionState): Promise<ActionState> {
-  const { org } = await requireSession();
+  const { org } = await requireTab("map");
   if (!UUID.test(id)) return { error: "Not found." };
   const db = await getDb();
   await db.delete(mapMarkers).where(and(eq(mapMarkers.id, id), eq(mapMarkers.orgId, org.id)));
@@ -91,7 +91,7 @@ export async function removeMarker(id: string, _prev: ActionState): Promise<Acti
 }
 
 export async function removeMap(id: string, _prev: ActionState): Promise<ActionState> {
-  const { org } = await requireSession();
+  const { org } = await requireTab("map");
   if (!UUID.test(id)) return { error: "Not found." };
   const db = await getDb();
   await db.delete(siteMaps).where(and(eq(siteMaps.id, id), eq(siteMaps.orgId, org.id)));
@@ -122,7 +122,7 @@ export async function setPin(target: "workOrder" | "focus" | "asset", id: string
  * coordinates of each. After this a phone's location can drop the pin.
  */
 export async function calibrateMap(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
-  const { org } = await requireSession();
+  const { org } = await requireTab("map");
   if (!UUID.test(id)) return { error: "Not found." };
   const db = await getDb();
   if (str(fd, "clear") === "1") {

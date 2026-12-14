@@ -3,6 +3,7 @@
 import { useActionState, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 import type { ActionState } from "@/lib/form";
+import { CopyButton } from "./copy-button";
 import { buttonClass, secondaryButtonClass } from "./ui";
 
 type Action = (prev: ActionState, fd: FormData) => Promise<ActionState>;
@@ -29,6 +30,12 @@ export function ActionForm({
         <p role="status" className="mt-3 text-sm font-medium text-emerald-700">
           {state.ok}
         </p>
+      )}
+      {state?.link && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2">
+          <code data-link className="min-w-0 flex-1 break-all text-xs text-slate-700">{state.link}</code>
+          <CopyButton text={state.link} />
+        </div>
       )}
     </form>
   );

@@ -5,7 +5,7 @@ import { ActionForm, Submit } from "@/components/action-form";
 import { Card, Empty, Field, PageHeader, Tag, inputClass } from "@/components/ui";
 import { WalkItem } from "@/components/walk-item";
 import { getDb, schema } from "@/db";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { formatDateTime } from "@/lib/dates";
 import { listMaps } from "@/lib/maps";
 import { locationOptions, teamOptions } from "@/lib/queries";
@@ -16,7 +16,7 @@ export const metadata = { title: "Walkthroughs" };
 const { walkthroughs, walkthroughItems } = schema;
 
 export default async function WalkthroughsPage() {
-  const { org } = await requireSession();
+  const { org } = await requireTab("walkthroughs");
   const db = await getDb();
   const [walks, items, locs, team, visits, maps] = await Promise.all([
     db.select().from(walkthroughs).where(eq(walkthroughs.orgId, org.id)).orderBy(desc(walkthroughs.createdAt)).limit(100),

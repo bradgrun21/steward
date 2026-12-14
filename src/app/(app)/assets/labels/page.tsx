@@ -4,7 +4,7 @@ import { PrintButton } from "@/components/print-button";
 import { Empty, PageHeader } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { isUuid } from "@/lib/asset-lookup";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { locationOptions } from "@/lib/queries";
 
@@ -13,7 +13,7 @@ export const metadata = { title: "QR labels" };
 const { assets } = schema;
 
 export default async function LabelsPage({ searchParams }: { searchParams: Promise<{ id?: string }> }) {
-  const { org } = await requireSession();
+  const { org } = await requireTab("assets");
   const { id } = await searchParams;
   const db = await getDb();
   const rows = await db

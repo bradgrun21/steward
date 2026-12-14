@@ -1,17 +1,17 @@
 "use server";
 
 import bcrypt from "bcryptjs";
-import { and, count, eq, ne } from "drizzle-orm";
+import { and, count, eq, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
-import { requireAdmin, requireSession } from "@/lib/auth";
-import { int, oneOf, str, type ActionState } from "@/lib/form";
+import { createSession, requireAdmin, requireSession, requireTab } from "@/lib/auth";
+import { int, str, type ActionState } from "@/lib/form";
 import { ownedId } from "@/lib/queries";
 
 const { locations, users, organizations, assets } = schema;
 
 export async function addLocation(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const { org } = await requireSession();
+  const { org } = await requireTab("locations");
   const name = str(fd, "name", 120);
   if (!name) return { error: "Enter a name." };
   const parentId = await ownedId(locations, org.id, str(fd, "parentId"));
@@ -22,7 +22,7 @@ export async function addLocation(_prev: ActionState, fd: FormData): Promise<Act
 }
 
 export async function deleteLocation(id: string, _prev: ActionState): Promise<ActionState> {
-  const { org } = await requireSession();
+  const { org } = await requireTab("locations");
   const db = await getDb();
   const [{ n: rooms }] = await db
     .select({ n: count() })
@@ -58,32 +58,13 @@ export async function updateOrg(_prev: ActionState, fd: FormData): Promise<Actio
   return { ok: "Saved" };
 }
 
-export async function addMember(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const { org } = await requireAdmin();
-  const name = str(fd, "name", 120);
-  const email = str(fd, "email", 200).toLowerCase();
-  const password = String(fd.get("password") ?? "");
-  if (!name) return { error: "Enter their name." };
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { error: "Enter a valid email address." };
-  if (password.length < 10) return { error: "Use a starting password of at least 10 characters." };
-  const db = await getDb();
-  const existing = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
-  if (existing.length) return { error: "Someone already has an account with that email." };
-  await db.insert(users).values({
-    orgId: org.id,
-    name,
-    email,
-    passwordHash: await bcrypt.hash(password, 11),
-    role: oneOf(fd, "role", ["admin", "staff"] as const, "staff"),
-  });
-  revalidatePath("/settings");
-  return { ok: `Added ${name}. Give them their email and starting password.` };
-}
-
 export async function setMemberActive(id: string, active: boolean, _prev: ActionState): Promise<ActionState> {
   const { org, user } = await requireAdmin();
   if (id === user.id) return { error: "You can't remove your own access." };
   const db = await getDb();
+  const [member] = await db.select().from(users).where(and(eq(users.id, id), eq(users.orgId, org.id))).limit(1);
+  if (!member) return { error: "That person isn't on this team." };
+  if (member.siteAdmin) return { error: "The site administrator's access can't be removed." };
   if (!active) {
     const [{ n }] = await db
       .select({ n: count() })
@@ -97,12 +78,18 @@ export async function setMemberActive(id: string, active: boolean, _prev: Action
 }
 
 export async function changePassword(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const { user } = await requireSession();
+  const { user, org, home } = await requireSession();
   const current = String(fd.get("current") ?? "");
   const next = String(fd.get("next") ?? "");
   if (!(await bcrypt.compare(current, user.passwordHash))) return { error: "Your current password isn't right." };
   if (next.length < 10) return { error: "Use a new password of at least 10 characters." };
   const db = await getDb();
-  await db.update(users).set({ passwordHash: await bcrypt.hash(next, 11) }).where(eq(users.id, user.id));
-  return { ok: "Password changed" };
+  const [updated] = await db
+    .update(users)
+    .set({ passwordHash: await bcrypt.hash(next, 11), tokenVersion: sql`${users.tokenVersion} + 1` })
+    .where(eq(users.id, user.id))
+    .returning();
+  // Every other device is signed out; this one carries on.
+  await createSession(updated, home ? org.id : null);
+  return { ok: "Password changed. Any other device signed in as you has been signed out." };
 }

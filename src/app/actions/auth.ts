@@ -1,7 +1,7 @@
 "use server";
 
 import bcrypt from "bcryptjs";
-import { eq } from "drizzle-orm";
+import { count, eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { getDb, schema } from "@/db";
 import { createSession, destroySession } from "@/lib/auth";
@@ -33,8 +33,9 @@ export async function signup(_prev: ActionState, fd: FormData): Promise<ActionSt
   if (password.length < 10) return { error: "Use a password of at least 10 characters." };
 
   const db = await getDb();
-  const existing = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
-  if (existing.length) return { error: "An account with that email already exists. Sign in instead." };
+  // Sign-up is by invitation. This form only works once, for the person setting the site up.
+  const [{ n }] = await db.select({ n: count() }).from(users);
+  if (n > 0) return { error: "New accounts are by invitation only. Ask your admin for an invite link." };
 
   let slug = slugify(orgName);
   for (let i = 2; ; i++) {
@@ -43,15 +44,15 @@ export async function signup(_prev: ActionState, fd: FormData): Promise<ActionSt
     slug = `${slugify(orgName)}-${i}`;
   }
   const passwordHash = await bcrypt.hash(password, 11);
-  const userId = await db.transaction(async (tx) => {
+  const created = await db.transaction(async (tx) => {
     const [org] = await tx.insert(organizations).values({ name: orgName, slug, timezone }).returning();
     const [user] = await tx
       .insert(users)
-      .values({ orgId: org.id, name, email, passwordHash, role: "admin" })
+      .values({ orgId: org.id, name, email, passwordHash, role: "admin", siteAdmin: true })
       .returning();
-    return user.id;
+    return user;
   });
-  await createSession(userId);
+  await createSession(created);
   redirect("/dashboard");
 }
 
@@ -65,7 +66,7 @@ export async function login(_prev: ActionState, fd: FormData): Promise<ActionSta
   const hash = user?.passwordHash ?? (dummyHash ??= await bcrypt.hash("not-a-real-password", 11));
   const ok = await bcrypt.compare(password, hash);
   if (!user || !ok || !user.active) return { error: "That email and password don't match." };
-  await createSession(user.id);
+  await createSession(user);
   redirect("/dashboard");
 }
 

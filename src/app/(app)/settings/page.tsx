@@ -1,12 +1,16 @@
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import QRCode from "qrcode";
-import { addMember, changePassword, setMemberActive, updateOrg } from "@/app/actions/settings";
+import { invite, revokeInvite } from "@/app/actions/access";
+import { changePassword, setMemberActive, updateOrg } from "@/app/actions/settings";
 import { ActionForm, Submit } from "@/components/action-form";
+import { TabChecks } from "@/components/tab-checks";
 import Link from "next/link";
 import { Card, Field, PageHeader, Tag, inputClass, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
+import { emailConfigured } from "@/lib/notify";
+import { TABS } from "@/lib/tabs";
 
 export const metadata = { title: "Settings" };
 
@@ -15,6 +19,13 @@ export default async function SettingsPage() {
   const admin = user.role === "admin";
   const db = await getDb();
   const team = await db.select().from(schema.users).where(eq(schema.users.orgId, org.id)).orderBy(asc(schema.users.name));
+  const pending = admin
+    ? await db
+        .select()
+        .from(schema.invites)
+        .where(and(eq(schema.invites.orgId, org.id), isNull(schema.invites.acceptedAt), gt(schema.invites.expiresAt, new Date())))
+        .orderBy(asc(schema.invites.email))
+    : [];
   const reportUrl = `${await baseUrl()}/report/${org.slug}`;
   const qr = await QRCode.toDataURL(reportUrl, { margin: 1, width: 320 });
 
@@ -86,8 +97,21 @@ export default async function SettingsPage() {
                   <p className="truncate text-xs text-slate-500">{m.email}</p>
                 </div>
                 <div className="flex shrink-0 items-center gap-3">
-                  {m.role === "admin" && <Tag>Admin</Tag>}
-                  {admin && m.id !== user.id && (
+                  {m.siteAdmin ? (
+                    <Tag>Site administrator</Tag>
+                  ) : m.role === "admin" ? (
+                    <Tag>Admin</Tag>
+                  ) : (
+                    <span className="text-xs text-slate-500">
+                      Staff · {TABS.length - m.hiddenTabs.length} of {TABS.length} screens
+                    </span>
+                  )}
+                  {admin && m.id !== user.id && !m.siteAdmin && (
+                    <Link href={`/settings/team/${m.id}`} className="text-sm font-medium text-brand hover:underline">
+                      Edit
+                    </Link>
+                  )}
+                  {admin && m.id !== user.id && !m.siteAdmin && (
                     <ActionForm action={setMemberActive.bind(null, m.id, !m.active)}>
                       <Submit variant="link-danger">{m.active ? "Remove access" : "Restore"}</Submit>
                     </ActionForm>
@@ -96,30 +120,63 @@ export default async function SettingsPage() {
               </li>
             ))}
           </ul>
+          {pending.length > 0 && (
+            <div className="mt-4 border-t border-slate-100 pt-4">
+              <h3 className="text-sm font-semibold text-slate-900">Invited, not yet joined</h3>
+              <ul className="mt-1 divide-y divide-slate-100">
+                {pending.map((i) => (
+                  <li key={i.id} className="flex items-center justify-between gap-3 py-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm text-slate-800">{i.email}</p>
+                      <p className="text-xs text-slate-500">{i.role === "admin" ? "Admin" : "Staff"}</p>
+                    </div>
+                    <ActionForm action={revokeInvite.bind(null, i.id)}>
+                      <Submit variant="link-danger">Cancel invite</Submit>
+                    </ActionForm>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {admin && (
-            <ActionForm key={team.length} action={addMember} className="mt-4 space-y-3 border-t border-slate-100 pt-4">
-              <h3 className="text-sm font-semibold text-slate-900">Add a team member</h3>
+            <ActionForm action={invite} className="mt-4 space-y-3 border-t border-slate-100 pt-4">
+              <h3 className="text-sm font-semibold text-slate-900">Invite someone</h3>
+              <p className="text-xs text-slate-500">
+                They get a link to choose their own password.{" "}
+                {emailConfigured() ? "It is emailed to them, and shown here too." : "Email isn't set up yet, so you send them the link yourself."}
+              </p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Name">
-                  <input name="name" required maxLength={120} className={inputClass} />
+                  <input name="name" maxLength={120} className={inputClass} />
                 </Field>
                 <Field label="Email">
                   <input name="email" type="email" required className={inputClass} />
                 </Field>
-                <Field label="Starting password" hint="At least 10 characters. They can change it.">
-                  <input name="password" type="text" required minLength={10} autoComplete="off" className={inputClass} />
-                </Field>
-                <Field label="Role">
+                <Field label="Level" hint="Admins can do everything here, including inviting people.">
                   <select name="role" defaultValue="staff" className={inputClass}>
                     <option value="staff">Staff</option>
                     <option value="admin">Admin</option>
                   </select>
                 </Field>
               </div>
-              <Submit variant="secondary">Add team member</Submit>
+              <TabChecks />
+              <Submit variant="secondary">Create invitation</Submit>
             </ActionForm>
           )}
         </Card>
+
+        {admin && (
+          <Card className="h-fit p-5">
+            <h2 className="font-semibold text-slate-900">Backup</h2>
+            <p className="mt-1 text-sm text-slate-600">
+              Download a copy of everything for {org.name}: every record, plus all photos, invoices and floor plans. Keep it
+              somewhere off this server. Doing this monthly is a sensible habit.
+            </p>
+            <a href="/settings/backup" className={`${secondaryButtonClass} mt-3 inline-flex`}>
+              Download backup
+            </a>
+          </Card>
+        )}
 
         <Card className="h-fit p-5">
           <h2 className="font-semibold text-slate-900">Your password</h2>
