@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb, schema } from "@/db";
@@ -13,9 +13,9 @@ import { parsePin } from "@/lib/maps";
 import { ownedId } from "@/lib/queries";
 import { parseReminder } from "@/lib/reminders";
 import { savePhotos } from "@/lib/uploads";
-import { advanceSchedule, createWorkOrder } from "@/lib/work-orders";
+import { advanceSchedule, closeBlocker, createWorkOrder, rollFocusItems } from "@/lib/work-orders";
 
-const { workOrders, workOrderEvents, assets, locations, users, pmTasks, documents, focusItems } = schema;
+const { workOrders, workOrderEvents, assets, locations, users } = schema;
 
 async function loadOwned(orgId: string, id: string) {
   const db = await getDb();
@@ -95,16 +95,9 @@ export async function updateWorkOrder(id: string, _prev: ActionState, fd: FormDa
   }
 
   const finishing = status === "done" && wo.status !== "done";
-  if (finishing && wo.pmTaskId) {
-    const [task] = await db.select().from(pmTasks).where(eq(pmTasks.id, wo.pmTaskId));
-    if (task?.requiresDocument) {
-      const reports = await db
-        .select({ id: documents.id })
-        .from(documents)
-        .where(and(eq(documents.workOrderId, wo.id), eq(documents.kind, "report")))
-        .limit(1);
-      if (!reports.length) return { error: "Attach the inspection report before marking this done." };
-    }
+  if (finishing) {
+    const blocker = await closeBlocker(wo);
+    if (blocker) return { error: blocker };
   }
   await db
     .update(workOrders)
@@ -130,26 +123,8 @@ export async function updateWorkOrder(id: string, _prev: ActionState, fd: FormDa
       .values(events.map((e) => ({ ...e, orgId: org.id, workOrderId: wo.id, userId: user.id })));
   }
   if (finishing && wo.pmTaskId) await advanceSchedule(org, wo.pmTaskId);
-  // anything on a recurring visit that the team hasn't checked off goes back
-  // on the list for the next visit instead of disappearing with this job
   let moved = 0;
-  if ((status === "done" || status === "cancelled") && status !== wo.status) {
-    const rolled = await db
-      .update(focusItems)
-      .set({ workOrderId: null, vendorDoneAt: null })
-      .where(and(eq(focusItems.workOrderId, wo.id), eq(focusItems.done, false), isNotNull(focusItems.pmTaskId)))
-      .returning({ id: focusItems.id });
-    moved = rolled.length;
-    if (moved) {
-      await db.insert(workOrderEvents).values({
-        orgId: org.id,
-        workOrderId: wo.id,
-        userId: user.id,
-        type: "status",
-        body: `${moved} focus item${moved === 1 ? " was" : "s were"} not checked off and moved to the next visit`,
-      });
-    }
-  }
+  if ((status === "done" || status === "cancelled") && status !== wo.status) moved = await rollFocusItems(org.id, wo.id, user.id);
   revalidatePath("/", "layout");
   return { ok: moved ? `Saved. ${moved} unchecked focus item${moved === 1 ? "" : "s"} moved to the next visit.` : "Saved" };
 }
