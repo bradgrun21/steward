@@ -4,7 +4,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb, schema } from "@/db";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { ACTIVE_STATUSES, PRIORITIES } from "@/lib/constants";
 import { formatDate, todayIn } from "@/lib/dates";
@@ -42,7 +42,7 @@ async function ownedItem(orgId: string, id: string) {
 }
 
 export async function startWalkthrough(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const { org, user } = await requireSession();
+  const { org, user } = await requireTab("walkthroughs");
   const siteId = await siteOf(org.id, await ownedId(locations, org.id, str(fd, "siteId")));
   const db = await getDb();
   let site = "";
@@ -64,7 +64,7 @@ export async function startWalkthrough(_prev: ActionState, fd: FormData): Promis
  * uploads a little at a time and a dropped connection loses one item, not all.
  */
 export async function addFinding(walkthroughId: string, fd: FormData): Promise<{ ok?: true; error?: string }> {
-  const { org, user } = await requireSession();
+  const { org, user } = await requireTab("walkthroughs");
   const walk = await ownedWalk(org.id, walkthroughId);
   if (!walk) return { error: "That walkthrough no longer exists." };
   const note = optional(fd, "note", 2000);
@@ -94,7 +94,7 @@ export async function addFinding(walkthroughId: string, fd: FormData): Promise<{
 
 /** The action step: what happens to one item. */
 export async function decideItem(itemId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
-  const { org, user } = await requireSession();
+  const { org, user } = await requireTab("walkthroughs");
   const row = await ownedItem(org.id, itemId);
   if (!row) return { error: "That item no longer exists." };
   const { item, walk } = row;
@@ -164,7 +164,7 @@ export async function decideItem(itemId: string, _prev: ActionState, fd: FormDat
 
 /** Puts a Wait / Not yet item back in the undecided pile. */
 export async function reopenItem(itemId: string, _prev: ActionState): Promise<ActionState> {
-  const { org } = await requireSession();
+  const { org } = await requireTab("walkthroughs");
   const row = await ownedItem(org.id, itemId);
   if (!row) return { error: "That item no longer exists." };
   if (row.item.workOrderId) return { error: "This item already has a work order." };
@@ -179,7 +179,7 @@ export async function reopenItem(itemId: string, _prev: ActionState): Promise<Ac
 }
 
 export async function removeItem(itemId: string, _prev: ActionState): Promise<ActionState> {
-  const { org } = await requireSession();
+  const { org } = await requireTab("walkthroughs");
   const db = await getDb();
   await db.delete(walkthroughItems).where(and(eq(walkthroughItems.id, itemId), eq(walkthroughItems.orgId, org.id)));
   revalidatePath("/walkthroughs", "layout");
@@ -187,7 +187,7 @@ export async function removeItem(itemId: string, _prev: ActionState): Promise<Ac
 }
 
 export async function setWalkthroughStatus(id: string, status: "open" | "finished", _prev: ActionState): Promise<ActionState> {
-  const { org } = await requireSession();
+  const { org } = await requireTab("walkthroughs");
   const walk = await ownedWalk(org.id, id);
   if (!walk) return { error: "That walkthrough no longer exists." };
   const db = await getDb();

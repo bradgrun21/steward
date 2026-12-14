@@ -4,7 +4,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb, schema } from "@/db";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { ACTIVE_STATUSES, INTERVAL_UNITS } from "@/lib/constants";
 import { isValidDate } from "@/lib/dates";
@@ -16,7 +16,7 @@ import { createWorkOrder } from "@/lib/work-orders";
 const { pmTasks, assets, locations, users, workOrders, vendors } = schema;
 
 export async function saveTask(id: string | null, _prev: ActionState, fd: FormData): Promise<ActionState> {
-  const { org } = await requireSession();
+  const { org } = await requireTab("maintenance", "compliance");
   const title = str(fd, "title", 200);
   if (!title) return { error: "Give the task a title." };
   const intervalValue = int(fd, "intervalValue");
@@ -69,7 +69,7 @@ export async function saveTask(id: string | null, _prev: ActionState, fd: FormDa
 
 /** Opens the work order for a scheduled task today instead of waiting for its due date. */
 export async function openTaskNow(id: string, _prev: ActionState): Promise<ActionState> {
-  const { org, user } = await requireSession();
+  const { org, user } = await requireTab("maintenance", "compliance");
   const db = await getDb();
   const [t] = await db
     .select()
@@ -103,7 +103,7 @@ export async function openTaskNow(id: string, _prev: ActionState): Promise<Actio
 }
 
 export async function deleteTask(id: string) {
-  const { org } = await requireSession();
+  const { org } = await requireTab("maintenance", "compliance");
   const db = await getDb();
   await db.delete(pmTasks).where(and(eq(pmTasks.id, id), eq(pmTasks.orgId, org.id)));
   revalidatePath("/", "layout");

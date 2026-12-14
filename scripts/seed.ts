@@ -25,7 +25,7 @@ async function main() {
   const [admin, tech] = await db
     .insert(users)
     .values([
-      { orgId: org.id, name: "Alex Rivera", email: "admin@example.com", passwordHash: hash, role: "admin" },
+      { orgId: org.id, name: "Alex Rivera", email: "admin@example.com", passwordHash: hash, role: "admin", siteAdmin: true },
       { orgId: org.id, name: "Sam Lee", email: "sam@example.com", passwordHash: hash, role: "staff" },
     ])
     .returning();

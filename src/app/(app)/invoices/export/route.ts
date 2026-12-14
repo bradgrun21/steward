@@ -9,6 +9,7 @@ import { listInvoices } from "@/lib/invoices";
 export async function GET(req: Request) {
   const session = await getSession();
   if (!session) return new Response("Not signed in", { status: 401 });
+  if (session.hidden.includes("invoices")) return new Response("Not allowed", { status: 403 });
   const onlyNew = new URL(req.url).searchParams.get("show") !== "all";
   const [rows, base] = await Promise.all([listInvoices(session.org.id, onlyNew), baseUrl()]);
   const csv = toCsv([

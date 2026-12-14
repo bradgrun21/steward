@@ -44,9 +44,56 @@ export const users = pgTable(
     passwordHash: text("password_hash").notNull(),
     role: text("role", { enum: ["admin", "staff"] }).notNull().default("staff"),
     active: boolean("active").notNull().default(true),
+    // the one person who runs the whole site and can open every client
+    siteAdmin: boolean("site_admin").notNull().default(false),
+    // screens a staff member may not open (see src/lib/tabs.ts); admins see everything
+    hiddenTabs: jsonb("hidden_tabs").$type<string[]>().notNull().default([]),
+    // raised when the password changes, which signs out every older session
+    tokenVersion: integer("token_version").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("users_org_idx").on(t.orgId)],
+);
+
+// An invitation to join an organisation. Only a hash of the link's secret is
+// kept, so the link is shown once when it is made.
+export const invites = pgTable(
+  "invites",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    name: text("name"),
+    role: text("role", { enum: ["admin", "staff"] }).notNull().default("staff"),
+    hiddenTabs: jsonb("hidden_tabs").$type<string[]>().notNull().default([]),
+    tokenHash: text("token_hash").notNull(),
+    invitedById: uuid("invited_by_id").references(() => users.id, { onDelete: "set null" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("invites_org_idx").on(t.orgId), uniqueIndex("invites_token_idx").on(t.tokenHash)],
+);
+
+// A one-time link for choosing a new password.
+export const passwordResets = pgTable(
+  "password_resets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("password_resets_token_idx").on(t.tokenHash), index("password_resets_user_idx").on(t.userId)],
 );
 
 export const locations = pgTable(
@@ -535,3 +582,4 @@ export type VendorContact = typeof vendorContacts.$inferSelect;
 export type InvoiceLine = typeof invoiceLines.$inferSelect;
 export type MapMarker = typeof mapMarkers.$inferSelect;
 export type SiteMap = typeof siteMaps.$inferSelect;
+export type Invite = typeof invites.$inferSelect;

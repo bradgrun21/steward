@@ -3,7 +3,7 @@ import { asc, eq } from "drizzle-orm";
 import { Card, Empty, PageHeader, Tag } from "@/components/ui";
 import { AccountForm } from "@/components/utility-forms";
 import { getDb, schema } from "@/db";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { addDays, formatDate, todayIn } from "@/lib/dates";
 import { locationOptions } from "@/lib/queries";
 import { UTILITY_LABEL, wholeMoney } from "@/lib/utilities";
@@ -13,7 +13,7 @@ export const metadata = { title: "Utilities" };
 const { utilityAccounts, utilityBills } = schema;
 
 export default async function UtilitiesPage() {
-  const { org } = await requireSession();
+  const { org } = await requireTab("utilities");
   const db = await getDb();
   const [accounts, bills, locs] = await Promise.all([
     db.select().from(utilityAccounts).where(eq(utilityAccounts.orgId, org.id)).orderBy(asc(utilityAccounts.name)),

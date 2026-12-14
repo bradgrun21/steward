@@ -3,7 +3,7 @@
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
-import { requireAdmin, requireSession } from "@/lib/auth";
+import { requireAdmin, requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { type ActionState, str } from "@/lib/form";
 import { disconnect, syncOrg } from "@/lib/honeywell";
@@ -12,7 +12,7 @@ import { ownedId } from "@/lib/queries";
 const { thermostats, assets } = schema;
 
 export async function syncNow(_prev: ActionState): Promise<ActionState> {
-  const { org } = await requireSession();
+  const { org } = await requireTab("thermostats");
   try {
     const { count, opened } = await syncOrg(org, await baseUrl());
     revalidatePath("/", "layout");
@@ -24,7 +24,7 @@ export async function syncNow(_prev: ActionState): Promise<ActionState> {
 }
 
 export async function updateThermostat(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
-  const { org } = await requireSession();
+  const { org } = await requireTab("thermostats");
   const db = await getDb();
   const updated = await db
     .update(thermostats)

@@ -9,7 +9,7 @@ import { WorkOrderList } from "@/components/work-order-list";
 import { Card, Field, PageHeader, buttonClass, inputClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { isUuid } from "@/lib/asset-lookup";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { todayIn } from "@/lib/dates";
 import { emailConfigured } from "@/lib/notify";
@@ -22,7 +22,7 @@ export const metadata = { title: "Vendor" };
 const { vendors, vendorContacts, workOrders } = schema;
 
 export default async function VendorPage({ params }: { params: Promise<{ id: string }> }) {
-  const { org } = await requireSession();
+  const { org } = await requireTab("vendors");
   const { id } = await params;
   if (!isUuid(id)) notFound();
   const db = await getDb();

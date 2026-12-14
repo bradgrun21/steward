@@ -3,7 +3,7 @@
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
-import { requireAdmin, requireSession } from "@/lib/auth";
+import { requireAdmin, requireTab } from "@/lib/auth";
 import { ASSET_CATEGORIES } from "@/lib/constants";
 import { readTable, uploadedText } from "@/lib/csv";
 import { optional, str, type ActionState } from "@/lib/form";
@@ -16,7 +16,7 @@ const key = (s: string | null | undefined) => (s ?? "").toLowerCase().replace(/[
 const digits = (s: string | null | undefined) => (s ?? "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
 
 export async function addContact(vendorId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
-  const { org } = await requireSession();
+  const { org } = await requireTab("vendors");
   if (!UUID.test(vendorId)) return { error: "Not found." };
   const name = str(fd, "name", 120);
   const email = str(fd, "email", 200).toLowerCase();
@@ -35,7 +35,7 @@ export async function addContact(vendorId: string, _prev: ActionState, fd: FormD
 }
 
 export async function removeContact(id: string, _prev: ActionState): Promise<ActionState> {
-  const { org } = await requireSession();
+  const { org } = await requireTab("vendors");
   if (!UUID.test(id)) return { error: "Not found." };
   const db = await getDb();
   const gone = await db

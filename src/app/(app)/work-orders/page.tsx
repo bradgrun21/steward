@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { WorkOrderList } from "@/components/work-order-list";
 import { Empty, PageHeader, buttonClass, inputClass } from "@/components/ui";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { todayIn } from "@/lib/dates";
 import { listWorkOrders } from "@/lib/work-order-list";
@@ -22,7 +22,7 @@ export default async function WorkOrdersPage({
 }: {
   searchParams: Promise<{ view?: string; q?: string }>;
 }) {
-  const { org, user } = await requireSession();
+  const { org, user } = await requireTab("work-orders");
   await generateDueMaintenance(org, await baseUrl());
   const sp = await searchParams;
   const view = VIEWS.find((v) => v.key === sp.view)?.key ?? "active";

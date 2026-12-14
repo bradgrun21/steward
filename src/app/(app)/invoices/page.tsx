@@ -2,7 +2,7 @@ import Link from "next/link";
 import { markExported } from "@/app/actions/invoices";
 import { ActionForm, Submit } from "@/components/action-form";
 import { Card, Empty, PageHeader, Tag, buttonClass, secondaryButtonClass } from "@/components/ui";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { formatDate } from "@/lib/dates";
 import { listInvoices } from "@/lib/invoices";
 import { dollars } from "@/lib/money";
@@ -10,7 +10,7 @@ import { dollars } from "@/lib/money";
 export const metadata = { title: "Invoices" };
 
 export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
-  const { org, user } = await requireSession();
+  const { org, user } = await requireTab("invoices");
   const all = (await searchParams).show === "all";
   const rows = await listInvoices(org.id, !all);
   const total = rows.reduce((s, r) => s + r.amount, 0);

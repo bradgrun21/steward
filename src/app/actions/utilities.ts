@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb, schema } from "@/db";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { parseDate, parseMoney, parseNumber, readTable, uploadedText } from "@/lib/csv";
 import { formatDate, isValidDate } from "@/lib/dates";
@@ -28,7 +28,7 @@ async function ownedAccount(orgId: string, id: string) {
 }
 
 export async function saveAccount(id: string | null, _prev: ActionState, fd: FormData): Promise<ActionState> {
-  const { org } = await requireSession();
+  const { org } = await requireTab("utilities");
   const name = str(fd, "name", 120);
   if (!name) return { error: "Give the account a name, like “Main building electric”." };
   const type = oneOf(fd, "type", UTILITY_TYPES, "electric");
@@ -64,7 +64,7 @@ export async function saveAccount(id: string | null, _prev: ActionState, fd: For
 }
 
 export async function addBill(accountId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
-  const { org } = await requireSession();
+  const { org } = await requireTab("utilities");
   const account = await ownedAccount(org.id, accountId);
   if (!account) return { error: "That account no longer exists." };
   const periodEnd = str(fd, "periodEnd");
@@ -95,7 +95,7 @@ export async function addBill(accountId: string, _prev: ActionState, fd: FormDat
 }
 
 export async function importBills(accountId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
-  const { org } = await requireSession();
+  const { org } = await requireTab("utilities");
   const account = await ownedAccount(org.id, accountId);
   if (!account) return { error: "That account no longer exists." };
   let text: string | null;
@@ -142,7 +142,7 @@ export async function importBills(accountId: string, _prev: ActionState, fd: For
 }
 
 export async function deleteBill(id: string, _prev: ActionState): Promise<ActionState> {
-  const { org } = await requireSession();
+  const { org } = await requireTab("utilities");
   const db = await getDb();
   const gone = await db
     .delete(utilityBills)
@@ -155,7 +155,7 @@ export async function deleteBill(id: string, _prev: ActionState): Promise<Action
 
 /** Opens a work order to look into an unusually high bill. */
 export async function investigateBill(id: string, _prev: ActionState): Promise<ActionState> {
-  const { org, user } = await requireSession();
+  const { org, user } = await requireTab("utilities");
   const db = await getDb();
   const [row] = await db
     .select({ bill: utilityBills, account: utilityAccounts })

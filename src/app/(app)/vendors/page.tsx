@@ -2,12 +2,12 @@ import Link from "next/link";
 import { asc, eq } from "drizzle-orm";
 import { Card, Empty, PageHeader, Tag, buttonClass, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 
 export const metadata = { title: "Vendors" };
 
 export default async function VendorsPage() {
-  const { org, user } = await requireSession();
+  const { org, user } = await requireTab("vendors");
   const db = await getDb();
   const rows = await db.select().from(schema.vendors).where(eq(schema.vendors.orgId, org.id)).orderBy(asc(schema.vendors.name));
   return (

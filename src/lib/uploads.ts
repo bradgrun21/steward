@@ -111,3 +111,15 @@ export async function removeStored(orgId: string, storedName: string): Promise<v
   if (!(await documentExists(orgId, storedName))) return;
   await fs.unlink(path.join(UPLOAD_DIR, orgId, storedName)).catch(() => {});
 }
+
+/** Every stored file name for an organisation, for the backup download. */
+export async function storedFiles(orgId: string): Promise<string[]> {
+  if (!/^[0-9a-f-]{36}$/.test(orgId)) return [];
+  const names = await fs.readdir(path.join(UPLOAD_DIR, orgId)).catch(() => [] as string[]);
+  return names.filter((n) => /^[0-9a-f-]{36}\.(jpg|png|webp|pdf)$/.test(n)).sort();
+}
+
+export async function readStored(orgId: string, name: string): Promise<Buffer | null> {
+  if (!/^[0-9a-f-]{36}\.(jpg|png|webp|pdf)$/.test(name) || !/^[0-9a-f-]{36}$/.test(orgId)) return null;
+  return fs.readFile(path.join(UPLOAD_DIR, orgId, name)).catch(() => null);
+}

@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb, schema } from "@/db";
-import { requireSession } from "@/lib/auth";
+import { requireSession, requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { ASSET_CATEGORIES } from "@/lib/constants";
 import { dispatchWorkOrder } from "@/lib/dispatch";
@@ -18,7 +18,7 @@ const { vendors, workOrders, workOrderEvents } = schema;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export async function saveVendor(id: string | null, _prev: ActionState, fd: FormData): Promise<ActionState> {
-  const { org } = await requireSession();
+  const { org } = await requireTab("vendors");
   const name = str(fd, "name", 200);
   if (!name) return { error: "Enter the vendor's name." };
   const email = str(fd, "email", 200).toLowerCase();
@@ -108,7 +108,7 @@ export async function recallDispatch(workOrderId: string, _prev: ActionState): P
 
 /** Emails a vendor the link to their whole visit list. */
 export async function emailVisit(vendorId: string, _prev: ActionState): Promise<ActionState> {
-  const { org } = await requireSession();
+  const { org } = await requireTab("vendors");
   if (!/^[0-9a-f-]{36}$/.test(vendorId)) return { error: "Not found." };
   const db = await getDb();
   const [vendor] = await db

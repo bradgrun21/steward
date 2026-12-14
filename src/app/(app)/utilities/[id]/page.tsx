@@ -9,7 +9,7 @@ import { UsageChart, type ChartBar } from "@/components/usage-chart";
 import { AccountForm } from "@/components/utility-forms";
 import { getDb, schema } from "@/db";
 import { isUuid } from "@/lib/asset-lookup";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { toCsv } from "@/lib/csv";
 import { addDays, formatDate, todayIn } from "@/lib/dates";
 import { locationOptions } from "@/lib/queries";
@@ -20,7 +20,7 @@ export const metadata = { title: "Utility account" };
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export default async function UtilityAccountPage({ params }: { params: Promise<{ id: string }> }) {
-  const { org } = await requireSession();
+  const { org } = await requireTab("utilities");
   const { id } = await params;
   if (!isUuid(id)) notFound();
   const db = await getDb();

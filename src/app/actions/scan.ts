@@ -1,6 +1,6 @@
 "use server";
 
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { rateLimited } from "@/lib/form";
 import { aiConfigured, plateNotes, readNameplate } from "@/lib/nameplate";
 import { readPhoto, savePhotos } from "@/lib/uploads";
@@ -25,7 +25,7 @@ export type ScanResult =
 
 /** Keeps the nameplate photo and, when AI is set up, reads the details off it. */
 export async function readPlate(fd: FormData): Promise<ScanResult> {
-  const { org } = await requireSession();
+  const { org } = await requireTab("assets");
   if (await rateLimited("scan", 120, 60 * 60 * 1000)) return { error: "That's a lot of scans in one hour. Try again shortly." };
   let saved: string[];
   try {

@@ -1,0 +1,79 @@
+import { asc, count, eq, inArray } from "drizzle-orm";
+import { createClient, openClient } from "@/app/actions/access";
+import { ActionForm, Submit } from "@/components/action-form";
+import { TimezoneField } from "@/components/tz-field";
+import { Card, Field, PageHeader, Tag, inputClass, secondaryButtonClass } from "@/components/ui";
+import { getDb, schema } from "@/db";
+import { requireSiteAdmin } from "@/lib/auth";
+import { ACTIVE_STATUSES } from "@/lib/constants";
+
+export const metadata = { title: "Clients" };
+
+const { organizations, users, workOrders, locations } = schema;
+
+// Only the site administrator sees this screen: every organisation on the site.
+export default async function ClientsPage() {
+  const { org, home } = await requireSiteAdmin();
+  const homeId = home?.id ?? org.id;
+  const db = await getDb();
+  const orgs = await db.select().from(organizations).orderBy(asc(organizations.name));
+  const people = await db.select({ id: users.orgId, n: count() }).from(users).where(eq(users.active, true)).groupBy(users.orgId);
+  const open = await db
+    .select({ id: workOrders.orgId, n: count() })
+    .from(workOrders)
+    .where(inArray(workOrders.status, ACTIVE_STATUSES))
+    .groupBy(workOrders.orgId);
+  const places = await db.select({ id: locations.orgId, n: count() }).from(locations).groupBy(locations.orgId);
+  const num = (rows: { id: string; n: number }[], id: string) => rows.find((r) => r.id === id)?.n ?? 0;
+
+  return (
+    <>
+      <PageHeader title="Clients" />
+      <p className="-mt-3 mb-5 text-sm text-slate-500">
+        Every organization on this site. Only you can see this screen. Open a client to work in it as if you were its admin.
+      </p>
+      <Card className="divide-y divide-slate-100 overflow-hidden">
+        {orgs.map((o) => (
+          <div key={o.id} data-client={o.name} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+            <div className="min-w-0">
+              <p className="flex items-center gap-2 font-semibold text-slate-900">
+                <span className="truncate">{o.name}</span>
+                {o.id === homeId && <Tag>Yours</Tag>}
+                {o.id === org.id && o.id !== homeId && <Tag>Open now</Tag>}
+              </p>
+              <p className="text-sm text-slate-500">
+                {num(people, o.id)} {num(people, o.id) === 1 ? "person" : "people"} · {num(places, o.id)} buildings and rooms ·{" "}
+                {num(open, o.id)} open work orders
+              </p>
+            </div>
+            <form action={openClient.bind(null, o.id)}>
+              <button className={secondaryButtonClass}>{o.id === homeId ? "Go to yours" : "Open"}</button>
+            </form>
+          </div>
+        ))}
+      </Card>
+
+      <Card className="mt-6 max-w-xl p-5">
+        <h2 className="font-semibold text-slate-900">Add a client</h2>
+        <p className="mt-1 text-sm text-slate-600">
+          Creates a separate, empty organization. Nobody in one client can see another client&apos;s data.
+        </p>
+        <ActionForm action={createClient} className="mt-3 space-y-3">
+          <Field label="Client name">
+            <input name="orgName" required maxLength={120} placeholder="e.g. Sunrise Bakery" className={inputClass} />
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Their admin's name" hint="Optional.">
+              <input name="name" maxLength={120} className={inputClass} />
+            </Field>
+            <Field label="Their admin's email" hint="Leave blank to set it up yourself first.">
+              <input name="email" type="email" className={inputClass} />
+            </Field>
+          </div>
+          <TimezoneField />
+          <Submit>Add client</Submit>
+        </ActionForm>
+      </Card>
+    </>
+  );
+}

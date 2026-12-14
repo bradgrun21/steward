@@ -1,12 +1,12 @@
 import { VendorForm } from "@/components/vendor-form";
 import { Card, PageHeader } from "@/components/ui";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { locationOptions } from "@/lib/queries";
 
 export const metadata = { title: "Add vendor" };
 
 export default async function NewVendor() {
-  const { org } = await requireSession();
+  const { org } = await requireTab("vendors");
   const sites = (await locationOptions(org.id)).filter((l) => !l.parentId);
   return (
     <>

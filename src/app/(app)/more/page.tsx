@@ -15,17 +15,21 @@ const LINKS = [
   { href: "/maintenance", label: "Maintenance", hint: "Recurring tasks" },
   { href: "/thermostats", label: "Thermostats", hint: "Live readings and alerts" },
   { href: "/locations", label: "Locations", hint: "Buildings and rooms" },
-  { href: "/settings", label: "Settings", hint: "Organisation, team, password" },
+  { href: "/settings", label: "Settings", hint: "Organization, team, backup, password" },
 ];
 
 // The phone's bottom bar has room for five things; the rest live here.
 export default async function MorePage() {
-  await requireSession();
+  const { hidden, siteAdmin } = await requireSession();
+  const links = [
+    ...LINKS.filter((l) => !(hidden as string[]).includes(l.href.slice(1))),
+    ...(siteAdmin ? [{ href: "/clients", label: "Clients", hint: "Every organization on this site" }] : []),
+  ];
   return (
     <>
       <PageHeader title="More" />
       <Card className="divide-y divide-slate-100 overflow-hidden">
-        {LINKS.map((l) => (
+        {links.map((l) => (
           <Link key={l.href} href={l.href} className="flex items-center justify-between gap-3 px-4 py-3.5 hover:bg-slate-50">
             <span>
               <span className="block font-semibold text-slate-900">{l.label}</span>

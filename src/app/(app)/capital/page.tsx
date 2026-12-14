@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { PrintButton } from "@/components/print-button";
 import { Card, Empty, PageHeader, secondaryButtonClass } from "@/components/ui";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { capitalPlan } from "@/lib/capital";
 import { todayIn } from "@/lib/dates";
 
@@ -10,7 +10,7 @@ export const metadata = { title: "Capital plan" };
 const usd = (n: number | null) => (n === null ? "" : `$${Math.round(n).toLocaleString("en-US")}`);
 
 export default async function CapitalPage() {
-  const { org } = await requireSession();
+  const { org } = await requireTab("capital");
   const plan = await capitalPlan(org.id, todayIn(org.timezone));
   const { totals, buckets, rows, incomplete, year } = plan;
   const shown = buckets[0].total || buckets[0].units.length ? buckets : buckets.slice(1);

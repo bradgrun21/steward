@@ -2,7 +2,7 @@ import Link from "next/link";
 import { NameplateScan } from "@/components/nameplate-scan";
 import { Card, PageHeader } from "@/components/ui";
 import { getAsset } from "@/lib/asset-lookup";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { listMaps } from "@/lib/maps";
 import { aiConfigured } from "@/lib/nameplate";
 import { locationOptions } from "@/lib/queries";
@@ -10,7 +10,7 @@ import { locationOptions } from "@/lib/queries";
 export const metadata = { title: "Scan a nameplate" };
 
 export default async function ScanPage({ searchParams }: { searchParams: Promise<{ saved?: string }> }) {
-  const { org } = await requireSession();
+  const { org } = await requireTab("assets");
   const [locations, maps, sp] = await Promise.all([locationOptions(org.id), listMaps(org.id), searchParams]);
   const saved = sp.saved ? await getAsset(org.id, sp.saved) : undefined;
   return (

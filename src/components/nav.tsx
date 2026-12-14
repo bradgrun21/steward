@@ -22,6 +22,7 @@ const ICONS: Record<string, React.ReactNode> = {
   capital: <path d="M5 20V11m7 9V4m7 16v-6M3 20h18" strokeLinecap="round" />,
   map: <path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zm0 0v14m6-12v14" strokeLinejoin="round" />,
   more: <path d="M5 12h.01M12 12h.01M19 12h.01" strokeLinecap="round" strokeWidth="3" />,
+  clients: <path d="M3 20V9l5-3v14m0 0V4l8 3v13m0 0v-9l5 2v7M2 20h20" strokeLinecap="round" strokeLinejoin="round" />,
   walk: (
     <>
       <path d="M4 8h3l1.5-2h7L17 8h3v11H4z" strokeLinejoin="round" />
@@ -56,11 +57,11 @@ const ITEMS: { href: string; label: string; short: string; icon: string; desktop
 
 const on = (path: string, href: string) => path === href || path.startsWith(href + "/");
 
-// On a phone the bottom bar shows the everyday screens; the rest are under More.
-const PHONE = [
-  ...ITEMS.filter((i) => !i.desktopOnly),
-  { href: "/more", label: "More", short: "More", icon: "more" },
-];
+const CLIENTS = { href: "/clients", label: "Clients", short: "Clients", icon: "clients", desktopOnly: true };
+const MORE = { href: "/more", label: "More", short: "More", icon: "more" };
+
+// A staff member's menu leaves out the screens an admin has switched off for them.
+const allowed = (hidden: string[]) => ITEMS.filter((i) => !hidden.includes(i.href.slice(1)));
 
 function Icon({ name }: { name: string }) {
   return (
@@ -70,11 +71,12 @@ function Icon({ name }: { name: string }) {
   );
 }
 
-export function SideNav() {
+export function SideNav({ hidden = [], siteAdmin = false }: { hidden?: string[]; siteAdmin?: boolean }) {
   const path = usePathname();
+  const items = [...allowed(hidden), ...(siteAdmin ? [CLIENTS] : [])];
   return (
     <nav className="flex flex-col gap-1" aria-label="Main">
-      {ITEMS.map((i) => {
+      {items.map((i) => {
         const active = path === i.href || path.startsWith(i.href + "/");
         return (
           <Link
@@ -94,8 +96,10 @@ export function SideNav() {
   );
 }
 
-export function BottomNav() {
+export function BottomNav({ hidden = [] }: { hidden?: string[] }) {
   const path = usePathname();
+  // On a phone the bottom bar shows the everyday screens; the rest are under More.
+  const PHONE = [...allowed(hidden).filter((i) => !i.desktopOnly), MORE];
   return (
     <nav
       aria-label="Main"
@@ -103,7 +107,9 @@ export function BottomNav() {
     >
       {PHONE.map((i) => {
         const active =
-          i.href === "/more" ? on(path, "/more") || ITEMS.some((x) => x.desktopOnly && on(path, x.href)) : on(path, i.href);
+          i.href === "/more"
+            ? on(path, "/more") || on(path, "/clients") || ITEMS.some((x) => x.desktopOnly && on(path, x.href))
+            : on(path, i.href);
         return (
           <Link
             key={i.href}

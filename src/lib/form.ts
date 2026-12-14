@@ -1,6 +1,6 @@
 import { headers } from "next/headers";
 
-export type ActionState = { error?: string; ok?: string } | undefined;
+export type ActionState = { error?: string; ok?: string; link?: string } | undefined;
 
 export function str(fd: FormData, key: string, max = 5000): string {
   const v = fd.get(key);

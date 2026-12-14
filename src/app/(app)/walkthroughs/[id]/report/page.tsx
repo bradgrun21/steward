@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { PrintButton } from "@/components/print-button";
 import { PageHeader } from "@/components/ui";
 import { ActionBadge } from "@/components/walk-item";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { formatDateTime } from "@/lib/dates";
 import { loadWalkthrough } from "@/lib/walkthrough-data";
 import { ACTIONS, ACTION_LABEL } from "@/lib/walkthroughs";
@@ -11,7 +11,7 @@ export const metadata = { title: "Walkthrough report" };
 
 // A findings report to print or save as a PDF from the browser's print dialog.
 export default async function WalkthroughReport({ params }: { params: Promise<{ id: string }> }) {
-  const { org, user } = await requireSession();
+  const { org, user } = await requireTab("walkthroughs");
   const data = await loadWalkthrough(org.id, (await params).id);
   if (!data) notFound();
   const { walk, items, roomLabel, workOrder } = data;

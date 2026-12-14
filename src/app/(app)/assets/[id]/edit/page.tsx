@@ -2,13 +2,13 @@ import { notFound } from "next/navigation";
 import { AssetForm } from "@/components/asset-form";
 import { Card, PageHeader } from "@/components/ui";
 import { getAsset } from "@/lib/asset-lookup";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { locationOptions } from "@/lib/queries";
 
 export const metadata = { title: "Edit asset" };
 
 export default async function EditAsset({ params }: { params: Promise<{ id: string }> }) {
-  const { org } = await requireSession();
+  const { org } = await requireTab("assets");
   const asset = await getAsset(org.id, (await params).id);
   if (!asset) notFound();
   return (

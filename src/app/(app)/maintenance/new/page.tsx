@@ -1,6 +1,6 @@
 import { TaskForm } from "@/components/task-form";
 import { Card, PageHeader } from "@/components/ui";
-import { requireSession } from "@/lib/auth";
+import { requireTab } from "@/lib/auth";
 import { COMPLIANCE_TEMPLATES } from "@/lib/compliance-templates";
 import { todayIn } from "@/lib/dates";
 import { assetOptions, locationOptions, teamOptions, vendorOptions } from "@/lib/queries";
@@ -8,7 +8,7 @@ import { assetOptions, locationOptions, teamOptions, vendorOptions } from "@/lib
 export const metadata = { title: "Add recurring task" };
 
 export default async function NewTask({ searchParams }: { searchParams: Promise<{ asset?: string; template?: string; compliance?: string }> }) {
-  const { org } = await requireSession();
+  const { org } = await requireTab("maintenance");
   const [locations, assets, team, vendors, sp] = await Promise.all([
     locationOptions(org.id),
     assetOptions(org.id),
