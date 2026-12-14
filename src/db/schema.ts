@@ -108,6 +108,9 @@ export const locations = pgTable(
     // null parent = a building or outdoor area; otherwise a room inside it
     parentId: uuid("parent_id"),
     name: text("name").notNull(),
+    // what a building has (sprinklers, a grease trap, an elevator...); the setup
+    // walk leaves out the questions that don't apply
+    features: jsonb("features").$type<string[]>().notNull().default([]),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("locations_org_idx").on(t.orgId)],
@@ -518,6 +521,13 @@ export const walkthroughs = pgTable(
     name: text("name").notNull(),
     siteId: uuid("site_id").references(() => locations.id, { onDelete: "set null" }),
     status: text("status", { enum: ["open", "finished"] }).notNull().default("open"),
+    // quick = walk and snap problems. setup = the first walk of a building,
+    // driven by the checklist, that fills in its assets and inspections.
+    kind: text("kind", { enum: ["quick", "setup"] }).notNull().default("quick"),
+    // the checklist the setup walk was done with, so later edits don't change it
+    checklistVersion: text("checklist_version"),
+    // whole checklist sections left out of this walk ("no kitchen here")
+    skippedSections: jsonb("skipped_sections").$type<string[]>().notNull().default([]),
     createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
@@ -552,6 +562,44 @@ export const walkthroughItems = pgTable(
   (t) => [index("walkthrough_items_walk_idx").on(t.walkthroughId), index("walkthrough_items_org_action_idx").on(t.orgId, t.action)],
 );
 
+// One answer on a setup walk: a checklist question, or one unit of a repeated
+// item (each AC unit, each extinguisher).
+export const walkAnswers = pgTable(
+  "walk_answers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    walkthroughId: uuid("walkthrough_id")
+      .notNull()
+      .references(() => walkthroughs.id, { onDelete: "cascade" }),
+    sectionId: text("section_id").notNull(),
+    itemId: text("item_id").notNull(),
+    // 0 for a plain question; 1, 2, 3... for each unit of a repeated item
+    seq: integer("seq").notNull().default(0),
+    name: text("name"), // what this unit is called, e.g. "RTU-3"
+    // later = find out at the desk. null = not looked at yet.
+    result: text("result", { enum: ["pass", "fail", "na", "later"] }),
+    failedChecks: jsonb("failed_checks").$type<string[]>().notNull().default([]),
+    // the details written down for a unit (make, model, serial...)
+    capture: jsonb("capture").$type<Record<string, string>>().notNull().default({}),
+    // when each inspection was last done, by its name: a date, or "never"
+    lastDone: jsonb("last_done").$type<Record<string, string>>().notNull().default({}),
+    vendorName: text("vendor_name"),
+    // what was marked "find out later": a detail's key, "last:<inspection>", or "vendor"
+    later: jsonb("later").$type<string[]>().notNull().default([]),
+    note: text("note"),
+    priority: text("priority", { enum: ["low", "normal", "high", "urgent"] }),
+    photos: jsonb("photos").$type<string[]>().notNull().default([]),
+    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("walk_answers_item_idx").on(t.walkthroughId, t.itemId, t.seq), index("walk_answers_org_idx").on(t.orgId)],
+);
+
+export type WalkAnswer = typeof walkAnswers.$inferSelect;
 export type Walkthrough = typeof walkthroughs.$inferSelect;
 export type WalkthroughItem = typeof walkthroughItems.$inferSelect;
 

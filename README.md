@@ -140,3 +140,7 @@ or job history. The low–high range uses prices from the last 24 months and, wi
 double or under half the typical one. Quote ranges add the coordination fee (default 6%). An item with no price in 12 months
 is flagged. Price book → "bill lines to match" lists lines from recorded bills; with `ANTHROPIC_API_KEY` set, "Suggest
 matches" proposes an item for each, and nothing is saved until confirmed.
+
+## Setup walk
+
+The first walk of a building, for the site administrator only (menu: Setup walk). Pick a client (or add a new one), pick or add a building, tick what the building has, and skip any whole sections that don't apply. The checklist lives in `src/checklists/` and each walk remembers the version it was done with. Every answer saves by itself. Anything marked "Later" collects on the walk's "To find out later" list, to be answered from the desk. `npm test` checks the checklist filtering and due-date rules.

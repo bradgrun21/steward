@@ -25,6 +25,7 @@ export default async function MorePage() {
     ...LINKS.filter((l) => !(hidden as string[]).includes(l.href.slice(1))),
     ...(siteAdmin
       ? [
+          { href: "/setup", label: "Setup walk", hint: "First walk of a building, with the checklist" },
           { href: "/price-book", label: "Price book", hint: "What work should cost, from real bills" },
           { href: "/clients", label: "Clients", hint: "Every organization on this site" },
         ]

@@ -58,6 +58,7 @@ const ITEMS: { href: string; label: string; short: string; icon: string; desktop
 const on = (path: string, href: string) => path === href || path.startsWith(href + "/");
 
 const CLIENTS = { href: "/clients", label: "Clients", short: "Clients", icon: "clients", desktopOnly: true };
+const SETUP = { href: "/setup", label: "Setup walk", short: "Setup", icon: "walk", desktopOnly: true };
 const PRICES = { href: "/price-book", label: "Price book", short: "Prices", icon: "invoices", desktopOnly: true };
 const MORE = { href: "/more", label: "More", short: "More", icon: "more" };
 
@@ -74,7 +75,7 @@ function Icon({ name }: { name: string }) {
 
 export function SideNav({ hidden = [], siteAdmin = false }: { hidden?: string[]; siteAdmin?: boolean }) {
   const path = usePathname();
-  const items = [...allowed(hidden), ...(siteAdmin ? [PRICES, CLIENTS] : [])];
+  const items = [...allowed(hidden), ...(siteAdmin ? [SETUP, PRICES, CLIENTS] : [])];
   return (
     <nav className="flex flex-col gap-1" aria-label="Main">
       {items.map((i) => {
@@ -109,7 +110,7 @@ export function BottomNav({ hidden = [] }: { hidden?: string[] }) {
       {PHONE.map((i) => {
         const active =
           i.href === "/more"
-            ? on(path, "/more") || on(path, "/clients") || on(path, "/price-book") || ITEMS.some((x) => x.desktopOnly && on(path, x.href))
+            ? on(path, "/more") || on(path, "/clients") || on(path, "/setup") || on(path, "/price-book") || ITEMS.some((x) => x.desktopOnly && on(path, x.href))
             : on(path, i.href);
         return (
           <Link

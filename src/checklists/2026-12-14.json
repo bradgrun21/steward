@@ -1,0 +1,1090 @@
+{
+  "version": "2026-12-14",
+  "enums": {
+    "severity": [
+      "Safety now",
+      "90 days",
+      "Budget 1-5 years",
+      "Info only"
+    ],
+    "impact": [
+      "Safety",
+      "Money",
+      "Compliance",
+      "Appearance"
+    ],
+    "responsibleParty": [
+      "Tenant",
+      "Landlord",
+      "Unknown - check lease"
+    ],
+    "result": [
+      "Pass",
+      "Fail",
+      "N/A",
+      "Not checked"
+    ],
+    "siteFeatures": [
+      "kitchen_type1_hood",
+      "kitchen_type2_hood",
+      "grease_trap",
+      "sprinklers",
+      "fire_alarm",
+      "elevator",
+      "boiler",
+      "generator",
+      "irrigation",
+      "walk_in_cooler",
+      "roof_access",
+      "solar",
+      "overhead_doors"
+    ]
+  },
+  "sections": [
+    {
+      "id": "docs",
+      "title": "0. Documents and interview",
+      "items": [
+        {
+          "id": "docs_lease",
+          "label": "Lease and landlord/tenant responsibility list collected"
+        },
+        {
+          "id": "docs_plans",
+          "label": "Floor plan / site plan collected"
+        },
+        {
+          "id": "docs_invoices",
+          "label": "Last 2-3 years of vendor invoices and service contracts"
+        },
+        {
+          "id": "docs_warranties",
+          "label": "Warranties (roof, HVAC, water heaters, equipment)"
+        },
+        {
+          "id": "docs_inspections",
+          "label": "Fire, backflow, elevator, boiler reports and certificates"
+        },
+        {
+          "id": "docs_utilities",
+          "label": "12 months of utility bills (electric, water, gas)"
+        },
+        {
+          "id": "docs_claims",
+          "label": "Past insurance claims or leak incidents"
+        },
+        {
+          "id": "docs_interview",
+          "label": "Manager interview: what breaks most, what is patched, top complaints"
+        }
+      ]
+    },
+    {
+      "id": "site",
+      "title": "1. Site and exterior",
+      "items": [
+        {
+          "id": "site_paving",
+          "label": "Parking lot and paving",
+          "checks": [
+            "Potholes or cracks",
+            "Faded striping",
+            "Wheel stops",
+            "Standing water"
+          ]
+        },
+        {
+          "id": "site_sidewalks",
+          "label": "Sidewalks and curbs",
+          "checks": [
+            "Trip hazards",
+            "Heaved slabs",
+            "Curb ramps intact"
+          ]
+        },
+        {
+          "id": "site_ada",
+          "label": "ADA exterior",
+          "checks": [
+            "Accessible and van spaces present",
+            "Signage",
+            "Accessible route to entrance"
+          ]
+        },
+        {
+          "id": "site_lighting",
+          "label": "Site lighting",
+          "checks": [
+            "Lights out",
+            "Lights on in daytime",
+            "Photocell or timer working"
+          ]
+        },
+        {
+          "id": "site_signage",
+          "label": "Building signage",
+          "checks": [
+            "Letters out",
+            "Timer set",
+            "Cracked faces"
+          ]
+        },
+        {
+          "id": "site_irrigation",
+          "label": "Irrigation system",
+          "asset": true,
+          "appliesIf": "irrigation",
+          "capture": [
+            "controllerLocation",
+            "make",
+            "model",
+            "zoneCount",
+            "rainSensor",
+            "zoneMap"
+          ],
+          "checks": [
+            "Broken heads",
+            "Overspray on building or sidewalk",
+            "Leaks",
+            "Watering days and times"
+          ]
+        },
+        {
+          "id": "site_drainage",
+          "label": "Site drainage",
+          "checks": [
+            "Downspouts against foundation",
+            "Clogged area drains",
+            "Erosion"
+          ]
+        },
+        {
+          "id": "site_dumpster",
+          "label": "Dumpster enclosure",
+          "checks": [
+            "Gate works",
+            "Pad condition",
+            "Grease on ground",
+            "Overflowing",
+            "Pests"
+          ]
+        },
+        {
+          "id": "site_fences",
+          "label": "Fences and gates",
+          "checks": [
+            "Damage",
+            "Locks",
+            "Rust"
+          ]
+        },
+        {
+          "id": "site_walls",
+          "label": "Exterior walls",
+          "checks": [
+            "Cracks",
+            "Stucco damage",
+            "Peeling paint",
+            "Failed sealant"
+          ]
+        },
+        {
+          "id": "site_doors",
+          "label": "Exterior doors and storefront",
+          "checks": [
+            "Weatherstripping",
+            "Closers",
+            "Locks",
+            "Glass damage",
+            "Threshold"
+          ]
+        },
+        {
+          "id": "site_shutoffs",
+          "label": "Utility meters and main shutoffs",
+          "asset": true,
+          "capture": [
+            "waterMeterLocation",
+            "waterShutoffLocation",
+            "gasMeterLocation",
+            "gasShutoffLocation",
+            "electricMeterLocation",
+            "mainDisconnectLocation"
+          ],
+          "checks": [
+            "All shutoffs located and photographed",
+            "Shutoffs accessible"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roof",
+      "title": "2. Roof",
+      "items": [
+        {
+          "id": "roof_info",
+          "label": "Roof system",
+          "asset": true,
+          "appliesIf": "roof_access",
+          "capture": [
+            "roofType",
+            "approxAgeYears",
+            "installer",
+            "warrantyExpires",
+            "accessMethod"
+          ],
+          "compliance": [
+            {
+              "name": "Roof inspection",
+              "frequencyDays": 182,
+              "basis": "best practice",
+              "who": "Roofer or facility manager"
+            }
+          ]
+        },
+        {
+          "id": "roof_drainage",
+          "label": "Drains and scuppers",
+          "checks": [
+            "Drains clear",
+            "Water gone within 48 hours of rain",
+            "Ponding stains",
+            "Drain strainers present"
+          ]
+        },
+        {
+          "id": "roof_flashing",
+          "label": "Flashing at walls and edges",
+          "checks": [
+            "Open laps",
+            "Lifted edges",
+            "Separated flashing"
+          ]
+        },
+        {
+          "id": "roof_penetrations",
+          "label": "Penetrations (pipes, vents, curbs, skylights)",
+          "checks": [
+            "Sealant cracked or missing"
+          ]
+        },
+        {
+          "id": "roof_membrane",
+          "label": "Membrane surface",
+          "checks": [
+            "Blisters",
+            "Punctures",
+            "Open seams",
+            "Debris"
+          ]
+        },
+        {
+          "id": "roof_parapets",
+          "label": "Parapets and coping",
+          "checks": [
+            "Cracks or gaps at joints"
+          ]
+        },
+        {
+          "id": "roof_gutters",
+          "label": "Gutters and downspouts",
+          "checks": [
+            "Clogged",
+            "Sagging",
+            "Disconnected"
+          ]
+        },
+        {
+          "id": "roof_interior_xcheck",
+          "label": "Interior ceiling stains matched to roof areas"
+        }
+      ]
+    },
+    {
+      "id": "hvac",
+      "title": "3. HVAC",
+      "items": [
+        {
+          "id": "hvac_unit",
+          "label": "HVAC unit (repeat per unit)",
+          "asset": true,
+          "repeatable": true,
+          "capture": [
+            "nameplatePhoto",
+            "make",
+            "model",
+            "serial",
+            "buildYear",
+            "tonnage",
+            "refrigerant",
+            "filterSize",
+            "filterCount",
+            "areaServed",
+            "thermostatId"
+          ],
+          "checks": [
+            "Rust or oily spots (possible leak)",
+            "Coils bent or dirty",
+            "Panels missing or loose",
+            "Condensate line clear and trapped",
+            "Disconnect present",
+            "Filters clean and correct size",
+            "Duct insulation intact",
+            "Drain pan dry"
+          ],
+          "compliance": [
+            {
+              "name": "Filter change",
+              "frequencyDays": 90,
+              "basis": "best practice",
+              "who": "HVAC vendor"
+            },
+            {
+              "name": "HVAC preventive maintenance",
+              "frequencyDays": 182,
+              "basis": "best practice",
+              "who": "HVAC vendor"
+            }
+          ]
+        },
+        {
+          "id": "hvac_thermostats",
+          "label": "Thermostats",
+          "checks": [
+            "Schedule programmed",
+            "Locked or override",
+            "Setpoint when store is empty",
+            "Smart thermostat"
+          ]
+        },
+        {
+          "id": "hvac_exhaust",
+          "label": "Exhaust fans (restroom, kitchen)",
+          "checks": [
+            "Running",
+            "Belt condition",
+            "Noise"
+          ]
+        },
+        {
+          "id": "hvac_economizer",
+          "label": "Economizers",
+          "checks": [
+            "Dampers stuck"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "plumbing",
+      "title": "4. Plumbing",
+      "items": [
+        {
+          "id": "plb_water_heater",
+          "label": "Water heater (repeat per unit)",
+          "asset": true,
+          "repeatable": true,
+          "capture": [
+            "nameplatePhoto",
+            "make",
+            "model",
+            "serial",
+            "buildYear",
+            "fuel",
+            "gallons",
+            "tankless",
+            "btuInput"
+          ],
+          "checks": [
+            "Rust at base",
+            "Relief valve with discharge pipe to drain",
+            "Expansion tank",
+            "Gas venting intact",
+            "Drain pan"
+          ],
+          "compliance": [
+            {
+              "name": "TDLR certificate inspection (large commercial units only; small units generally exempt, check nameplate)",
+              "frequencyDays": 1095,
+              "basis": "code",
+              "rule": "Texas Health & Safety Code ch. 755 (TDLR)",
+              "who": "TDLR / authorized inspector",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "id": "plb_backflow",
+          "label": "Backflow preventer (repeat per assembly)",
+          "asset": true,
+          "repeatable": true,
+          "capture": [
+            "type",
+            "size",
+            "serial",
+            "protects",
+            "lastTestDate"
+          ],
+          "compliance": [
+            {
+              "name": "Backflow test (TCEQ Form 20700)",
+              "frequencyDays": 365,
+              "basis": "code",
+              "rule": "TCEQ: annual for health-hazard assemblies; city may be stricter",
+              "who": "TCEQ-licensed backflow tester"
+            }
+          ]
+        },
+        {
+          "id": "plb_grease_trap",
+          "label": "Grease trap / interceptor",
+          "asset": true,
+          "appliesIf": "grease_trap",
+          "capture": [
+            "location",
+            "sizeGallons",
+            "hauler",
+            "lastPumpDate",
+            "manifestOnFile"
+          ],
+          "compliance": [
+            {
+              "name": "Grease trap pump-out",
+              "frequencyDays": 90,
+              "basis": "code",
+              "rule": "City ordinance (often 90 days); confirm per city",
+              "who": "TCEQ-registered hauler"
+            }
+          ]
+        },
+        {
+          "id": "plb_fixtures",
+          "label": "Fixtures",
+          "checks": [
+            "Running toilets",
+            "Dripping faucets",
+            "Loose fixtures",
+            "Slow drains"
+          ]
+        },
+        {
+          "id": "plb_floor_drains",
+          "label": "Floor drains",
+          "checks": [
+            "Dry traps or sewer odor",
+            "Missing grates"
+          ]
+        },
+        {
+          "id": "plb_shutoffs",
+          "label": "Shutoff valves",
+          "checks": [
+            "Main and fixture valves located",
+            "Valves turn"
+          ]
+        },
+        {
+          "id": "plb_piping",
+          "label": "Visible piping",
+          "checks": [
+            "Leaks",
+            "Corrosion",
+            "Missing insulation"
+          ]
+        },
+        {
+          "id": "plb_ice_filters",
+          "label": "Ice machine, mop sink, water filters",
+          "checks": [
+            "Filter change date",
+            "Air gap on drains"
+          ],
+          "compliance": [
+            {
+              "name": "Water filter change",
+              "frequencyDays": 182,
+              "basis": "best practice",
+              "who": "Vendor or staff"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "electrical",
+      "title": "5. Electrical",
+      "items": [
+        {
+          "id": "elec_panel",
+          "label": "Electrical panel (repeat per panel)",
+          "asset": true,
+          "repeatable": true,
+          "capture": [
+            "location",
+            "panelPhoto",
+            "directoryPhoto",
+            "amps"
+          ],
+          "checks": [
+            "Directory missing or wrong",
+            "Storage blocking panel",
+            "Open slots or knockouts",
+            "Warm or buzzing breakers",
+            "Extension cords used as permanent wiring",
+            "Missing cover plates"
+          ]
+        },
+        {
+          "id": "elec_gfci",
+          "label": "GFCI outlets (sinks, restrooms, outdoors, roof)",
+          "checks": [
+            "Test and reset works"
+          ]
+        },
+        {
+          "id": "elec_lighting",
+          "label": "Interior lighting",
+          "checks": [
+            "Lights out",
+            "Flickering",
+            "Fluorescent (LED upgrade candidate)"
+          ]
+        },
+        {
+          "id": "elec_generator",
+          "label": "Generator",
+          "asset": true,
+          "appliesIf": "generator",
+          "capture": [
+            "make",
+            "model",
+            "kw",
+            "fuel",
+            "transferSwitchLocation"
+          ],
+          "compliance": [
+            {
+              "name": "Generator service",
+              "frequencyDays": 365,
+              "basis": "best practice",
+              "who": "Generator vendor"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "life_safety",
+      "title": "6. Life safety (fire)",
+      "items": [
+        {
+          "id": "ls_extinguisher",
+          "label": "Fire extinguisher (repeat per unit)",
+          "asset": true,
+          "repeatable": true,
+          "capture": [
+            "location",
+            "type",
+            "size",
+            "serviceTagDate"
+          ],
+          "checks": [
+            "Gauge in green",
+            "Pin and seal intact",
+            "Mounted",
+            "Not blocked",
+            "Red or yellow tag"
+          ],
+          "compliance": [
+            {
+              "name": "Monthly visual inspection",
+              "frequencyDays": 30,
+              "basis": "code",
+              "rule": "NFPA 10 / Texas Insurance Code ch. 6001",
+              "who": "Staff"
+            },
+            {
+              "name": "Annual service (Texas SFMO tag)",
+              "frequencyDays": 365,
+              "basis": "code",
+              "rule": "NFPA 10 / 28 TAC 34.520",
+              "who": "Texas SFMO-licensed extinguisher company"
+            }
+          ]
+        },
+        {
+          "id": "ls_emergency_lights",
+          "label": "Emergency lights and exit signs",
+          "checks": [
+            "Every unit lights on test button",
+            "Test log exists"
+          ],
+          "compliance": [
+            {
+              "name": "30-second functional test",
+              "frequencyDays": 30,
+              "basis": "code",
+              "rule": "NFPA 101 7.9.3",
+              "who": "Staff"
+            },
+            {
+              "name": "90-minute battery test",
+              "frequencyDays": 365,
+              "basis": "code",
+              "rule": "NFPA 101 7.9.3",
+              "who": "Electrician or staff"
+            }
+          ]
+        },
+        {
+          "id": "ls_sprinklers",
+          "label": "Sprinkler system",
+          "asset": true,
+          "appliesIf": "sprinklers",
+          "capture": [
+            "riserLocation",
+            "lastInspectionDate",
+            "vendor"
+          ],
+          "checks": [
+            "Heads corroded or painted",
+            "Storage within 18 inches of heads",
+            "Gauges normal"
+          ],
+          "compliance": [
+            {
+              "name": "Quarterly inspection",
+              "frequencyDays": 91,
+              "basis": "code",
+              "rule": "NFPA 25",
+              "who": "Licensed sprinkler contractor"
+            },
+            {
+              "name": "Annual inspection and test",
+              "frequencyDays": 365,
+              "basis": "code",
+              "rule": "NFPA 25",
+              "who": "Licensed sprinkler contractor"
+            },
+            {
+              "name": "5-year internal pipe inspection",
+              "frequencyDays": 1826,
+              "basis": "code",
+              "rule": "NFPA 25",
+              "who": "Licensed sprinkler contractor"
+            }
+          ]
+        },
+        {
+          "id": "ls_fire_alarm",
+          "label": "Fire alarm system",
+          "asset": true,
+          "appliesIf": "fire_alarm",
+          "capture": [
+            "panelLocation",
+            "monitoringCompany",
+            "lastTestDate"
+          ],
+          "checks": [
+            "Trouble lights on panel"
+          ],
+          "compliance": [
+            {
+              "name": "Annual alarm test",
+              "frequencyDays": 365,
+              "basis": "code",
+              "rule": "NFPA 72",
+              "who": "Licensed alarm company"
+            }
+          ]
+        },
+        {
+          "id": "ls_detectors",
+          "label": "Smoke and CO detectors",
+          "checks": [
+            "Present",
+            "Dates current"
+          ]
+        },
+        {
+          "id": "ls_egress",
+          "label": "Exits and egress",
+          "checks": [
+            "Paths clear",
+            "Doors open without key from inside",
+            "No chains or locks during business hours"
+          ]
+        },
+        {
+          "id": "ls_fdc_knox",
+          "label": "Fire department connection and Knox box",
+          "appliesIf": "sprinklers",
+          "checks": [
+            "Caps on",
+            "Not blocked"
+          ]
+        },
+        {
+          "id": "ls_fire_doors",
+          "label": "Fire-rated doors",
+          "checks": [
+            "Self-closing",
+            "Latching",
+            "Not propped open"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "kitchen",
+      "title": "7. Kitchen and food service",
+      "items": [
+        {
+          "id": "kit_hood_type",
+          "label": "Hood type identified (Type I grease / Type II heat-steam)",
+          "capture": [
+            "hoodType"
+          ]
+        },
+        {
+          "id": "kit_hood_suppression",
+          "label": "Hood fire suppression system",
+          "asset": true,
+          "appliesIf": "kitchen_type1_hood",
+          "capture": [
+            "tagDate",
+            "vendor",
+            "systemMake"
+          ],
+          "compliance": [
+            {
+              "name": "Suppression system service",
+              "frequencyDays": 182,
+              "basis": "code",
+              "rule": "NFPA 17A / NFPA 96",
+              "who": "Texas SFMO-licensed fixed-system company"
+            }
+          ]
+        },
+        {
+          "id": "kit_hood_cleaning",
+          "label": "Hood and duct cleaning",
+          "appliesIf": "kitchen_type1_hood",
+          "checks": [
+            "Cleaning sticker present",
+            "Filters in place",
+            "Grease around roof exhaust fan"
+          ],
+          "compliance": [
+            {
+              "name": "Hood and duct cleaning",
+              "frequencyDays": 90,
+              "basis": "code",
+              "rule": "NFPA 96 (frequency set by cooking volume)",
+              "who": "Certified hood cleaner"
+            }
+          ]
+        },
+        {
+          "id": "kit_walk_in",
+          "label": "Walk-in cooler or freezer",
+          "asset": true,
+          "repeatable": true,
+          "appliesIf": "walk_in_cooler",
+          "capture": [
+            "make",
+            "model",
+            "serial",
+            "condenserLocation"
+          ],
+          "checks": [
+            "Door gaskets",
+            "Door heaters",
+            "Ice buildup",
+            "Temperature log",
+            "Inside door release works"
+          ]
+        },
+        {
+          "id": "kit_reach_in",
+          "label": "Reach-in refrigeration",
+          "checks": [
+            "Condenser coils dirty",
+            "Gaskets"
+          ],
+          "compliance": [
+            {
+              "name": "Condenser coil cleaning",
+              "frequencyDays": 91,
+              "basis": "best practice",
+              "who": "Refrigeration vendor or staff"
+            }
+          ]
+        },
+        {
+          "id": "kit_equipment",
+          "label": "Ovens, mixers, proofers (often client-owned)",
+          "asset": true,
+          "repeatable": true,
+          "capture": [
+            "make",
+            "model",
+            "serial",
+            "owner"
+          ]
+        },
+        {
+          "id": "kit_sinks",
+          "label": "Three-compartment and hand sinks",
+          "checks": [
+            "Air gaps",
+            "Leaks"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "interior",
+      "title": "8. Interior",
+      "items": [
+        {
+          "id": "int_ceilings",
+          "label": "Ceilings",
+          "checks": [
+            "Stained tiles",
+            "Sagging",
+            "Missing tiles"
+          ]
+        },
+        {
+          "id": "int_floors",
+          "label": "Floors",
+          "checks": [
+            "Cracked tile",
+            "Lifting VCT",
+            "Trip hazards",
+            "Worn mats"
+          ]
+        },
+        {
+          "id": "int_walls",
+          "label": "Walls",
+          "checks": [
+            "Holes",
+            "Cart damage",
+            "FRP panels failing"
+          ]
+        },
+        {
+          "id": "int_doors",
+          "label": "Interior doors and hardware",
+          "checks": [
+            "Closers",
+            "Locks",
+            "Kick plates",
+            "Alignment"
+          ]
+        },
+        {
+          "id": "int_restrooms",
+          "label": "Restrooms (ADA)",
+          "checks": [
+            "Grab bars",
+            "Sink clearance",
+            "Pipes insulated",
+            "Signage",
+            "Dispenser heights",
+            "Door hardware"
+          ]
+        },
+        {
+          "id": "int_pests",
+          "label": "Pest signs",
+          "checks": [
+            "Droppings",
+            "Gaps under doors",
+            "Gaps at pipes",
+            "Bait station log"
+          ]
+        },
+        {
+          "id": "int_back_of_house",
+          "label": "Back of house",
+          "checks": [
+            "Housekeeping",
+            "Blocked access",
+            "Leaks under sinks"
+          ]
+        },
+        {
+          "id": "int_windows",
+          "label": "Windows",
+          "checks": [
+            "Broken seals",
+            "Tint",
+            "Failing caulk"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "specialty",
+      "title": "9. Specialty",
+      "items": [
+        {
+          "id": "sp_elevator",
+          "label": "Elevator or escalator",
+          "asset": true,
+          "repeatable": true,
+          "appliesIf": "elevator",
+          "capture": [
+            "tdlrBuildingNumber",
+            "decalNumber",
+            "certificatePosted",
+            "certificateExpires"
+          ],
+          "compliance": [
+            {
+              "name": "Annual inspection and TDLR certificate",
+              "frequencyDays": 365,
+              "basis": "code",
+              "rule": "Texas Health & Safety Code ch. 754 / 16 TAC 74",
+              "who": "Registered elevator inspector"
+            }
+          ]
+        },
+        {
+          "id": "sp_boiler",
+          "label": "Boiler",
+          "asset": true,
+          "appliesIf": "boiler",
+          "capture": [
+            "txBoilerNumber",
+            "certificatePosted",
+            "certificateExpires"
+          ],
+          "compliance": [
+            {
+              "name": "TDLR certificate inspection",
+              "frequencyDays": 730,
+              "basis": "code",
+              "rule": "Texas Health & Safety Code ch. 755 (interval depends on boiler type)",
+              "who": "TDLR / authorized inspector"
+            }
+          ]
+        },
+        {
+          "id": "sp_overhead_doors",
+          "label": "Overhead / roll-up doors",
+          "appliesIf": "overhead_doors",
+          "checks": [
+            "Springs",
+            "Safety eyes"
+          ]
+        },
+        {
+          "id": "sp_security",
+          "label": "Security, access control, cameras",
+          "checks": [
+            "Working",
+            "Who monitors"
+          ]
+        },
+        {
+          "id": "sp_it_closet",
+          "label": "Low-voltage / IT closet",
+          "checks": [
+            "Ventilation",
+            "UPS",
+            "Clutter"
+          ]
+        },
+        {
+          "id": "sp_solar",
+          "label": "Solar",
+          "appliesIf": "solar",
+          "checks": [
+            "Inverter status"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "valley",
+      "title": "10. Rio Grande Valley specific",
+      "items": [
+        {
+          "id": "rgv_hurricane",
+          "label": "Hurricane readiness",
+          "checks": [
+            "Shutter or plywood plan",
+            "Rooftop unit tie-downs",
+            "Generator plan",
+            "Site drainage"
+          ]
+        },
+        {
+          "id": "rgv_heat",
+          "label": "Heat load",
+          "checks": [
+            "Undersized units",
+            "Rooftop unit shading",
+            "Condensate volume"
+          ]
+        },
+        {
+          "id": "rgv_salt_air",
+          "label": "Salt air corrosion (coastal sites)",
+          "checks": [
+            "Rooftop unit coil corrosion",
+            "Exterior metal rust"
+          ]
+        }
+      ]
+    }
+  ],
+  "findingFields": [
+    "findingId",
+    "walkthroughId",
+    "clientId",
+    "locationId",
+    "buildingId",
+    "floorPlanId",
+    "sectionId",
+    "itemId",
+    "assetId",
+    "result",
+    "checksFailed",
+    "severity",
+    "impact",
+    "estCostLow",
+    "estCostHigh",
+    "responsibleParty",
+    "assignedVendorId",
+    "photoIds",
+    "mapX",
+    "mapY",
+    "notes",
+    "createdAt",
+    "createdBy",
+    "status"
+  ],
+  "complianceFields": [
+    "complianceId",
+    "clientId",
+    "locationId",
+    "assetId",
+    "itemId",
+    "name",
+    "frequencyDays",
+    "basis",
+    "rule",
+    "who",
+    "lastServiceDate",
+    "nextDueDate",
+    "vendorId",
+    "documentLink",
+    "status"
+  ]
+}

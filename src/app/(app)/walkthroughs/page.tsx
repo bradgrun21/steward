@@ -19,7 +19,7 @@ export default async function WalkthroughsPage() {
   const { org } = await requireTab("walkthroughs");
   const db = await getDb();
   const [walks, items, locs, team, visits, maps] = await Promise.all([
-    db.select().from(walkthroughs).where(eq(walkthroughs.orgId, org.id)).orderBy(desc(walkthroughs.createdAt)).limit(100),
+    db.select().from(walkthroughs).where(and(eq(walkthroughs.orgId, org.id), eq(walkthroughs.kind, "quick"))).orderBy(desc(walkthroughs.createdAt)).limit(100),
     db
       .select({ id: walkthroughItems.id, walkthroughId: walkthroughItems.walkthroughId, action: walkthroughItems.action })
       .from(walkthroughItems)

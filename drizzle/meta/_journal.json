@@ -113,6 +113,13 @@
       "when": 1797253563629,
       "tag": "0015_price_book",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797271408663,
+      "tag": "0016_setup_walk",
+      "breakpoints": true
     }
   ]
 }
