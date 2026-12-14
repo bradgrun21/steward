@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Organization } from "@/db/schema";
 import { ACTIVE_STATUSES, type Priority } from "./constants";
@@ -169,4 +169,45 @@ export async function advanceSchedule(org: Organization, pmTaskId: string) {
   if (!task) return;
   const next = addInterval(todayIn(org.timezone), task.intervalValue, task.intervalUnit);
   await db.update(pmTasks).set({ nextDueDate: next }).where(eq(pmTasks.id, task.id));
+}
+
+/** What stops this job from being marked done, if anything. */
+export async function closeBlocker(wo: { id: string; pmTaskId: string | null }): Promise<string | null> {
+  if (!wo.pmTaskId) return null;
+  const db = await getDb();
+  const [task] = await db.select().from(schema.pmTasks).where(eq(schema.pmTasks.id, wo.pmTaskId));
+  if (!task?.requiresDocument) return null;
+  const reports = await db
+    .select({ id: schema.documents.id })
+    .from(schema.documents)
+    .where(and(eq(schema.documents.workOrderId, wo.id), eq(schema.documents.kind, "report")))
+    .limit(1);
+  return reports.length ? null : "Attach the inspection report before marking this done.";
+}
+
+/**
+ * Housekeeping after a job is closed. Anything on a recurring visit that the
+ * team hasn't checked off goes back on the list for the next visit instead of
+ * disappearing with this job. Returns how many items moved.
+ */
+export async function rollFocusItems(orgId: string, workOrderId: string, userId: string | null): Promise<number> {
+  const db = await getDb();
+  const rolled = await db
+    .update(schema.focusItems)
+    .set({ workOrderId: null, vendorDoneAt: null })
+    .where(
+      and(eq(schema.focusItems.workOrderId, workOrderId), eq(schema.focusItems.done, false), isNotNull(schema.focusItems.pmTaskId)),
+    )
+    .returning({ id: schema.focusItems.id });
+  const moved = rolled.length;
+  if (moved) {
+    await db.insert(schema.workOrderEvents).values({
+      orgId,
+      workOrderId,
+      userId,
+      type: "status",
+      body: `${moved} focus item${moved === 1 ? " was" : "s were"} not checked off and moved to the next visit`,
+    });
+  }
+  return moved;
 }
