@@ -20,9 +20,10 @@ const LINKS = [
 
 // The phone's bottom bar has room for five things; the rest live here.
 export default async function MorePage() {
-  const { hidden, siteAdmin } = await requireSession();
+  const { hidden, siteAdmin, user } = await requireSession();
   const links = [
     ...LINKS.filter((l) => !(hidden as string[]).includes(l.href.slice(1))),
+    ...(user.role === "admin" ? [{ href: "/messages", label: "Messages", hint: "Texts with vendors and staff" }] : []),
     ...(siteAdmin
       ? [
           { href: "/setup", label: "Setup walk", hint: "First walk of a building, with the checklist" },

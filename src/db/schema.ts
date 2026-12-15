@@ -294,7 +294,7 @@ export const workOrders = pgTable(
     priority: text("priority", { enum: ["low", "normal", "high", "urgent"] })
       .notNull()
       .default("normal"),
-    source: text("source", { enum: ["staff", "public", "pm", "monitor"] }).notNull().default("staff"),
+    source: text("source", { enum: ["staff", "public", "pm", "monitor", "text"] }).notNull().default("staff"),
     thermostatId: uuid("thermostat_id"),
     approvalStatus: text("approval_status", { enum: ["not_required", "pending", "approved", "rejected"] })
       .notNull()
@@ -711,3 +711,32 @@ export type InvoiceLine = typeof invoiceLines.$inferSelect;
 export type MapMarker = typeof mapMarkers.$inferSelect;
 export type SiteMap = typeof siteMaps.$inferSelect;
 export type Invite = typeof invites.$inferSelect;
+
+// Every text message sent or received, kept so the Messages screen can show
+// each conversation. `phone` is digits with the country code ("19565550100").
+export const smsMessages = pgTable(
+  "sms_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    direction: text("direction", { enum: ["in", "out"] }).notNull(),
+    phone: text("phone").notNull(),
+    body: text("body").notNull().default(""),
+    photos: jsonb("photos").$type<string[]>().notNull().default([]),
+    // out: did the carrier service accept it
+    failed: boolean("failed").notNull().default(false),
+    vendorId: uuid("vendor_id").references(() => vendors.id, { onDelete: "set null" }),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    workOrderId: uuid("work_order_id").references(() => workOrders.id, { onDelete: "set null" }),
+    sentById: uuid("sent_by_id").references(() => users.id, { onDelete: "set null" }),
+    // the carrier service's own id for an incoming text, so a repeat delivery is ignored
+    providerId: text("provider_id"),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("sms_messages_org_phone_idx").on(t.orgId, t.phone, t.createdAt), uniqueIndex("sms_messages_provider_idx").on(t.providerId)],
+);
+
+export type SmsMessage = typeof smsMessages.$inferSelect;

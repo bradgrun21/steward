@@ -1,25 +1,12 @@
 "use server";
 
-import { and, asc, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
+import { operatorOrgId } from "@/lib/operator";
 import { rateLimited, str, type ActionState } from "@/lib/form";
 import { sendSms, WELCOME_SMS } from "@/lib/sms";
 
-const { users, smsSignups } = schema;
-
-/** The organisation that runs the site: the site administrator's own. */
-async function operatorOrgId(): Promise<string | null> {
-  const db = await getDb();
-  const named = process.env.SITE_ADMIN_EMAIL?.trim().toLowerCase();
-  if (named) {
-    const [u] = await db.select({ orgId: users.orgId }).from(users).where(eq(users.email, named)).limit(1);
-    if (u) return u.orgId;
-  }
-  const [admin] = await db.select({ orgId: users.orgId }).from(users).where(eq(users.siteAdmin, true)).orderBy(asc(users.createdAt)).limit(1);
-  if (admin) return admin.orgId;
-  const [first] = await db.select({ orgId: users.orgId }).from(users).orderBy(asc(users.createdAt)).limit(1);
-  return first?.orgId ?? null;
-}
+const { smsSignups } = schema;
 
 /** Records that someone agreed to receive job texts. Open to the public. */
 export async function signUpForTexts(_prev: ActionState, fd: FormData): Promise<ActionState> {
@@ -41,6 +28,6 @@ export async function signUpForTexts(_prev: ActionState, fd: FormData): Promise<
     .values({ orgId, name, company, phone: digits })
     .onConflictDoUpdate({ target: [smsSignups.orgId, smsSignups.phone], set: { name, company, consentAt: new Date() } });
   // one confirmation text, the first time only
-  if (!already) await sendSms(digits, WELCOME_SMS);
+  if (!already) await sendSms(digits, WELCOME_SMS, { orgId });
   return { ok: "You're signed up. Reply STOP to any message to opt out." };
 }

@@ -1,6 +1,7 @@
 "use server";
 
 import bcrypt from "bcryptjs";
+import { sendSms, toE164, WELCOME_SMS } from "@/lib/sms";
 import { and, count, eq, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
@@ -92,4 +93,21 @@ export async function changePassword(_prev: ActionState, fd: FormData): Promise<
   // Every other device is signed out; this one carries on.
   await createSession(updated, home ? org.id : null);
   return { ok: "Password changed. Any other device signed in as you has been signed out." };
+}
+
+/** A person's own mobile number, and whether they agree to texts on it. */
+export async function saveMyPhone(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { user } = await requireSession();
+  const phone = str(fd, "phone", 40) || null;
+  const agreed = fd.get("smsConsent") === "on";
+  if (agreed && !toE164(phone)) return { error: "Enter your US mobile number with area code, or untick the text message box." };
+  const db = await getDb();
+  const first = agreed && !user.smsConsentAt;
+  await db
+    .update(users)
+    .set({ phone, smsConsentAt: agreed ? (user.smsConsentAt ?? new Date()) : null })
+    .where(eq(users.id, user.id));
+  if (first) await sendSms(phone, WELCOME_SMS, { orgId: user.orgId, userId: user.id });
+  revalidatePath("/settings");
+  return { ok: agreed ? "Saved. You can now text in work orders." : "Saved." };
 }

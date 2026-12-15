@@ -40,6 +40,18 @@ export async function savePhotos(orgId: string, files: FormDataEntryValue[], max
   return saved;
 }
 
+/** Saves one image that arrived as raw bytes (a texted photo). Returns null if it isn't an image we keep. */
+export async function savePhotoBuffer(orgId: string, buf: Buffer): Promise<string | null> {
+  if (buf.length === 0 || buf.length > MAX_BYTES) return null;
+  const kind = sniff(buf);
+  if (!kind) return null;
+  const name = `${crypto.randomUUID()}.${kind.ext}`;
+  const dir = path.join(UPLOAD_DIR, orgId);
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, name), buf);
+  return name;
+}
+
 export async function readPhoto(orgId: string, name: string): Promise<{ data: Buffer; mime: string } | null> {
   if (!/^[0-9a-f-]{36}\.(jpg|png|webp)$/.test(name)) return null;
   if (!/^[0-9a-f-]{36}$/.test(orgId)) return null;

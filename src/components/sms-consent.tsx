@@ -8,7 +8,7 @@ import Link from "next/link";
  * is ticked, the form's phone field must hold a full number, checked in the
  * browser so nothing typed is lost.
  */
-export function SmsConsent({ brand, phoneField, lead }: { brand: string; phoneField: string; lead?: string }) {
+export function SmsConsent({ brand, phoneField, lead, defaultChecked = false }: { brand: string; phoneField: string; lead?: string; defaultChecked?: boolean }) {
   function sync(box: HTMLInputElement) {
     const field = box.form?.elements.namedItem(phoneField);
     if (!(field instanceof HTMLInputElement)) return;
@@ -23,7 +23,7 @@ export function SmsConsent({ brand, phoneField, lead }: { brand: string; phoneFi
   }
   return (
     <label data-sms-consent className="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
-      <input type="checkbox" name="smsConsent" onChange={(e) => sync(e.currentTarget)} className="mt-0.5 h-5 w-5 shrink-0" />
+      <input type="checkbox" name="smsConsent" defaultChecked={defaultChecked} onChange={(e) => sync(e.currentTarget)} className="mt-0.5 h-5 w-5 shrink-0" />
       <span>
         {lead ?? `I agree to receive text messages from ${brand} about maintenance requests and work orders at the mobile number above.`}{" "}
         Message frequency varies. Message and data rates may apply. Reply STOP to opt out or HELP for help. Consent is not a condition of any

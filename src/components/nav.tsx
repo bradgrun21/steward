@@ -21,6 +21,7 @@ const ICONS: Record<string, React.ReactNode> = {
   utilities: <path d="M13 3 5 14h6l-1 7 8-11h-6z" strokeLinejoin="round" />,
   capital: <path d="M5 20V11m7 9V4m7 16v-6M3 20h18" strokeLinecap="round" />,
   map: <path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zm0 0v14m6-12v14" strokeLinejoin="round" />,
+  messages: <path d="M4 5h16v11H9l-5 4z" strokeLinejoin="round" />,
   more: <path d="M5 12h.01M12 12h.01M19 12h.01" strokeLinecap="round" strokeWidth="3" />,
   clients: <path d="M3 20V9l5-3v14m0 0V4l8 3v13m0 0v-9l5 2v7M2 20h20" strokeLinecap="round" strokeLinejoin="round" />,
   walk: (
@@ -60,6 +61,7 @@ const on = (path: string, href: string) => path === href || path.startsWith(href
 const CLIENTS = { href: "/clients", label: "Clients", short: "Clients", icon: "clients", desktopOnly: true };
 const SETUP = { href: "/setup", label: "Setup walk", short: "Setup", icon: "walk", desktopOnly: true };
 const PRICES = { href: "/price-book", label: "Price book", short: "Prices", icon: "invoices", desktopOnly: true };
+const MESSAGES = { href: "/messages", label: "Messages", short: "Texts", icon: "messages", desktopOnly: true };
 const MORE = { href: "/more", label: "More", short: "More", icon: "more" };
 
 // A staff member's menu leaves out the screens an admin has switched off for them.
@@ -73,9 +75,12 @@ function Icon({ name }: { name: string }) {
   );
 }
 
-export function SideNav({ hidden = [], siteAdmin = false }: { hidden?: string[]; siteAdmin?: boolean }) {
+export function SideNav({ hidden = [], siteAdmin = false, admin = false, unread = 0 }: { hidden?: string[]; siteAdmin?: boolean; admin?: boolean; unread?: number }) {
   const path = usePathname();
-  const items = [...allowed(hidden), ...(siteAdmin ? [SETUP, PRICES, CLIENTS] : [])];
+  const base = allowed(hidden);
+  const at = base.findIndex((i) => i.href === "/vendors");
+  const main = admin ? [...base.slice(0, at + 1), MESSAGES, ...base.slice(at + 1)] : base;
+  const items = [...main, ...(siteAdmin ? [SETUP, PRICES, CLIENTS] : [])];
   return (
     <nav className="flex flex-col gap-1" aria-label="Main">
       {items.map((i) => {
@@ -91,6 +96,9 @@ export function SideNav({ hidden = [], siteAdmin = false }: { hidden?: string[];
           >
             <Icon name={i.icon} />
             {i.label}
+            {i.href === "/messages" && unread > 0 && (
+              <span data-unread-badge className="ml-auto rounded-full bg-brand px-2 py-0.5 text-xs font-semibold text-white">{unread}</span>
+            )}
           </Link>
         );
       })}
@@ -110,7 +118,7 @@ export function BottomNav({ hidden = [] }: { hidden?: string[] }) {
       {PHONE.map((i) => {
         const active =
           i.href === "/more"
-            ? on(path, "/more") || on(path, "/clients") || on(path, "/setup") || on(path, "/price-book") || ITEMS.some((x) => x.desktopOnly && on(path, x.href))
+            ? on(path, "/more") || on(path, "/messages") || on(path, "/clients") || on(path, "/setup") || on(path, "/price-book") || ITEMS.some((x) => x.desktopOnly && on(path, x.href))
             : on(path, i.href);
         return (
           <Link

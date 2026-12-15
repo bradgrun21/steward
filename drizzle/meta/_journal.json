@@ -141,6 +141,13 @@
       "when": 1797309928694,
       "tag": "0019_setup_file",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797310175158,
+      "tag": "0020_sms_messages",
+      "breakpoints": true
     }
   ]
 }

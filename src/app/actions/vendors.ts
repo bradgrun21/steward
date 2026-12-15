@@ -54,10 +54,10 @@ export async function saveVendor(id: string | null, _prev: ActionState, fd: Form
       .where(and(eq(vendors.id, id), eq(vendors.orgId, org.id)))
       .returning({ id: vendors.id });
     if (!updated.length) return { error: "That vendor no longer exists." };
-    if (agreed && !before?.at) await sendSms(values.phone, WELCOME_SMS);
+    if (agreed && !before?.at) await sendSms(values.phone, WELCOME_SMS, { orgId: org.id, vendorId: id });
   } else {
-    await db.insert(vendors).values({ ...values, orgId: org.id, smsConsentAt: agreed ? new Date() : null });
-    if (agreed) await sendSms(values.phone, WELCOME_SMS);
+    const [made] = await db.insert(vendors).values({ ...values, orgId: org.id, smsConsentAt: agreed ? new Date() : null }).returning({ id: vendors.id });
+    if (agreed) await sendSms(values.phone, WELCOME_SMS, { orgId: org.id, vendorId: made.id });
   }
   revalidatePath("/", "layout");
   redirect("/vendors");

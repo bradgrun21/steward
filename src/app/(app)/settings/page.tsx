@@ -1,7 +1,7 @@
 import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import QRCode from "qrcode";
 import { invite, revokeInvite } from "@/app/actions/access";
-import { changePassword, setMemberActive, updateOrg } from "@/app/actions/settings";
+import { changePassword, saveMyPhone, setMemberActive, updateOrg } from "@/app/actions/settings";
 import { ActionForm, Submit } from "@/components/action-form";
 import { TabChecks } from "@/components/tab-checks";
 import Link from "next/link";
@@ -10,6 +10,9 @@ import { getDb, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { emailConfigured } from "@/lib/notify";
+import { prettyPhone } from "@/lib/inbox";
+import { LEGAL } from "@/lib/legal";
+import { SmsConsent } from "@/components/sms-consent";
 import { TABS } from "@/lib/tabs";
 
 export const metadata = { title: "Settings" };
@@ -177,6 +180,22 @@ export default async function SettingsPage() {
             </a>
           </Card>
         )}
+
+        <Card className="h-fit p-5">
+          <h2 className="font-semibold text-slate-900">Your text messages</h2>
+          <p className="mt-1 text-sm text-slate-600">
+            {process.env.TWILIO_PHONE_NUMBER
+              ? `Once you agree below, text a problem to ${prettyPhone(process.env.TWILIO_PHONE_NUMBER.replace(/\D/g, ""))} from this number to open a work order. Add photos in the same text or right after.`
+              : "Add your mobile number to open work orders by text once texting is switched on."}
+          </p>
+          <ActionForm action={saveMyPhone} className="mt-3 space-y-3" data-my-phone>
+            <Field label="Your mobile number">
+              <input name="phone" type="tel" autoComplete="tel" defaultValue={user.phone ?? ""} className={inputClass} />
+            </Field>
+            <SmsConsent brand={LEGAL.brand} phoneField="phone" defaultChecked={Boolean(user.smsConsentAt)} />
+            <Submit variant="secondary">Save</Submit>
+          </ActionForm>
+        </Card>
 
         <Card className="h-fit p-5">
           <h2 className="font-semibold text-slate-900">Your password</h2>

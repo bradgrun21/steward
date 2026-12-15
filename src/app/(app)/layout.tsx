@@ -1,4 +1,6 @@
+import { and, count, eq, isNull } from "drizzle-orm";
 import Link from "next/link";
+import { getDb, schema } from "@/db";
 import { closeClient } from "@/app/actions/access";
 import { logout } from "@/app/actions/auth";
 import { BottomNav, SideNav } from "@/components/nav";
@@ -7,6 +9,16 @@ import { APP_NAME } from "@/lib/constants";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, org, home, hidden, siteAdmin } = await requireSession();
+  const admin = user.role === "admin";
+  let unread = 0;
+  if (admin) {
+    const db = await getDb();
+    const { smsMessages } = schema;
+    [{ unread }] = await db
+      .select({ unread: count() })
+      .from(smsMessages)
+      .where(and(eq(smsMessages.orgId, org.id), eq(smsMessages.direction, "in"), isNull(smsMessages.readAt)));
+  }
   return (
     <div className="min-h-screen lg:flex">
       <aside className="no-print hidden w-60 shrink-0 flex-col border-r border-slate-200 bg-white px-3 py-5 lg:flex">
@@ -15,7 +27,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <span className="text-lg font-bold tracking-tight">{APP_NAME}</span>
         </Link>
         <p className="mb-5 truncate px-2 text-xs text-slate-500">{org.name}</p>
-        <SideNav hidden={hidden} siteAdmin={siteAdmin} />
+        <SideNav hidden={hidden} siteAdmin={siteAdmin} admin={admin} unread={unread} />
         <div className="mt-auto border-t border-slate-200 px-2 pt-4">
           <p className="truncate text-sm font-medium text-slate-800">{user.name}</p>
           <form action={logout}>

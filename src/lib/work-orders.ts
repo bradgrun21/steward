@@ -13,7 +13,7 @@ type NewWorkOrder = {
   title: string;
   description?: string | null;
   priority?: Priority;
-  source: "staff" | "public" | "pm" | "monitor";
+  source: "staff" | "public" | "pm" | "monitor" | "text";
   thermostatId?: string | null;
   locationId?: string | null;
   assetId?: string | null;
@@ -73,6 +73,8 @@ export async function createWorkOrder({ base, ...input }: NewWorkOrder) {
             ? "Opened automatically from the maintenance schedule"
             : input.source === "monitor"
               ? "Opened automatically from a thermostat reading"
+              : input.source === "text"
+                ? "Sent in by text message"
               : null,
     });
     // focus items collected on the recurring task since the last visit ride along

@@ -21,6 +21,7 @@ export const SOURCE_LABEL: Record<WorkOrder["source"], string> = {
   public: "Public report",
   pm: "Scheduled upkeep",
   monitor: "Thermostat alert",
+  text: "Texted in",
 };
 
 type Placed = Pick<WorkOrder, "status" | "approvalStatus" | "vendorId" | "assignedToId">;

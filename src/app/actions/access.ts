@@ -86,7 +86,7 @@ export async function acceptInvite(token: string, _prev: ActionState, fd: FormDa
     await tx.update(invites).set({ acceptedAt: new Date() }).where(eq(invites.id, found.invite.id));
     return u;
   });
-  if (smsConsent) await sendSms(phone, WELCOME_SMS);
+  if (smsConsent) await sendSms(phone, WELCOME_SMS, { orgId: created.orgId, userId: created.id });
   await createSession(created);
   redirect("/dashboard");
 }

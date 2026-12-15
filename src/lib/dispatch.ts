@@ -87,7 +87,12 @@ export async function dispatchWorkOrder(
   let texted = false;
   if (vendor.smsConsentAt && vendor.phone) {
     const [loc] = updated.locationId ? await db.select({ name: locations.name }).from(locations).where(eq(locations.id, updated.locationId)) : [];
-    texted = await sendSms(vendor.phone, dispatchSms(loc?.name ?? org.name, opts.base ? vendorLink(opts.base, token) : null));
+    texted = await sendSms(vendor.phone, dispatchSms(loc?.name ?? org.name, opts.base ? vendorLink(opts.base, token) : null), {
+      orgId: org.id,
+      vendorId: vendor.id,
+      workOrderId: wo.id,
+      sentById: opts.userId,
+    });
   }
   const how = [emailed ? "email" : null, texted ? "text" : null].filter(Boolean).join(" and ");
   await db.insert(workOrderEvents).values({

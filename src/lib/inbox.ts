@@ -1,0 +1,220 @@
+import { and, desc, eq, gt, isNotNull } from "drizzle-orm";
+import { getDb, schema } from "@/db";
+import type { User, Vendor } from "@/db/schema";
+import { LEGAL } from "./legal";
+import { operatorOrgId } from "./operator";
+import { logSms, recordOptOut, toE164 } from "./sms";
+import { savePhotoBuffer } from "./uploads";
+import { createWorkOrder } from "./work-orders";
+
+// What happens when someone texts the Steward number.
+//  - A staff member who agreed to texts: their message opens a work order,
+//    which goes through approval like any other. Photos sent right after are
+//    added to it.
+//  - A vendor: the reply is kept with the job they were last texted about.
+//  - Anyone else: kept on the Messages screen of the organisation that runs
+//    the site.
+// Every message and photo is kept, whoever it is from.
+
+const { users, vendors, smsMessages, smsSignups, workOrders, workOrderEvents } = schema;
+
+const STOP_WORDS = new Set(["stop", "stopall", "unsubscribe", "cancel", "end", "quit", "revoke", "optout"]);
+const KEYWORDS = new Set([...STOP_WORDS, "start", "unstop", "yes", "help", "info"]);
+const ADD_PHOTOS_MINUTES = 15;
+
+export type Sender =
+  | { kind: "staff"; orgId: string; user: User }
+  | { kind: "vendor"; orgId: string; vendor: Vendor }
+  | { kind: "other"; orgId: string };
+
+/** Works out who a number belongs to. Staff who agreed to texts come first. */
+export async function whoTexted(number: string): Promise<Sender | null> {
+  const db = await getDb();
+  const digits = number.slice(1);
+  const staff = (await db.select().from(users).where(and(isNotNull(users.phone), isNotNull(users.smsConsentAt), eq(users.active, true)))).filter(
+    (u) => toE164(u.phone) === number,
+  );
+  if (staff.length) return { kind: "staff", orgId: staff[0].orgId, user: staff[0] };
+  const vs = (await db.select().from(vendors).where(isNotNull(vendors.phone))).filter((v) => toE164(v.phone) === number);
+  if (vs.length) {
+    // the same vendor can work for several clients: go with whoever texted them last
+    const [last] = await db
+      .select({ vendorId: smsMessages.vendorId })
+      .from(smsMessages)
+      .where(and(eq(smsMessages.phone, digits), eq(smsMessages.direction, "out"), isNotNull(smsMessages.vendorId)))
+      .orderBy(desc(smsMessages.createdAt))
+      .limit(1);
+    const vendor = vs.find((v) => v.id === last?.vendorId) ?? vs.find((v) => v.smsConsentAt) ?? vs[0];
+    return { kind: "vendor", orgId: vendor.orgId, vendor };
+  }
+  const [before] = await db.select({ orgId: smsMessages.orgId }).from(smsMessages).where(eq(smsMessages.phone, digits)).orderBy(desc(smsMessages.createdAt)).limit(1);
+  const orgId = before?.orgId ?? (await operatorOrgId());
+  return orgId ? { kind: "other", orgId } : null;
+}
+
+/** Fetches the pictures attached to a text. Only ever from the texting service itself. */
+async function fetchPhotos(orgId: string, params: Record<string, string>): Promise<string[]> {
+  const count = Math.min(Number(params.NumMedia ?? 0) || 0, 10);
+  const allowed = new Set(["api.twilio.com", new URL(process.env.TWILIO_API_BASE || "https://api.twilio.com").host]);
+  const auth = `Basic ${Buffer.from(`${process.env.TWILIO_ACCOUNT_SID}:${process.env.TWILIO_AUTH_TOKEN}`).toString("base64")}`;
+  const saved: string[] = [];
+  for (let i = 0; i < count; i++) {
+    try {
+      const url = new URL(params[`MediaUrl${i}`] ?? "");
+      if (!allowed.has(url.host)) continue;
+      const res = await fetch(url, { headers: { Authorization: auth }, signal: AbortSignal.timeout(15000) });
+      if (!res.ok) continue;
+      const name = await savePhotoBuffer(orgId, Buffer.from(await res.arrayBuffer()));
+      if (name) saved.push(name);
+    } catch (e) {
+      console.error("Could not fetch a texted photo", e);
+    }
+  }
+  return saved;
+}
+
+function titleOf(body: string): { title: string; description: string | null } {
+  const text = body.trim().replace(/\r/g, "");
+  const first = text.split("\n")[0];
+  if (first.length <= 90) return { title: first, description: text.length > first.length ? text.slice(first.length).trim() : null };
+  const cut = first.slice(0, 90).replace(/\s+\S*$/, "");
+  return { title: `${cut}…`, description: text };
+}
+
+/**
+ * Handles one incoming text. Returns the reply to send back, or null for none.
+ * `params` are the fields the texting service posted; the caller has already
+ * checked they are genuine.
+ */
+export async function receiveText(params: Record<string, string>, base: string): Promise<string | null> {
+  const number = toE164(params.From);
+  if (!number) return null;
+  const db = await getDb();
+  const providerId = params.MessageSid || params.SmsSid || null;
+  if (providerId) {
+    const [seen] = await db.select({ id: smsMessages.id }).from(smsMessages).where(eq(smsMessages.providerId, providerId)).limit(1);
+    if (seen) return null; // delivered twice
+  }
+  const sender = await whoTexted(number);
+  if (!sender) return null;
+  const body = (params.Body ?? "").trim().slice(0, 4000);
+  const word = body.toLowerCase().replace(/[^a-z]/g, "");
+  const photos = await fetchPhotos(sender.orgId, params);
+  const phone = number.slice(1);
+  const keep = (extra: { workOrderId?: string | null; handled?: boolean } = {}) =>
+    logSms({
+      orgId: sender.orgId,
+      direction: "in",
+      phone,
+      body,
+      photos,
+      providerId,
+      vendorId: sender.kind === "vendor" ? sender.vendor.id : null,
+      userId: sender.kind === "staff" ? sender.user.id : null,
+      ...extra,
+    });
+
+  if (params.OptOutType === "STOP" || STOP_WORDS.has(word)) {
+    await keep();
+    await recordOptOut(number);
+    return null; // the texting service sends the STOP confirmation itself
+  }
+  if (KEYWORDS.has(word) && !photos.length) {
+    await keep();
+    return null;
+  }
+
+  if (sender.kind === "staff") {
+    const { user } = sender;
+    const since = new Date(Date.now() - ADD_PHOTOS_MINUTES * 60 * 1000);
+    if (!body && photos.length) {
+      // photos on their own belong to the work order this person just texted in
+      const [recent] = await db
+        .select()
+        .from(workOrders)
+        .where(and(eq(workOrders.orgId, user.orgId), eq(workOrders.createdById, user.id), eq(workOrders.source, "text"), gt(workOrders.createdAt, since)))
+        .orderBy(desc(workOrders.createdAt))
+        .limit(1);
+      if (recent) {
+        await db.update(workOrders).set({ photos: [...recent.photos, ...photos] }).where(eq(workOrders.id, recent.id));
+        await db.insert(workOrderEvents).values({
+          orgId: user.orgId,
+          workOrderId: recent.id,
+          userId: user.id,
+          type: "comment",
+          body: `Added ${photos.length} photo${photos.length === 1 ? "" : "s"} by text`,
+        });
+        await keep({ workOrderId: recent.id, handled: true });
+        return reply(sender, `${photos.length === 1 ? "Photo" : `${photos.length} photos`} added to work order #${recent.number}.`, recent.id);
+      }
+    }
+    if (!body && !photos.length) {
+      await keep();
+      return null;
+    }
+    const { title, description } = body ? titleOf(body) : { title: "Photo sent by text (no description)", description: null };
+    const wo = await createWorkOrder({ orgId: user.orgId, title, description, source: "text", createdById: user.id, photos, base });
+    await keep({ workOrderId: wo.id, handled: true });
+    const waiting = wo.approvalStatus === "pending" ? " It is waiting for approval." : "";
+    return reply(sender, `Work order #${wo.number} opened: ${title}${/[.!?…]$/.test(title) ? "" : "."}${waiting} Send photos now to add them.`, wo.id);
+  }
+
+  if (sender.kind === "vendor") {
+    // tie the reply to the job this vendor was last texted about
+    const [last] = await db
+      .select({ workOrderId: smsMessages.workOrderId })
+      .from(smsMessages)
+      .where(and(eq(smsMessages.orgId, sender.orgId), eq(smsMessages.phone, phone), eq(smsMessages.direction, "out"), isNotNull(smsMessages.workOrderId)))
+      .orderBy(desc(smsMessages.createdAt))
+      .limit(1);
+    const workOrderId = last?.workOrderId ?? null;
+    await keep({ workOrderId });
+    if (workOrderId) {
+      const what = [body ? `"${body.slice(0, 500)}"` : null, photos.length ? `${photos.length} photo${photos.length === 1 ? "" : "s"} (see Messages)` : null].filter(Boolean).join(" with ");
+      await db.insert(workOrderEvents).values({ orgId: sender.orgId, workOrderId, userId: null, type: "vendor", body: `${sender.vendor.name} texted: ${what}` });
+    }
+    return null;
+  }
+
+  await keep();
+  return null;
+}
+
+async function reply(sender: Sender, text: string, workOrderId: string | null): Promise<string> {
+  const body = `${LEGAL.brand}: ${text}`;
+  await logSms({
+    orgId: sender.orgId,
+    direction: "out",
+    phone: sender.kind === "staff" ? toE164(sender.user.phone)!.slice(1) : "",
+    body,
+    userId: sender.kind === "staff" ? sender.user.id : null,
+    workOrderId,
+  });
+  return body;
+}
+
+// ---- reading conversations ----
+
+export type Contact = { name: string; kind: "Vendor" | "Staff" | "Signed up" | "Unknown number"; canText: boolean; vendorId?: string };
+
+/** Everyone in this organisation with a phone number, by number (digits). */
+export async function contacts(orgId: string): Promise<Map<string, Contact>> {
+  const db = await getDb();
+  const map = new Map<string, Contact>();
+  const add = (phone: string | null, c: Contact) => {
+    const n = toE164(phone);
+    if (n && !map.has(n.slice(1))) map.set(n.slice(1), c);
+  };
+  for (const v of await db.select().from(vendors).where(and(eq(vendors.orgId, orgId), isNotNull(vendors.phone))))
+    add(v.phone, { name: v.name, kind: "Vendor", canText: Boolean(v.smsConsentAt), vendorId: v.id });
+  for (const u of await db.select().from(users).where(and(eq(users.orgId, orgId), isNotNull(users.phone))))
+    add(u.phone, { name: u.name, kind: "Staff", canText: Boolean(u.smsConsentAt) });
+  for (const s of await db.select().from(smsSignups).where(eq(smsSignups.orgId, orgId)))
+    add(s.phone, { name: s.company ? `${s.name} (${s.company})` : s.name, kind: "Signed up", canText: true });
+  return map;
+}
+
+export function prettyPhone(digits: string): string {
+  const d = digits.replace(/^1/, "");
+  return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : digits;
+}

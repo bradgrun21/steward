@@ -8,7 +8,10 @@ import { LEGAL } from "./legal";
 // works. Only people who agreed to texts are ever messaged: every caller
 // checks the consent date before calling sendSms.
 
-const { vendors, users, smsSignups } = schema;
+const { vendors, users, smsSignups, smsMessages } = schema;
+
+/** Where a text belongs, so it shows in the right conversation on the Messages screen. */
+export type SmsLog = { orgId: string; vendorId?: string | null; userId?: string | null; workOrderId?: string | null; sentById?: string | null };
 
 const FOOTER = "Reply STOP to opt out, HELP for help.";
 
@@ -40,10 +43,27 @@ export function reminderSms(number: number, when: string | null, link: string | 
 }
 
 /** Sends one text. `body` must already be complete (see smsBody). Never throws. */
-export async function sendSms(to: string | null | undefined, body: string): Promise<boolean> {
+export async function sendSms(to: string | null | undefined, body: string, log?: SmsLog): Promise<boolean> {
   if (!smsConfigured()) return false;
   const number = toE164(to);
   if (!number) return false;
+  const ok = await deliver(number, body);
+  if (log) await logSms({ ...log, direction: "out", phone: number.slice(1), body, failed: !ok });
+  return ok;
+}
+
+export async function logSms(m: SmsLog & { direction: "in" | "out"; phone: string; body: string; failed?: boolean; photos?: string[]; providerId?: string | null; handled?: boolean }) {
+  const db = await getDb();
+  try {
+    const { handled, ...row } = m;
+    // nothing for a person to read: we sent it, or it was dealt with automatically
+    await db.insert(smsMessages).values({ ...row, readAt: m.direction === "out" || handled ? new Date() : null });
+  } catch (e) {
+    console.error("Could not record a text", e);
+  }
+}
+
+async function deliver(number: string, body: string): Promise<boolean> {
   const sid = process.env.TWILIO_ACCOUNT_SID!;
   const api = (process.env.TWILIO_API_BASE || "https://api.twilio.com").replace(/\/$/, "");
   try {
