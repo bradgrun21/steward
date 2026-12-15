@@ -134,6 +134,13 @@
       "when": 1797308423214,
       "tag": "0018_sms_signups",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797309928694,
+      "tag": "0019_setup_file",
+      "breakpoints": true
     }
   ]
 }

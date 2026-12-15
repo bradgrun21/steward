@@ -1,0 +1,1 @@
+ALTER TABLE "walkthroughs" ADD COLUMN "filed" jsonb DEFAULT '{"assets":{},"tasks":{},"findings":{}}'::jsonb NOT NULL;

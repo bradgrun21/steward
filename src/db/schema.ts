@@ -535,6 +535,11 @@ export const walkthroughs = pgTable(
     checklistVersion: text("checklist_version"),
     // whole checklist sections left out of this walk ("no kitchen here")
     skippedSections: jsonb("skipped_sections").$type<string[]>().notNull().default([]),
+    // what a setup walk has already turned into assets, tasks and findings
+    filed: jsonb("filed")
+      .$type<{ assets: Record<string, string>; tasks: Record<string, string>; findings: Record<string, string> }>()
+      .notNull()
+      .default({ assets: {}, tasks: {}, findings: {} }),
     createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),

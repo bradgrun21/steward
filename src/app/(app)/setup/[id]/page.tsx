@@ -112,6 +112,9 @@ export default async function SetupWalkPage({ params, searchParams }: { params: 
                 Last section. See what&apos;s left to find out →
               </Link>
             )}
+            <Link href={`/setup/${walk.id}/file`} data-file-link className={`${secondaryButtonClass} !py-3`}>
+              Review and file
+            </Link>
           </div>
 
           <details className="mt-8 rounded-xl border border-slate-200 bg-white p-4">

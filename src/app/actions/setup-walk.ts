@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, isNull, max } from "drizzle-orm";
+import { and, eq, isNull, max, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb, schema } from "@/db";
@@ -20,9 +20,11 @@ import {
 import { PRIORITIES } from "@/lib/constants";
 import { formatDate, todayIn } from "@/lib/dates";
 import { str, type ActionState } from "@/lib/form";
+import { newAssetCode } from "@/lib/asset-code";
+import { filePlan, NOTHING_FILED } from "@/lib/setup-file";
 import { savePhotos } from "@/lib/uploads";
 
-const { organizations, locations, walkthroughs, walkAnswers } = schema;
+const { organizations, locations, walkthroughs, walkAnswers, assets, pmTasks, walkthroughItems } = schema;
 
 // The setup walk belongs to the site administrator alone. Everything it writes
 // goes to the client that is open at the time.
@@ -353,4 +355,116 @@ export async function resolveLooseEnd(walkId: string, answerId: string, key: str
   revalidatePath(`/setup/${walk.id}/loose-ends`);
   revalidatePath(`/setup/${walk.id}`);
   return undefined;
+}
+
+
+/**
+ * Files what was ticked on the review screen: units become assets, inspections
+ * become recurring tasks, fails become findings. Safe to run again: anything
+ * already filed is left alone.
+ */
+export async function fileWalk(walkId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { org, user } = await requireSiteAdmin();
+  if (!UUID.test(walkId)) return { error: "That walk no longer exists." };
+  const db = await getDb();
+  const [walk] = await db
+    .select()
+    .from(walkthroughs)
+    .where(and(eq(walkthroughs.id, walkId), eq(walkthroughs.orgId, org.id), eq(walkthroughs.kind, "setup")));
+  if (!walk) return { error: "That walk no longer exists." };
+  const [site] = walk.siteId ? await db.select().from(locations).where(and(eq(locations.id, walk.siteId), eq(locations.orgId, org.id))) : [];
+  const answers = (await db.select().from(walkAnswers).where(eq(walkAnswers.walkthroughId, walk.id))) as Answer[];
+  const filed = { ...NOTHING_FILED, ...walk.filed };
+  filed.assets = { ...filed.assets };
+  filed.tasks = { ...filed.tasks };
+  filed.findings = { ...filed.findings };
+  const plan = filePlan(checklist(walk.checklistVersion), site?.features ?? [], walk.skippedSections, answers, filed, todayIn(org.timezone));
+  const picked = (name: string) => new Set(fd.getAll(name).filter((v): v is string => typeof v === "string"));
+  const wantAssets = picked("asset");
+  const wantTasks = picked("task");
+  const wantFindings = picked("finding");
+  const locationId = site?.id ?? null;
+  let made = 0;
+  let matched = 0;
+
+  for (const a of plan.assets.filter((a) => !a.filed && wantAssets.has(a.key))) {
+    // the same serial number already on file means the same piece of equipment
+    const [same] = a.serialNumber
+      ? await db
+          .select({ id: assets.id })
+          .from(assets)
+          .where(and(eq(assets.orgId, org.id), sql`lower(${assets.serialNumber}) = ${a.serialNumber.toLowerCase()}`))
+          .limit(1)
+      : [];
+    if (same) {
+      filed.assets[a.key] = same.id;
+      matched++;
+      continue;
+    }
+    const [row] = await db
+      .insert(assets)
+      .values({
+        orgId: org.id,
+        code: await newAssetCode(),
+        name: a.name.slice(0, 200),
+        category: a.category,
+        locationId,
+        manufacturer: a.manufacturer,
+        model: a.model,
+        serialNumber: a.serialNumber,
+        installDate: a.installDate,
+        warrantyExpires: a.warrantyExpires,
+        notes: a.notes,
+        photo: a.photo,
+      })
+      .returning({ id: assets.id });
+    filed.assets[a.key] = row.id;
+    made++;
+  }
+  let tasks = 0;
+  for (const t of plan.tasks.filter((t) => !t.filed && wantTasks.has(t.key))) {
+    const [row] = await db
+      .insert(pmTasks)
+      .values({
+        orgId: org.id,
+        title: t.title.slice(0, 200),
+        instructions: t.instructions,
+        assetId: t.assetKey ? (filed.assets[t.assetKey] ?? null) : null,
+        locationId,
+        category: t.category,
+        compliance: t.compliance,
+        authority: t.authority?.slice(0, 200) ?? null,
+        intervalValue: t.intervalValue,
+        intervalUnit: t.intervalUnit,
+        nextDueDate: t.nextDueDate,
+      })
+      .returning({ id: pmTasks.id });
+    filed.tasks[t.key] = row.id;
+    tasks++;
+  }
+  let findings = 0;
+  for (const f of plan.findings.filter((f) => !f.filed && wantFindings.has(f.key))) {
+    const [row] = await db
+      .insert(walkthroughItems)
+      .values({
+        orgId: org.id,
+        walkthroughId: walk.id,
+        locationId,
+        note: f.priority && f.priority !== "normal" ? `${f.note} (${f.priority} priority)` : f.note,
+        photos: f.photos,
+        createdById: user.id,
+      })
+      .returning({ id: walkthroughItems.id });
+    filed.findings[f.key] = row.id;
+    findings++;
+  }
+  if (!made && !matched && !tasks && !findings) return { error: "Tick at least one thing to file." };
+  await db.update(walkthroughs).set({ filed }).where(eq(walkthroughs.id, walk.id));
+  revalidatePath("/", "layout");
+  const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+  return {
+    ok: `Filed ${n(made, "asset", "assets")}, ${n(tasks, "task", "tasks")} and ${n(findings, "finding", "findings")}.${
+      matched ? ` ${n(matched, "unit was", "units were")} already in Assets, matched by serial number.` : ""
+    }`,
+  };
 }

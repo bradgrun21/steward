@@ -99,6 +99,9 @@ export default async function SetupPage() {
                       {ends} to find out
                     </Link>
                   )}
+                  <Link href={`/setup/${w.id}/file`} className={secondaryButtonClass}>
+                    Review and file
+                  </Link>
                   <Link href={`/setup/${w.id}`} className={secondaryButtonClass}>
                     {done === total ? "Open" : "Keep walking"}
                   </Link>

@@ -61,6 +61,11 @@ export default async function LooseEndsPage({ params }: { params: Promise<{ id: 
           ))}
         </div>
       )}
+      <p className="mt-6">
+        <Link href={`/setup/${walk.id}/file`} className="font-semibold text-brand hover:underline">
+          Review and file this walk →
+        </Link>
+      </p>
     </>
   );
 }
