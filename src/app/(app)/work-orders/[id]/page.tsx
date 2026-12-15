@@ -160,34 +160,6 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
             </FocusCard>
           )}
 
-          <section>
-            <h2 className="mb-2 font-semibold text-slate-900">Activity</h2>
-            <Card className="divide-y divide-slate-100">
-              {events.map(({ e, who }) => (
-                <div key={e.id} className="px-4 py-3">
-                  <p className="text-xs text-slate-500">
-                    {who ?? (e.type === "vendor" ? "Vendor" : e.type === "created" && wo.source !== "staff" ? "System" : "Someone")} ·{" "}
-                    {formatDateTime(e.createdAt, org.timezone)}
-                  </p>
-                  <p className={`mt-0.5 whitespace-pre-wrap text-sm ${e.type === "comment" ? "text-slate-900" : "text-slate-600"}`}>
-                    {e.body ?? "Opened this work order"}
-                  </p>
-                </div>
-              ))}
-              <div className="p-4">
-                <ActionForm key={events.length} action={addComment.bind(null, wo.id)} className="space-y-3">
-                  <textarea name="body" rows={2} placeholder="Add a note…" aria-label="Add a note" className={inputClass} />
-                  <div className="flex flex-wrap items-center gap-3">
-                    <PhotoInput name="photos" />
-                    <Submit variant="secondary">Add note</Submit>
-                  </div>
-                </ActionForm>
-              </div>
-            </Card>
-          </section>
-        </div>
-
-        <div className="min-w-0 space-y-6">
           {pending ? (
             <ApprovalCard org={org} wo={wo} history={history} options={vendorOptions} admin={user.role === "admin"} />
           ) : (
@@ -225,6 +197,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               action={updateWorkOrder.bind(null, wo.id)}
               className="space-y-4"
             >
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               <Field label="Status">
                 <select name="status" defaultValue={wo.status} className={inputClass}>
                   {STATUSES.map((s) => (
@@ -265,11 +238,12 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                   ))}
                 </select>
               </Field>
-              <Submit className="w-full">Save changes</Submit>
+              </div>
+              <Submit>Save changes</Submit>
             </ActionForm>
           </Card>
           <Card className="p-5">
-            <dl className="space-y-3">
+            <dl className="grid gap-3 sm:grid-cols-2">
               <Detail label="Location">{location}</Detail>
               <Detail label="Asset">
                 {asset && (
@@ -295,6 +269,34 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               {wo.completedAt && <Detail label="Completed">{formatDateTime(wo.completedAt, org.timezone)}</Detail>}
             </dl>
           </Card>
+        </div>
+
+        <div className="min-w-0 space-y-6">
+          <section>
+            <h2 className="mb-2 font-semibold text-slate-900">Activity</h2>
+            <Card className="divide-y divide-slate-100">
+              {events.map(({ e, who }) => (
+                <div key={e.id} className="px-4 py-3">
+                  <p className="text-xs text-slate-500">
+                    {who ?? (e.type === "vendor" ? "Vendor" : e.type === "created" && wo.source !== "staff" ? "System" : "Someone")} ·{" "}
+                    {formatDateTime(e.createdAt, org.timezone)}
+                  </p>
+                  <p className={`mt-0.5 whitespace-pre-wrap text-sm ${e.type === "comment" ? "text-slate-900" : "text-slate-600"}`}>
+                    {e.body ?? "Opened this work order"}
+                  </p>
+                </div>
+              ))}
+              <div className="p-4">
+                <ActionForm key={events.length} action={addComment.bind(null, wo.id)} className="space-y-3">
+                  <textarea name="body" rows={2} placeholder="Add a note…" aria-label="Add a note" className={inputClass} />
+                  <div className="flex flex-wrap items-center gap-3">
+                    <PhotoInput name="photos" />
+                    <Submit variant="secondary">Add note</Submit>
+                  </div>
+                </ActionForm>
+              </div>
+            </Card>
+          </section>
         </div>
       </div>
     </>
