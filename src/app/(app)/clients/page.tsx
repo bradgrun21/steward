@@ -1,4 +1,5 @@
-import { asc, count, eq, inArray } from "drizzle-orm";
+import Link from "next/link";
+import { asc, count, desc, eq, inArray } from "drizzle-orm";
 import { createClient, openClient } from "@/app/actions/access";
 import { ActionForm, Submit } from "@/components/action-form";
 import { TimezoneField } from "@/components/tz-field";
@@ -6,10 +7,11 @@ import { Card, Field, PageHeader, Tag, inputClass, secondaryButtonClass } from "
 import { getDb, schema } from "@/db";
 import { requireSiteAdmin } from "@/lib/auth";
 import { ACTIVE_STATUSES } from "@/lib/constants";
+import { formatDateTime } from "@/lib/dates";
 
 export const metadata = { title: "Clients" };
 
-const { organizations, users, workOrders, locations } = schema;
+const { organizations, users, workOrders, locations, smsSignups } = schema;
 
 // Only the site administrator sees this screen: every organisation on the site.
 export default async function ClientsPage() {
@@ -24,6 +26,7 @@ export default async function ClientsPage() {
     .where(inArray(workOrders.status, ACTIVE_STATUSES))
     .groupBy(workOrders.orgId);
   const places = await db.select({ id: locations.orgId, n: count() }).from(locations).groupBy(locations.orgId);
+  const signups = await db.select().from(smsSignups).where(eq(smsSignups.orgId, homeId)).orderBy(desc(smsSignups.consentAt)).limit(100);
   const num = (rows: { id: string; n: number }[], id: string) => rows.find((r) => r.id === id)?.n ?? 0;
 
   return (
@@ -73,6 +76,33 @@ export default async function ClientsPage() {
           <TimezoneField />
           <Submit>Add client</Submit>
         </ActionForm>
+      </Card>
+
+      <Card className="mt-6 max-w-xl p-5">
+        <h2 className="font-semibold text-slate-900">Text sign-ups</h2>
+        <p className="mt-1 text-sm text-slate-600">
+          People who agreed to job texts on the public sign-up page.{" "}
+          <Link href="/text" target="_blank" className="font-medium text-brand hover:underline">
+            Open the page with the QR code
+          </Link>
+        </p>
+        {signups.length === 0 ? (
+          <p className="mt-3 text-sm text-slate-500">Nobody has signed up yet.</p>
+        ) : (
+          <ul className="mt-3 divide-y divide-slate-100 text-sm">
+            {signups.map((s) => (
+              <li key={s.id} data-signup={s.phone} className="flex flex-wrap justify-between gap-2 py-2">
+                <span className="font-medium text-slate-900">
+                  {s.name}
+                  {s.company ? <span className="font-normal text-slate-500"> · {s.company}</span> : null}
+                </span>
+                <span className="text-slate-600">
+                  +{s.phone} · {formatDateTime(s.consentAt, org.timezone)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </Card>
     </>
   );

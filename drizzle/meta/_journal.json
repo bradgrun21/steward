@@ -127,6 +127,13 @@
       "when": 1797306707602,
       "tag": "0017_sms_consent",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797308423214,
+      "tag": "0018_sms_signups",
+      "breakpoints": true
     }
   ]
 }

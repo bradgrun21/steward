@@ -681,6 +681,23 @@ export const pricePoints = pgTable(
   (t) => [index("price_points_item_idx").on(t.itemId), index("price_points_line_idx").on(t.invoiceLineId)],
 );
 
+// People who signed up for job texts on the public sign-up page (the one the
+// QR code opens). Kept as the record of who agreed, and when.
+export const smsSignups = pgTable(
+  "sms_signups",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    company: text("company"),
+    phone: text("phone").notNull(), // digits only, with the country code
+    consentAt: timestamp("consent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("sms_signups_phone_idx").on(t.orgId, t.phone)],
+);
+
 export type FocusItem = typeof focusItems.$inferSelect;
 export type PriceItem = typeof priceItems.$inferSelect;
 export type PricePoint = typeof pricePoints.$inferSelect;
