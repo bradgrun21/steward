@@ -1,11 +1,12 @@
 import { and, count, eq, isNull } from "drizzle-orm";
 import Link from "next/link";
-import { getDb, schema } from "@/db";
 import { closeClient } from "@/app/actions/access";
 import { logout } from "@/app/actions/auth";
-import { BottomNav, SideNav } from "@/components/nav";
+import { BottomNav, InboxLink, SubNav, TopTabs, UserMenu } from "@/components/nav";
+import { getDb, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 import { APP_NAME } from "@/lib/constants";
+import { navFor } from "@/lib/nav";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, org, home, hidden, siteAdmin } = await requireSession();
@@ -19,46 +20,50 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       .from(smsMessages)
       .where(and(eq(smsMessages.orgId, org.id), eq(smsMessages.direction, "in"), isNull(smsMessages.readAt)));
   }
+  const tabs = navFor({ hidden, siteAdmin });
+  const links = [
+    { href: "/settings", label: admin ? "Settings and team" : "Settings" },
+    ...(siteAdmin
+      ? [
+          { href: "/setup", label: "Setup walk" },
+          { href: "/clients", label: "Clients" },
+        ]
+      : []),
+  ];
   return (
-    <div className="min-h-screen lg:flex">
-      <aside className="no-print hidden w-60 shrink-0 flex-col border-r border-slate-200 bg-white px-3 py-5 lg:flex">
-        <Link href="/dashboard" className="mb-1 flex items-center gap-2 px-2">
-          <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand font-bold text-white">S</span>
-          <span className="text-lg font-bold tracking-tight">{APP_NAME}</span>
-        </Link>
-        <p className="mb-5 truncate px-2 text-xs text-slate-500">{org.name}</p>
-        <SideNav hidden={hidden} siteAdmin={siteAdmin} admin={admin} unread={unread} />
-        <div className="mt-auto border-t border-slate-200 px-2 pt-4">
-          <p className="truncate text-sm font-medium text-slate-800">{user.name}</p>
-          <form action={logout}>
-            <button className="mt-1 text-sm text-slate-500 hover:text-slate-900 hover:underline">Sign out</button>
-          </form>
-        </div>
-      </aside>
-      <header className="no-print flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 lg:hidden">
-        <Link href="/dashboard" className="flex min-w-0 items-center gap-2">
-          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-brand text-sm font-bold text-white">S</span>
-          <span className="truncate text-sm font-semibold">{org.name}</span>
-        </Link>
-        <form action={logout}>
-          <button className="text-sm text-slate-500">Sign out</button>
-        </form>
-      </header>
-      <div className="min-w-0 flex-1">
-        {home && (
-          <form
-            action={closeClient}
-            className="no-print flex flex-wrap items-center justify-between gap-2 bg-amber-100 px-4 py-2 text-sm text-amber-950 sm:px-6 lg:px-8"
-          >
-            <span>
-              You have <strong>{org.name}</strong> open as site administrator. Changes you make are made in this client.
+    <div className="min-h-screen">
+      <header className="no-print sticky top-0 z-20 border-b border-slate-200 bg-white">
+        <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-3 px-4 sm:px-6 lg:h-16 lg:px-8">
+          <Link href="/dashboard" className="flex min-w-0 items-center gap-2.5">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-brand font-bold text-white">S</span>
+            <span className="hidden text-lg font-bold tracking-tight lg:inline">{APP_NAME}</span>
+            <span className="truncate text-sm font-semibold text-slate-800 lg:rounded-full lg:border lg:border-slate-200 lg:px-3 lg:py-1 lg:text-xs lg:font-medium lg:text-slate-500">
+              {org.name}
             </span>
-            <button className="font-semibold underline">Back to {home.name}</button>
-          </form>
-        )}
-        <main className="mx-auto w-full min-w-0 max-w-5xl px-4 pb-28 pt-5 sm:px-6 lg:px-8 lg:pb-12 lg:pt-8">{children}</main>
-      </div>
-      <BottomNav hidden={hidden} />
+          </Link>
+          <div className="ml-auto flex items-center gap-2.5">
+            {admin && <InboxLink unread={unread} />}
+            <UserMenu name={user.name} role={siteAdmin ? "Site administrator" : admin ? "Admin" : "Staff"} links={links} logout={logout} />
+          </div>
+        </div>
+        <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8">
+          <TopTabs tabs={tabs} />
+        </div>
+      </header>
+      {home && (
+        <form
+          action={closeClient}
+          className="no-print flex flex-wrap items-center justify-between gap-2 bg-amber-100 px-4 py-2 text-sm text-amber-950 sm:px-6 lg:px-8"
+        >
+          <span>
+            You have <strong>{org.name}</strong> open as site administrator. Changes you make are made in this client.
+          </span>
+          <button className="font-semibold underline">Back to {home.name}</button>
+        </form>
+      )}
+      <SubNav tabs={tabs} />
+      <main className="mx-auto w-full min-w-0 max-w-6xl px-4 pb-28 pt-5 sm:px-6 lg:px-8 lg:pb-12 lg:pt-6">{children}</main>
+      <BottomNav tabs={tabs} />
     </div>
   );
 }

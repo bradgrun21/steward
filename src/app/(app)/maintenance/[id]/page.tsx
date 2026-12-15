@@ -49,7 +49,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
   const current = focus.filter((f) => !f.workOrderId || f.workOrderId === open?.id);
   return (
     <>
-      <PageHeader title={task.title} back={{ href: "/maintenance", label: "Maintenance" }} />
+      <PageHeader title={task.title} back={{ href: "/upkeep", label: "Upkeep" }} />
       <Card className="p-5">
         <TaskForm vendors={vendors} task={task} locations={locations} assets={assets} team={team} today={today} />
       </Card>

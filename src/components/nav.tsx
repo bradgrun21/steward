@@ -2,103 +2,49 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useRef } from "react";
+import { onScreen, tabOf, type NavTab } from "@/lib/nav";
 
 const ICONS: Record<string, React.ReactNode> = {
-  dashboard: <path d="M4 13h6V4H4zm10 7h6v-9h-6zM4 20h6v-4H4zM14 4v4h6V4z" strokeLinejoin="round" />,
+  home: <path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z" strokeLinejoin="round" />,
   work: <path d="M9 5h10M9 12h10M9 19h10M4.5 5h.01M4.5 12h.01M4.5 19h.01" strokeLinecap="round" />,
-  assets: <path d="M12 3 4 7v10l8 4 8-4V7zm0 0v18M4 7l8 4 8-4" strokeLinejoin="round" />,
-  maintenance: (
+  upkeep: (
     <>
       <rect x="4" y="5" width="16" height="15" rx="2" />
       <path d="M8 3v4m8-4v4M4 10h16m-11 5 2 2 4-4" strokeLinecap="round" strokeLinejoin="round" />
     </>
   ),
+  buildings: <path d="M4 20V6l8-3 8 3v14M9 20v-5h6v5M9 9h.01M15 9h.01M9 12h.01M15 12h.01" strokeLinecap="round" strokeLinejoin="round" />,
   vendors: <path d="M3 7h11v9H3zm11 3h4l3 3v3h-7zM7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm10 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4z" strokeLinejoin="round" />,
-  thermostats: <path d="M12 4a2 2 0 0 0-2 2v7.5a4 4 0 1 0 4 0V6a2 2 0 0 0-2-2zm0 6v6" strokeLinecap="round" strokeLinejoin="round" />,
-  locations: <path d="M4 20V6l8-3 8 3v14M9 20v-5h6v5M9 9h.01M15 9h.01M9 12h.01M15 12h.01" strokeLinecap="round" strokeLinejoin="round" />,
-  compliance: <path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6zm-3 9 2 2 4-4" strokeLinecap="round" strokeLinejoin="round" />,
-  invoices: <path d="M6 3h12v18l-3-2-3 2-3-2-3 2zm3 5h6m-6 4h6m-6 4h3" strokeLinecap="round" strokeLinejoin="round" />,
-  utilities: <path d="M13 3 5 14h6l-1 7 8-11h-6z" strokeLinejoin="round" />,
-  capital: <path d="M5 20V11m7 9V4m7 16v-6M3 20h18" strokeLinecap="round" />,
-  map: <path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zm0 0v14m6-12v14" strokeLinejoin="round" />,
-  messages: <path d="M4 5h16v11H9l-5 4z" strokeLinejoin="round" />,
-  more: <path d="M5 12h.01M12 12h.01M19 12h.01" strokeLinecap="round" strokeWidth="3" />,
-  clients: <path d="M3 20V9l5-3v14m0 0V4l8 3v13m0 0v-9l5 2v7M2 20h20" strokeLinecap="round" strokeLinejoin="round" />,
-  walk: (
-    <>
-      <path d="M4 8h3l1.5-2h7L17 8h3v11H4z" strokeLinejoin="round" />
-      <circle cx="12" cy="13" r="3.2" />
-    </>
-  ),
-  settings: (
-    <>
-      <circle cx="12" cy="12" r="3" />
-      <path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1m-8.6 8.6-2.1 2.1" strokeLinecap="round" />
-    </>
-  ),
+  inbox: <path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5" strokeLinecap="round" strokeLinejoin="round" />,
 };
 
-const ITEMS: { href: string; label: string; short: string; icon: string; desktopOnly?: boolean }[] = [
-  { href: "/dashboard", label: "Dashboard", short: "Home", icon: "dashboard" },
-  { href: "/work-orders", label: "Work orders", short: "Work", icon: "work" },
-  { href: "/calendar", label: "Calendar", short: "Calendar", icon: "maintenance", desktopOnly: true },
-  { href: "/walkthroughs", label: "Walkthroughs", short: "Walk", icon: "walk" },
-  { href: "/map", label: "Map", short: "Map", icon: "map", desktopOnly: true },
-  { href: "/assets", label: "Assets", short: "Assets", icon: "assets" },
-  { href: "/maintenance", label: "Maintenance", short: "Upkeep", icon: "maintenance", desktopOnly: true },
-  { href: "/compliance", label: "Compliance", short: "Comply", icon: "compliance", desktopOnly: true },
-  { href: "/vendors", label: "Vendors", short: "Vendors", icon: "vendors", desktopOnly: true },
-  { href: "/invoices", label: "Invoices", short: "Bills", icon: "invoices", desktopOnly: true },
-  { href: "/capital", label: "Capital plan", short: "Capital", icon: "capital", desktopOnly: true },
-  { href: "/utilities", label: "Utilities", short: "Utilities", icon: "utilities", desktopOnly: true },
-  { href: "/thermostats", label: "Thermostats", short: "Temps", icon: "thermostats", desktopOnly: true },
-  { href: "/locations", label: "Locations", short: "Places", icon: "locations", desktopOnly: true },
-  { href: "/settings", label: "Settings", short: "Settings", icon: "settings", desktopOnly: true },
-];
-
-const on = (path: string, href: string) => path === href || path.startsWith(href + "/");
-
-const CLIENTS = { href: "/clients", label: "Clients", short: "Clients", icon: "clients", desktopOnly: true };
-const SETUP = { href: "/setup", label: "Setup walk", short: "Setup", icon: "walk", desktopOnly: true };
-const PRICES = { href: "/price-book", label: "Price book", short: "Prices", icon: "invoices", desktopOnly: true };
-const MESSAGES = { href: "/messages", label: "Messages", short: "Texts", icon: "messages", desktopOnly: true };
-const MORE = { href: "/more", label: "More", short: "More", icon: "more" };
-
-// A staff member's menu leaves out the screens an admin has switched off for them.
-const allowed = (hidden: string[]) => ITEMS.filter((i) => !hidden.includes(i.href.slice(1)));
-
-function Icon({ name }: { name: string }) {
+export function NavIcon({ name, className = "h-5 w-5" }: { name: string; className?: string }) {
   return (
-    <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+    <svg viewBox="0 0 24 24" className={`${className} shrink-0`} fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
       {ICONS[name]}
     </svg>
   );
 }
 
-export function SideNav({ hidden = [], siteAdmin = false, admin = false, unread = 0 }: { hidden?: string[]; siteAdmin?: boolean; admin?: boolean; unread?: number }) {
+/** The row of tabs under the top bar (computers and tablets). */
+export function TopTabs({ tabs }: { tabs: NavTab[] }) {
   const path = usePathname();
-  const base = allowed(hidden);
-  const at = base.findIndex((i) => i.href === "/vendors");
-  const main = admin ? [...base.slice(0, at + 1), MESSAGES, ...base.slice(at + 1)] : base;
-  const items = [...main, ...(siteAdmin ? [SETUP, PRICES, CLIENTS] : [])];
+  const current = tabOf(tabs, path);
   return (
-    <nav className="flex flex-col gap-1" aria-label="Main">
-      {items.map((i) => {
-        const active = path === i.href || path.startsWith(i.href + "/");
+    <nav aria-label="Main" className="hidden gap-1 lg:flex">
+      {tabs.map((t) => {
+        const active = current?.key === t.key;
         return (
           <Link
-            key={i.href}
-            href={i.href}
+            key={t.key}
+            href={t.href}
             aria-current={active ? "page" : undefined}
-            className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium ${
-              active ? "bg-brand-soft text-brand-dark" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            className={`border-b-[3px] px-3.5 pb-2.5 pt-3 text-[15px] font-semibold ${
+              active ? "border-brand text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800"
             }`}
           >
-            <Icon name={i.icon} />
-            {i.label}
-            {i.href === "/messages" && unread > 0 && (
-              <span data-unread-badge className="ml-auto rounded-full bg-brand px-2 py-0.5 text-xs font-semibold text-white">{unread}</span>
-            )}
+            {t.label}
           </Link>
         );
       })}
@@ -106,34 +52,133 @@ export function SideNav({ hidden = [], siteAdmin = false, admin = false, unread 
   );
 }
 
-export function BottomNav({ hidden = [] }: { hidden?: string[] }) {
+/** The screens inside the current tab, as small buttons. Hidden when the tab has only one screen. */
+export function SubNav({ tabs }: { tabs: NavTab[] }) {
   const path = usePathname();
-  // On a phone the bottom bar shows the everyday screens; the rest are under More.
-  const PHONE = [...allowed(hidden).filter((i) => !i.desktopOnly), MORE];
+  const current = tabOf(tabs, path);
+  if (!current || current.screens.length < 2) return null;
+  return (
+    <nav aria-label={current.label} className="no-print mx-auto flex w-full max-w-6xl gap-2 overflow-x-auto px-4 pt-4 sm:px-6 lg:px-8">
+      {current.screens.map((s) => {
+        const active = onScreen(path, s);
+        return (
+          <Link
+            key={s.href}
+            href={s.href}
+            aria-current={active ? "page" : undefined}
+            className={`shrink-0 rounded-full border px-3.5 py-1.5 text-sm font-semibold ${
+              active ? "border-brand bg-brand text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            }`}
+          >
+            {s.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+/** The same tabs along the bottom of a phone. */
+export function BottomNav({ tabs }: { tabs: NavTab[] }) {
+  const path = usePathname();
+  const current = tabOf(tabs, path);
   return (
     <nav
       aria-label="Main"
       className="no-print fixed inset-x-0 bottom-0 z-20 flex border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden"
     >
-      {PHONE.map((i) => {
-        const active =
-          i.href === "/more"
-            ? on(path, "/more") || on(path, "/messages") || on(path, "/clients") || on(path, "/setup") || on(path, "/price-book") || ITEMS.some((x) => x.desktopOnly && on(path, x.href))
-            : on(path, i.href);
+      {tabs.map((t) => {
+        const active = current?.key === t.key;
         return (
           <Link
-            key={i.href}
-            href={i.href}
+            key={t.key}
+            href={t.href}
             aria-current={active ? "page" : undefined}
-            className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 px-1 py-2 text-[11px] font-medium ${
-              active ? "text-brand" : "text-slate-500"
-            }`}
+            className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 px-1 py-2 text-[11px] font-medium ${active ? "text-brand" : "text-slate-500"}`}
           >
-            <Icon name={i.icon} />
-            <span className="truncate">{i.short}</span>
+            <NavIcon name={t.icon} />
+            <span className="truncate">{t.label}</span>
           </Link>
         );
       })}
     </nav>
+  );
+}
+
+/** Messages, as an inbox icon with the number of unread texts. */
+export function InboxLink({ unread }: { unread: number }) {
+  const path = usePathname();
+  const active = path === "/messages" || path.startsWith("/messages/");
+  return (
+    <Link
+      href="/messages"
+      aria-label={unread ? `Messages, ${unread} unread` : "Messages"}
+      aria-current={active ? "page" : undefined}
+      className={`relative grid h-10 w-10 place-items-center rounded-full ${active ? "bg-brand-soft text-brand-dark" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}`}
+    >
+      <NavIcon name="inbox" />
+      {unread > 0 && (
+        <span data-unread-badge className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full border-2 border-white bg-red-600 px-1 text-[11px] font-bold text-white">
+          {unread}
+        </span>
+      )}
+    </Link>
+  );
+}
+
+/** Your initials: the things you open rarely, and signing out. */
+export function UserMenu({
+  name,
+  role,
+  links,
+  logout,
+}: {
+  name: string;
+  role: string;
+  links: { href: string; label: string }[];
+  logout: () => Promise<void>;
+}) {
+  const path = usePathname();
+  const ref = useRef<HTMLDetailsElement>(null);
+  // close after moving to another screen, or when clicking elsewhere
+  useEffect(() => {
+    if (ref.current) ref.current.open = false;
+  }, [path]);
+  useEffect(() => {
+    const close = (e: MouseEvent) => {
+      if (ref.current?.open && !ref.current.contains(e.target as Node)) ref.current.open = false;
+    };
+    document.addEventListener("click", close);
+    return () => document.removeEventListener("click", close);
+  }, []);
+  const initials = name
+    .split(/\s+/)
+    .map((p) => p[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+  return (
+    <details ref={ref} className="relative" data-user-menu>
+      <summary
+        aria-label={`${name}: settings and sign out`}
+        className="grid h-10 w-10 cursor-pointer list-none place-items-center rounded-full bg-brand text-sm font-bold text-white [&::-webkit-details-marker]:hidden"
+      >
+        {initials}
+      </summary>
+      <div className="absolute right-0 top-12 z-30 w-56 rounded-xl border border-slate-200 bg-white p-1.5 text-sm shadow-xl">
+        <p className="px-3 pb-1 pt-2 text-xs text-slate-500">
+          <span className="block truncate font-semibold text-slate-800">{name}</span>
+          {role}
+        </p>
+        {links.map((l) => (
+          <Link key={l.href} href={l.href} className="block rounded-lg px-3 py-2 font-medium text-slate-700 hover:bg-slate-100">
+            {l.label}
+          </Link>
+        ))}
+        <form action={logout} className="mt-1 border-t border-slate-100 pt-1">
+          <button className="block w-full rounded-lg px-3 py-2 text-left font-medium text-slate-700 hover:bg-slate-100">Sign out</button>
+        </form>
+      </div>
+    </details>
   );
 }

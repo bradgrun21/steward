@@ -1,52 +1,87 @@
 import Link from "next/link";
-import { and, asc, count, eq, inArray, isNull, lt } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, lt, lte } from "drizzle-orm";
+import { NavIcon } from "@/components/nav";
 import { WorkOrderList } from "@/components/work-order-list";
 import { Card, Empty, PageHeader, buttonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { ACTIVE_STATUSES } from "@/lib/constants";
-import { describeInterval, dueLabel, formatDate, todayIn } from "@/lib/dates";
+import { addDays, describeInterval, dueLabel, formatDate, todayIn } from "@/lib/dates";
+import { navFor } from "@/lib/nav";
 import { listWorkOrders } from "@/lib/work-order-list";
 import { generateDueMaintenance } from "@/lib/work-orders";
 
-export const metadata = { title: "Dashboard" };
+export const metadata = { title: "Home" };
 
-const { workOrders, pmTasks, assets } = schema;
+const { workOrders, pmTasks, assets, locations, vendors, smsMessages } = schema;
+
+function TileLink({ href, label, value, alert }: { href: string; label: string; value?: string; alert?: boolean }) {
+  return (
+    <Link href={href} className="flex items-center justify-between gap-2 border-t border-slate-100 py-2 text-sm font-semibold text-brand hover:underline">
+      {label}
+      {value && <span className={`font-medium ${alert ? "text-red-700" : "text-slate-500"}`}>{value}</span>}
+    </Link>
+  );
+}
 
 export default async function Dashboard() {
-  const { org, user } = await requireSession();
+  const { org, user, hidden, siteAdmin } = await requireSession();
   await generateDueMaintenance(org, await baseUrl());
   const db = await getDb();
   const today = todayIn(org.timezone);
+  const admin = user.role === "admin";
   const active = and(eq(workOrders.orgId, org.id), inArray(workOrders.status, ACTIVE_STATUSES));
+  const tasksLive = and(eq(pmTasks.orgId, org.id), eq(pmTasks.active, true));
+  const n = async (q: Promise<{ n: number }[]>) => (await q)[0].n;
 
-  const [[open], [urgent], [overdue], [unassigned], [assetCount], attention, upcoming] = await Promise.all([
-    db.select({ n: count() }).from(workOrders).where(active),
-    db.select({ n: count() }).from(workOrders).where(and(active, inArray(workOrders.priority, ["urgent", "high"]))),
-    db.select({ n: count() }).from(workOrders).where(and(active, lt(workOrders.dueDate, today))),
-    org.requireApproval
-      ? db.select({ n: count() }).from(workOrders).where(and(active, eq(workOrders.approvalStatus, "pending")))
-      : db.select({ n: count() }).from(workOrders).where(and(active, isNull(workOrders.assignedToId))),
-    db.select({ n: count() }).from(assets).where(eq(assets.orgId, org.id)),
-    listWorkOrders(org.id, { view: "active", limit: 8 }),
-    db
-      .select()
-      .from(pmTasks)
-      .where(and(eq(pmTasks.orgId, org.id), eq(pmTasks.active, true)))
-      .orderBy(asc(pmTasks.nextDueDate))
-      .limit(6),
-  ]);
+  const [open, urgent, overdue, waiting, review, unread, assetCount, placeCount, vendorCount, taskCount, codeCount, taskOverdue, taskSoon, attention, upcoming] =
+    await Promise.all([
+      n(db.select({ n: count() }).from(workOrders).where(active)),
+      n(db.select({ n: count() }).from(workOrders).where(and(active, inArray(workOrders.priority, ["urgent", "high"])))),
+      n(db.select({ n: count() }).from(workOrders).where(and(active, lt(workOrders.dueDate, today)))),
+      org.requireApproval
+        ? n(db.select({ n: count() }).from(workOrders).where(and(active, eq(workOrders.approvalStatus, "pending"))))
+        : n(db.select({ n: count() }).from(workOrders).where(and(active, isNull(workOrders.assignedToId)))),
+      n(db.select({ n: count() }).from(workOrders).where(and(active, eq(workOrders.vendorStatus, "completed")))),
+      admin
+        ? n(db.select({ n: count() }).from(smsMessages).where(and(eq(smsMessages.orgId, org.id), eq(smsMessages.direction, "in"), isNull(smsMessages.readAt))))
+        : 0,
+      n(db.select({ n: count() }).from(assets).where(eq(assets.orgId, org.id))),
+      n(db.select({ n: count() }).from(locations).where(eq(locations.orgId, org.id))),
+      n(db.select({ n: count() }).from(vendors).where(and(eq(vendors.orgId, org.id), eq(vendors.active, true)))),
+      n(db.select({ n: count() }).from(pmTasks).where(tasksLive)),
+      n(db.select({ n: count() }).from(pmTasks).where(and(tasksLive, eq(pmTasks.compliance, true)))),
+      n(db.select({ n: count() }).from(pmTasks).where(and(tasksLive, lt(pmTasks.nextDueDate, today)))),
+      n(db.select({ n: count() }).from(pmTasks).where(and(tasksLive, lte(pmTasks.nextDueDate, addDays(today, 30))))),
+      listWorkOrders(org.id, { view: "active", limit: 8 }),
+      db.select().from(pmTasks).where(tasksLive).orderBy(asc(pmTasks.nextDueDate)).limit(6),
+    ]);
 
+  const tabs = navFor({ hidden, siteAdmin });
+  const can = (href: string) => tabs.some((t) => t.screens.some((s) => s.href === href));
+  // what is waiting on this person, most pressing first
   const stats = [
-    { label: "Open work orders", value: open.n, href: "/work-orders" },
-    { label: "Urgent or high", value: urgent.n, href: "/work-orders", alert: urgent.n > 0 },
-    { label: "Overdue", value: overdue.n, href: "/work-orders", alert: overdue.n > 0 },
     org.requireApproval
-      ? { label: "Need your approval", value: unassigned.n, href: "/work-orders?view=approval", alert: unassigned.n > 0 }
-      : { label: "Unassigned", value: unassigned.n, href: "/work-orders" },
-  ];
-  const fresh = open.n === 0 && assetCount.n === 0 && upcoming.length === 0;
+      ? { label: admin ? "to approve" : "waiting for approval", value: waiting, href: "/work-orders?view=approval", hot: waiting > 0, show: can("/work-orders") }
+      : { label: "not assigned to anyone", value: waiting, href: "/work-orders", hot: false, show: can("/work-orders") },
+    { label: unread === 1 ? "unread text" : "unread texts", value: unread, href: "/messages", hot: unread > 0, show: admin },
+    { label: review === 1 ? "job ready to review" : "jobs ready to review", value: review, href: "/work-orders", hot: review > 0, show: can("/work-orders") },
+    { label: "urgent or high priority", value: urgent, href: "/work-orders", hot: false, alert: urgent > 0, show: can("/work-orders") && !admin },
+    { label: "upkeep tasks due in 30 days", value: taskSoon, href: "/upkeep?show=soon", hot: false, alert: taskOverdue > 0, show: can("/upkeep") },
+  ].filter((s) => s.show);
+  const COUNT: Record<string, string> = {
+    "/work-orders": `${open} open${overdue ? `, ${overdue} overdue` : ""}`,
+    "/locations": String(placeCount),
+    "/assets": String(assetCount),
+    "/vendors": String(vendorCount),
+  };
+  const HINT: Record<string, string> = {
+    work: "Everything open right now",
+    buildings: "Places and what is in them",
+    vendors: "Who does the work, and what it costs",
+  };
+  const fresh = open === 0 && assetCount === 0 && upcoming.length === 0;
 
   return (
     <>
@@ -54,20 +89,47 @@ export default async function Dashboard() {
         title={`Hello, ${user.name.split(" ")[0]}`}
         subtitle={org.name}
         action={
-          <Link href="/work-orders/new" className={buttonClass}>
-            New work order
-          </Link>
+          can("/work-orders") && (
+            <Link href="/work-orders/new" className={buttonClass}>
+              New work order
+            </Link>
+          )
         }
       />
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {stats.map((s) => (
-          <Link key={s.label} href={s.href}>
-            <Card className="p-4 hover:border-slate-300">
-              <p className={`text-3xl font-bold tabular-nums ${s.alert ? "text-red-700" : "text-slate-900"}`}>{s.value}</p>
-              <p className="mt-1 text-sm text-slate-500">{s.label}</p>
+      {stats.length > 0 && (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-needs-you>
+          {stats.map((s) => (
+            <Link key={s.label} href={s.href}>
+              <Card className={`h-full p-4 hover:border-slate-300 ${s.hot ? "!border-amber-400 !bg-amber-50" : ""}`}>
+                <p className={`text-3xl font-bold tabular-nums ${s.alert ? "text-red-700" : "text-slate-900"}`}>{s.value}</p>
+                <p className="mt-1 text-sm text-slate-600">{s.label}</p>
+              </Card>
+            </Link>
+          ))}
+        </div>
+      )}
+
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-tiles>
+        {tabs
+          .filter((t) => t.key !== "home")
+          .map((t) => (
+            <Card key={t.key} className="p-4">
+              <Link href={t.href} className="flex items-center gap-2.5 text-base font-bold text-slate-900 hover:underline" data-tile={t.key}>
+                <span className="text-brand"><NavIcon name={t.icon} className="h-6 w-6" /></span>
+                {t.label}
+              </Link>
+              <p className="mb-2 mt-0.5 text-xs text-slate-500">{t.key === "upkeep" ? "Recurring tasks and inspections" : HINT[t.key]}</p>
+              {t.key === "upkeep" ? (
+                <>
+                  <TileLink href="/upkeep" label="All tasks" value={String(taskCount)} />
+                  {!hidden.includes("compliance") && !hidden.includes("maintenance") && <TileLink href="/upkeep?show=code" label="Required by code" value={String(codeCount)} />}
+                  <TileLink href="/upkeep?show=overdue" label="Overdue" value={String(taskOverdue)} alert={taskOverdue > 0} />
+                </>
+              ) : (
+                t.screens.map((s) => <TileLink key={s.href} href={s.href} label={s.label} value={COUNT[s.href]} />)
+              )}
             </Card>
-          </Link>
-        ))}
+          ))}
       </div>
 
       {fresh && (
@@ -104,8 +166,8 @@ export default async function Dashboard() {
         </section>
         <section className="min-w-0 lg:col-span-2">
           <div className="mb-2 flex items-baseline justify-between">
-            <h2 className="font-semibold text-slate-900">Upcoming maintenance</h2>
-            <Link href="/maintenance" className="text-sm font-medium text-brand hover:underline">Schedule</Link>
+            <h2 className="font-semibold text-slate-900">Upcoming upkeep</h2>
+            <Link href="/upkeep" className="text-sm font-medium text-brand hover:underline">Schedule</Link>
           </div>
           {upcoming.length ? (
             <Card className="divide-y divide-slate-100">

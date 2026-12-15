@@ -82,9 +82,8 @@ export default async function FileWalkPage({ params }: { params: Promise<{ id: s
       {done > 0 && (
         <p className="mb-4 max-w-2xl rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900" data-filed-summary>
           Already filed from this walk: {done}. See them in{" "}
-          <Link href="/assets" className="font-semibold underline">Assets</Link>,{" "}
-          <Link href="/maintenance" className="font-semibold underline">Maintenance</Link>,{" "}
-          <Link href="/compliance" className="font-semibold underline">Compliance</Link>
+          <Link href="/assets" className="font-semibold underline">Assets</Link> and{" "}
+          <Link href="/upkeep" className="font-semibold underline">Upkeep</Link>
           {filedFindings > 0 && (
             <>
               {" "}and the{" "}
@@ -109,13 +108,13 @@ export default async function FileWalkPage({ params }: { params: Promise<{ id: s
 
         <Group
           title="Recurring tasks"
-          hint="Inspections and upkeep, with the next due date worked out from when each was last done. Ones required by code go on Compliance; the rest on Maintenance."
+          hint="Inspections and upkeep, with the next due date worked out from when each was last done. They all go on the Upkeep screen; ones required by code are marked."
           count={plan.tasks.length}
         >
           {plan.tasks.map((t) => (
             <Row key={t.key} name="task" value={t.key} filed={t.filed} checked={!t.optional}>
               <span className="font-semibold">{t.title}</span>{" "}
-              <span className="text-slate-500">· {describeInterval(t.intervalValue, t.intervalUnit)} · {t.compliance ? "Compliance" : "Maintenance"}</span>
+              <span className="text-slate-500">· {describeInterval(t.intervalValue, t.intervalUnit)} · {t.compliance ? "Required by code" : "Routine"}</span>
               <span className="block text-slate-600">
                 {t.dateUnknown ? (
                   <span className="font-medium text-amber-800">Last date unknown, so it is due today</span>

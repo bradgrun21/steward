@@ -57,7 +57,7 @@ export default async function WorkOrdersPage({
   if (board) {
     return (
       // the board uses the full width of the screen, not the usual narrow column
-      <div className="lg:relative lg:left-1/2 lg:w-[calc(100vw-15rem-5rem)] lg:-translate-x-1/2">
+      <div className="lg:relative lg:left-1/2 lg:w-[calc(100vw-4rem)] lg:-translate-x-1/2">
         {header}
         <Board data={await boardData(org.id)} today={today} admin={user.role === "admin"} />
       </div>

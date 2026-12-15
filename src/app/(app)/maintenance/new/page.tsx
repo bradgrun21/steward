@@ -24,7 +24,7 @@ export default async function NewTask({ searchParams }: { searchParams: Promise<
       <PageHeader
         title={inspection ? "Add required inspection" : "Add recurring task"}
         subtitle={template ? "Check the schedule and set when it's next due." : undefined}
-        back={inspection ? { href: "/compliance", label: "Compliance" } : { href: "/maintenance", label: "Maintenance" }}
+        back={inspection ? { href: "/upkeep?show=code", label: "Upkeep" } : { href: "/upkeep", label: "Upkeep" }}
       />
       <Card className="p-5">
         <TaskForm vendors={vendors} locations={locations} assets={assets} team={team} presetAssetId={sp.asset} preset={preset} today={todayIn(org.timezone)} />

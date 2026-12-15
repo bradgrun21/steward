@@ -64,7 +64,7 @@ export async function saveTask(id: string | null, _prev: ActionState, fd: FormDa
     await db.insert(pmTasks).values({ ...values, orgId: org.id });
   }
   revalidatePath("/", "layout");
-  redirect(values.compliance ? "/compliance" : "/maintenance");
+  redirect(values.compliance ? "/upkeep?show=code" : "/upkeep");
 }
 
 /** Opens the work order for a scheduled task today instead of waiting for its due date. */
@@ -107,5 +107,5 @@ export async function deleteTask(id: string) {
   const db = await getDb();
   await db.delete(pmTasks).where(and(eq(pmTasks.id, id), eq(pmTasks.orgId, org.id)));
   revalidatePath("/", "layout");
-  redirect("/maintenance");
+  redirect("/upkeep");
 }
