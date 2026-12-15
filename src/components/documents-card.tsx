@@ -3,7 +3,7 @@ import type { Document, InvoiceLine, WorkOrder } from "@/db/schema";
 import { formatDate } from "@/lib/dates";
 import { dollars } from "@/lib/money";
 import { ActionForm, Submit } from "./action-form";
-import { LineUnits } from "./line-units";
+import { InvoiceLinesEditor } from "./invoice-lines-editor";
 import { Card, Field, inputClass } from "./ui";
 import type { Unit } from "./unit-picker";
 
@@ -22,7 +22,7 @@ export function DocumentsCard({
 }: {
   wo: WorkOrder;
   docs: Document[];
-  lines?: (InvoiceLine & { unit?: string | null; units?: { id: string; name: string }[] })[];
+  lines?: (InvoiceLine & { unit?: string | null; units?: { id: string; name: string; shareCents?: number | null }[] })[];
   needsReport: boolean;
   today: string;
   /** every unit, given when this person may change which units a line is for */
@@ -72,15 +72,13 @@ export function DocumentsCard({
                           {l.units.map((u) => (
                             <a key={u.id} href={`/assets/${u.id}`} className="rounded-full bg-sky-50 px-2 py-0.5 font-medium text-sky-900 hover:underline">
                               {u.name}
+                              {u.shareCents != null && <span className="ml-1 font-normal text-sky-800">{dollars(u.shareCents)}</span>}
                             </a>
                           ))}
                         </span>
                       </details>
                     )}
                     {l.detail && <span className="mt-0.5 block text-xs text-slate-500">{l.detail}</span>}
-                    {allUnits && (
-                      <LineUnits lineId={l.id} units={allUnits} initial={l.units?.length ? l.units.map((u) => u.id) : l.assetId ? [l.assetId] : []} />
-                    )}
                   </td>
                   <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums text-slate-600">{l.quantity ?? ""}</td>
                   <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums text-slate-600">{l.unitCents !== null ? dollars(l.unitCents) : ""}</td>
@@ -90,6 +88,33 @@ export function DocumentsCard({
             </tbody>
           </table>
         </div>
+      )}
+      {allUnits && wo.invoiceAmount !== null && (
+        <InvoiceLinesEditor
+          key={lines.map((l) => [l.id, l.description, l.amountCents, l.assetId, ...(l.units ?? []).flatMap((u) => [u.id, u.shareCents])].join()).join("|") + wo.invoiceCents}
+          workOrderId={wo.id}
+          total={((wo.invoiceCents ?? wo.invoiceAmount * 100) / 100).toFixed(2)}
+          units={allUnits}
+          initial={lines.map((l) => {
+            const ids = l.units?.length ? l.units.map((u) => u.id) : l.assetId ? [l.assetId] : [];
+            const money = (c: number | null) => (c === null ? "" : (c / 100).toFixed(2));
+            // an even split needs no amounts of its own
+            const each = l.units?.length && l.amountCents !== null ? Math.floor(l.amountCents / l.units.length) : null;
+            const uneven = !!l.units?.some((u) => u.shareCents != null && each !== null && Math.abs(u.shareCents - each) > 1);
+            return {
+              id: l.id,
+              description: l.description,
+              detail: l.detail ?? "",
+              quantity: l.quantity === null ? "" : String(l.quantity),
+              unit: money(l.unitCents),
+              amount: money(l.amountCents),
+              assetId: ids.length === 1 ? ids[0] : "",
+              assetIds: ids,
+              unitName: "",
+              shares: uneven ? Object.fromEntries(l.units!.map((u) => [u.id, money(u.shareCents ?? 0)])) : undefined,
+            };
+          })}
+        />
       )}
       {needsReport && !hasReport && (
         <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">

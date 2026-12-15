@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { discardBillFile, readBills, saveBill, type BillItem, type BillRow } from "@/app/actions/invoice-upload";
+import { discardBillFile, discardInbound, readBills, readInbound, saveBill, type BillRow } from "@/app/actions/invoice-upload";
 import { ASSET_CATEGORIES } from "@/lib/constants";
 import type { BillTarget } from "@/lib/invoices";
 import { shrink } from "./photo-input";
-import { UnitPicker, type Unit } from "./unit-picker";
+import { Items } from "./bill-items";
+import type { Unit } from "./unit-picker";
 import { Field, buttonClass, inputClass, secondaryButtonClass } from "./ui";
 
 type Line = BillRow & {
@@ -18,72 +19,45 @@ type Line = BillRow & {
   state: "ready" | "saving" | "saved";
   error: string | null;
   saved?: { id: string; number: number };
+  /** set when the file came in by email rather than being chosen here */
+  inboundId?: string;
 };
+export type Emailed = { id: string; filename: string; from: string | null; subject: string | null; received: string };
 type Waiting = { key: number; filename: string; error: string | null };
 
 let nextKey = 1;
 
 const toNumber = (s: string) => (s.trim() ? Number(s.replace(/[$,\s]/g, "")) : NaN);
-const cell = "w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm";
-
-/** The bill's line items as the vendor wrote them, editable before saving. */
-function Items({ items, total, assets, onChange }: { items: BillItem[]; total: string; assets: Unit[]; onChange: (items: BillItem[]) => void }) {
-  const set = (i: number, patch: Partial<BillItem>) => onChange(items.map((it, j) => (j === i ? { ...it, ...patch } : it)));
-  const sum = items.reduce((s, it) => s + (Number.isFinite(toNumber(it.amount)) ? toNumber(it.amount) : 0), 0);
-  const off = items.length > 0 && Number.isFinite(toNumber(total)) && Math.abs(sum - toNumber(total)) > 0.005;
-  return (
-    <details open={items.length > 0} className="mt-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-      <summary className="cursor-pointer text-sm font-medium text-brand">Line items ({items.length})</summary>
-      <div className="mt-2 space-y-3">
-        {items.map((it, i) => (
-          <div key={i} data-item className="grid gap-2 border-b border-slate-200 pb-3 sm:grid-cols-[1fr_4.5rem_6.5rem_6.5rem_auto] sm:items-start">
-            <div className="space-y-1">
-              <input aria-label="Line description" value={it.description} onChange={(e) => set(i, { description: e.target.value })} maxLength={300} className={cell} />
-              {assets.length > 0 && (
-                <UnitPicker
-                  units={assets}
-                  value={it.assetIds ?? (it.assetId ? [it.assetId] : [])}
-                  onChange={(ids) => set(i, { assetIds: ids, assetId: ids.length === 1 ? ids[0] : "" })}
-                  hint={it.unitName ? `The bill says “${it.unitName}”. Pick the unit if it's in your list.` : undefined}
-                />
-              )}
-              <textarea aria-label="Line detail" value={it.detail} onChange={(e) => set(i, { detail: e.target.value })} maxLength={1000} rows={it.detail.length > 90 ? 2 : 1} placeholder="Detail (optional)" className={`${cell} text-xs text-slate-600`} />
-            </div>
-            <input aria-label="Quantity" value={it.quantity} onChange={(e) => set(i, { quantity: e.target.value })} inputMode="decimal" placeholder="Qty" className={`${cell} text-right`} />
-            <input aria-label="Price each" value={it.unit} onChange={(e) => set(i, { unit: e.target.value })} inputMode="decimal" placeholder="Each" className={`${cell} text-right`} />
-            <input aria-label="Line amount" value={it.amount} onChange={(e) => set(i, { amount: e.target.value })} inputMode="decimal" placeholder="Amount" className={`${cell} text-right`} />
-            <button type="button" onClick={() => onChange(items.filter((_, j) => j !== i))} className="justify-self-start py-1.5 text-sm font-medium text-red-700 hover:underline" aria-label={`Remove line ${i + 1}`}>
-              Remove
-            </button>
-          </div>
-        ))}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-          <button type="button" onClick={() => onChange([...items, { description: "", detail: "", quantity: "", unit: "", amount: "", assetId: "", unitName: "" }])} className="font-medium text-brand hover:underline">
-            Add a line
-          </button>
-          {items.length > 0 && (
-            <span data-sum className={off ? "font-semibold text-amber-800" : "text-slate-600"}>
-              Lines add up to ${sum.toFixed(2)}
-              {off && `, but the amount above is $${toNumber(total).toFixed(2)}`}
-            </span>
-          )}
-        </div>
-      </div>
-    </details>
-  );
-}
 
 /**
  * Upload many invoice PDFs or pictures at once. Each is read into a line to
  * check, then recorded on a work order or as a new finished one.
  */
-export function InvoiceBulk({ targets, vendors, assets, ai, trades = ASSET_CATEGORIES }: { targets: BillTarget[]; vendors: string[]; assets: Unit[]; ai: boolean; trades?: string[] }) {
+export function InvoiceBulk({
+  targets,
+  vendors,
+  assets,
+  ai,
+  trades = ASSET_CATEGORIES,
+  emailed = [],
+}: {
+  targets: BillTarget[];
+  vendors: string[];
+  assets: Unit[];
+  ai: boolean;
+  trades?: string[];
+  /** files that came in by email and are waiting to be checked */
+  emailed?: Emailed[];
+}) {
   const input = useRef<HTMLInputElement>(null);
   const [lines, setLines] = useState<Line[]>([]);
   const [waiting, setWaiting] = useState<Waiting[]>([]);
   const [busy, setBusy] = useState(false);
   const [inBooks, setInBooks] = useState(false);
-  const queue = useRef<{ key: number; file: File }[]>([]);
+  const queue = useRef<{ key: number; file?: File; emailed?: Emailed }[]>([]);
+  // emailed files that are being checked, saved or thrown away in this visit
+  const [taken, setTaken] = useState<string[]>([]);
+  const inbox = emailed.filter((e) => !taken.includes(e.id));
   const running = useRef(false);
 
   // leaving with unsaved lines would lose the typing
@@ -99,23 +73,29 @@ export function InvoiceBulk({ targets, vendors, assets, ai, trades = ASSET_CATEG
     if (running.current) return;
     running.current = true;
     while (queue.current.length) {
-      const { key, file } = queue.current.shift()!;
+      const { key, file, emailed: mail } = queue.current.shift()!;
       let problem: string | null = null;
       try {
-        const fd = new FormData();
-        fd.set("file", await shrink(file, 2200));
-        const result = await readBills(fd);
+        let result;
+        if (mail) result = await readInbound(mail.id);
+        else {
+          const fd = new FormData();
+          fd.set("file", await shrink(file!, 2200));
+          result = await readBills(fd);
+        }
         if ("error" in result) problem = result.error;
         else {
-          const view = URL.createObjectURL(file);
+          const { storedName, filename, message } = result;
+          const view = mail ? `/invoices/inbound/${mail.id}` : URL.createObjectURL(file!);
           setLines((ls) => [
             ...ls,
-            ...result.rows.map((r) => ({ ...r, key: nextKey++, storedName: result.storedName, filename: result.filename, view, message: result.message, state: "ready" as const, error: null })),
+            ...result.rows.map((r) => ({ ...r, key: nextKey++, storedName, filename, view, message, state: "ready" as const, error: null, inboundId: mail?.id })),
           ]);
         }
       } catch {
-        problem = "This file didn't upload. Check your connection and add it again.";
+        problem = mail ? "This file couldn't be opened. Check your connection and try again." : "This file didn't upload. Check your connection and add it again.";
       }
+      if (problem && mail) setTaken((t) => t.filter((id) => id !== mail.id));
       setWaiting((ws) => (problem ? ws.map((w) => (w.key === key ? { ...w, error: problem } : w)) : ws.filter((w) => w.key !== key)));
     }
     running.current = false;
@@ -129,6 +109,20 @@ export function InvoiceBulk({ targets, vendors, assets, ai, trades = ASSET_CATEG
     setWaiting((ws) => [...ws, ...added.map((a) => ({ key: a.key, filename: a.file.name, error: null }))]);
     if (input.current) input.current.value = "";
     void work();
+  }
+
+  function check(files: Emailed[]) {
+    const added = files.map((emailed) => ({ key: nextKey++, emailed }));
+    queue.current.push(...added);
+    setTaken((t) => [...t, ...files.map((f) => f.id)]);
+    setWaiting((ws) => [...ws, ...added.map((a) => ({ key: a.key, filename: a.emailed.filename, error: null }))]);
+    void work();
+  }
+
+  function discard(file: Emailed) {
+    if (!window.confirm(`Throw away ${file.filename}? It hasn't been recorded.`)) return;
+    setTaken((t) => [...t, file.id]);
+    void discardInbound(file.id);
   }
 
   const edit = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -157,14 +151,17 @@ export function InvoiceBulk({ targets, vendors, assets, ai, trades = ASSET_CATEG
   function remove(line: Line) {
     const others = lines.some((l) => l.key !== line.key && l.storedName === line.storedName);
     setLines((ls) => ls.filter((l) => l.key !== line.key));
-    if (!others) void discardBillFile(line.storedName);
+    // an emailed file goes back to the waiting list instead of being deleted
+    if (line.inboundId) {
+      if (!others) setTaken((t) => t.filter((id) => id !== line.inboundId));
+    } else if (!others) void discardBillFile(line.storedName);
   }
 
   const ready = lines.filter((l) => l.state === "ready").length;
   const saved = lines.filter((l) => l.state === "saved").length;
   const reading = waiting.filter((w) => !w.error).length;
   // a work order can only take one bill, so hide ones other lines already chose
-  const taken = (line: Line) => new Set(lines.filter((l) => l.key !== line.key && l.attachTo).map((l) => l.attachTo));
+  const takenBy = (line: Line) => new Set(lines.filter((l) => l.key !== line.key && l.attachTo).map((l) => l.attachTo));
 
   return (
     <div className="space-y-4">
@@ -184,12 +181,45 @@ export function InvoiceBulk({ targets, vendors, assets, ai, trades = ASSET_CATEG
         </p>
       </div>
 
+      {inbox.length > 0 && (
+        <section data-emailed className="rounded-xl border border-sky-200 bg-sky-50/60 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold text-slate-900">
+              From email <span className="font-normal text-slate-600">· {inbox.length} waiting</span>
+            </h2>
+            <button type="button" data-check-all onClick={() => check(inbox)} className={secondaryButtonClass}>
+              {inbox.length === 1 ? "Check it" : `Check all ${inbox.length}`}
+            </button>
+          </div>
+          <ul className="mt-3 divide-y divide-sky-100 rounded-lg border border-sky-100 bg-white">
+            {inbox.map((f) => (
+              <li key={f.id} data-emailed-file className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2 text-sm">
+                <span className="min-w-0 flex-1">
+                  <a href={`/invoices/inbound/${f.id}`} target="_blank" rel="noreferrer" className="block truncate font-medium text-brand hover:underline">
+                    {f.filename}
+                  </a>
+                  <span className="block truncate text-xs text-slate-500">{[f.from, f.subject, f.received].filter(Boolean).join(" · ")}</span>
+                </span>
+                <span className="flex shrink-0 gap-4">
+                  <button type="button" onClick={() => check([f])} className="font-medium text-brand hover:underline">
+                    Check
+                  </button>
+                  <button type="button" onClick={() => discard(f)} className="font-medium text-red-700 hover:underline">
+                    Discard
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {waiting.length > 0 && (
         <ul className="space-y-1 text-sm" aria-live="polite">
           {waiting.map((w, i) => (
             <li key={w.key} className={`flex items-center justify-between gap-3 rounded-lg px-3 py-2 ${w.error ? "bg-red-50 text-red-800" : "bg-slate-100 text-slate-600"}`}>
               <span className="min-w-0 truncate">
-                <span className="font-medium">{w.filename}</span>: {w.error ?? (i === waiting.findIndex((x) => !x.error) ? (ai ? "reading…" : "uploading…") : "waiting")}
+                <span className="font-medium">{w.filename}</span>: {w.error ?? (i === waiting.findIndex((x) => !x.error) ? (ai ? "reading…" : "opening…") : "waiting")}
               </span>
               {w.error && (
                 <button type="button" onClick={() => setWaiting((ws) => ws.filter((x) => x.key !== w.key))} className="shrink-0 font-medium hover:underline">
@@ -202,7 +232,7 @@ export function InvoiceBulk({ targets, vendors, assets, ai, trades = ASSET_CATEG
       )}
 
       {lines.map((l) => {
-        const used = taken(l);
+        const used = takenBy(l);
         const done = l.state === "saved";
         return (
           <fieldset key={l.key} disabled={l.state !== "ready"} data-line className={`rounded-xl border bg-white p-4 shadow-sm ${done ? "border-emerald-200 bg-emerald-50/40" : "border-slate-200"}`}>

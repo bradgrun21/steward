@@ -13,7 +13,7 @@ import { dollars } from "@/lib/money";
 import { aiConfigured } from "@/lib/nameplate";
 import { documentExists, readDocument, removeStored, saveDocument } from "@/lib/uploads";
 
-const { organizations, workOrders, workOrderEvents, vendors, documents, invoiceLines, invoiceLineAssets, assets } = schema;
+const { organizations, workOrders, workOrderEvents, vendors, documents, invoiceLines, invoiceLineAssets, assets, inboundFiles } = schema;
 
 const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
@@ -48,6 +48,10 @@ export type BillItem = {
   assetIds?: string[];
   /** what the bill called the equipment, shown when no asset matched */
   unitName: string;
+  /** each unit's own amount, when the line is not split evenly */
+  shares?: Record<string, string>;
+  /** the saved line this is, when a recorded bill is being edited */
+  id?: string;
 };
 
 /**
@@ -93,9 +97,37 @@ export async function readBills(fd: FormData): Promise<BillFile> {
     return { error: (e as Error).message };
   }
   if (!file) return { error: "That file was empty." };
-  const base = { storedName: file.storedName, filename: file.filename };
+  return readStoredBill(org.id, { storedName: file.storedName, filename: file.filename });
+}
+
+/** Reads a file that came in by email, ready to check like an uploaded one. */
+export async function readInbound(id: string): Promise<BillFile> {
+  const { org } = await requireAdmin();
+  if (!/^[0-9a-f-]{36}$/.test(id)) return { error: "That file is no longer waiting." };
+  if (await rateLimited("bills", 300, 60 * 60 * 1000)) return { error: "That's a lot of files in one hour. Try again shortly." };
+  const db = await getDb();
+  const [f] = await db.select().from(inboundFiles).where(and(eq(inboundFiles.id, id), eq(inboundFiles.orgId, org.id), eq(inboundFiles.status, "new")));
+  if (!f) return { error: "That file is no longer waiting." };
+  return readStoredBill(org.id, { storedName: f.storedName, filename: f.filename });
+}
+
+/** Throws away a file that came in by email. */
+export async function discardInbound(id: string): Promise<void> {
+  const { org } = await requireAdmin();
+  if (!/^[0-9a-f-]{36}$/.test(id)) return;
+  const db = await getDb();
+  const [f] = await db.select().from(inboundFiles).where(and(eq(inboundFiles.id, id), eq(inboundFiles.orgId, org.id), eq(inboundFiles.status, "new")));
+  if (!f) return;
+  await db.update(inboundFiles).set({ status: "discarded" }).where(eq(inboundFiles.id, f.id));
+  const [used] = await db.select({ id: documents.id }).from(documents).where(and(eq(documents.orgId, org.id), eq(documents.storedName, f.storedName))).limit(1);
+  if (!used) await removeStored(org.id, f.storedName);
+  revalidatePath("/invoices", "layout");
+}
+
+async function readStoredBill(orgId: string, base: { storedName: string; filename: string }): Promise<BillFile> {
+  const org = { id: orgId };
   if (!aiConfigured()) return { ...base, message: null, rows: [BLANK] };
-  const stored = await readDocument(org.id, file.storedName);
+  const stored = await readDocument(org.id, base.storedName);
   if (!stored) return { error: "The file didn't save. Try again." };
   const result = await readInvoiceFile(stored.data, stored.mime);
   if (!result.ok) return { ...base, message: result.reason, rows: [BLANK] };
@@ -174,16 +206,13 @@ export async function saveBill(fd: FormData): Promise<BillSaved> {
   const invoice = { invoiceAmount: Math.round(exact / 100), invoiceCents: exact, invoiceNumber, invoiceDate: date };
   const doc = { orgId: org.id, kind: "invoice" as const, filename, storedName, mime: stored.mime, size: stored.data.length, uploadedById: user.id };
   const lines = parseItems(str(fd, "items", 200_000));
-  if (lines === null) return { error: "One of the line items has a number that isn't understood." };
+  if (typeof lines === "string") return { error: lines };
   const db = await getDb();
   // a line can only point at this organisation's equipment
   const owned = lines.some((l) => l.assetIds.length)
     ? new Map((await db.select({ id: assets.id, locationId: assets.locationId }).from(assets).where(eq(assets.orgId, org.id))).map((a) => [a.id, a.locationId]))
     : new Map<string, string | null>();
-  for (const l of lines) {
-    l.assetIds = l.assetIds.filter((a) => owned.has(a));
-    l.assetId = l.assetIds.length === 1 ? l.assetIds[0] : null;
-  }
+  ownOnly(lines, owned);
   // when every line that names a unit names the same one, the whole job is about that unit
   const units = [...new Set(lines.flatMap((l) => l.assetIds))];
   const soleAsset = units.length === 1 ? units[0] : null;
@@ -203,6 +232,7 @@ export async function saveBill(fd: FormData): Promise<BillSaved> {
       await insertLines(tx, org.id, wo.id, lines);
       await tx.insert(workOrderEvents).values({ orgId: org.id, workOrderId: wo.id, userId: user.id, type: "comment", body: `Recorded an invoice for ${dollars(exact)} (${filename})` });
     });
+    await db.update(inboundFiles).set({ status: "used" }).where(and(eq(inboundFiles.orgId, org.id), eq(inboundFiles.storedName, storedName)));
     revalidatePath("/", "layout");
     return { id: wo.id, number: wo.number };
   }
@@ -260,21 +290,29 @@ export async function saveBill(fd: FormData): Promise<BillSaved> {
     await tx.insert(workOrderEvents).values({ orgId: org.id, workOrderId: wo.id, userId: user.id, type: "created", body: `Created from an uploaded invoice (${filename})` });
     return wo;
   });
+  await db.update(inboundFiles).set({ status: "used" }).where(and(eq(inboundFiles.orgId, org.id), eq(inboundFiles.storedName, storedName)));
   revalidatePath("/", "layout");
   return made;
 }
 
-/** Saves a bill's lines, and for a line covering several units, each unit's even share of it. */
-async function insertLines(tx: Pick<Awaited<ReturnType<typeof getDb>>, "insert">, orgId: string, workOrderId: string, lines: Line[]) {
+/** What each unit of a line is charged: the amounts given, or an even split. */
+const sharesOf = (l: Line) => (l.shareCents ? l.assetIds.map((assetId, i) => ({ assetId, shareCents: l.shareCents![i] })) : evenShares(l.amountCents, l.assetIds));
+
+const lineValues = (l: Line) => ({ assetId: l.assetId, position: l.position, description: l.description, detail: l.detail, quantity: l.quantity, unitCents: l.unitCents, amountCents: l.amountCents });
+
+type Tx = Parameters<Parameters<Awaited<ReturnType<typeof getDb>>["transaction"]>[0]>[0];
+
+/** Saves a bill's lines, and for a line covering several units, each unit's share of it. */
+async function insertLines(tx: Tx, orgId: string, workOrderId: string, lines: Line[]) {
   if (!lines.length) return;
   const made = await tx
     .insert(invoiceLines)
-    .values(lines.map(({ assetIds: _ids, ...l }) => ({ ...l, orgId, workOrderId })))
+    .values(lines.map((l) => ({ ...lineValues(l), orgId, workOrderId })))
     .returning({ id: invoiceLines.id, position: invoiceLines.position });
   const shares = lines.flatMap((l) => {
     if (l.assetIds.length < 2) return [];
     const lineId = made.find((m) => m.position === l.position)!.id;
-    return evenShares(l.amountCents, l.assetIds).map((x) => ({ ...x, orgId, lineId, workOrderId }));
+    return sharesOf(l).map((x) => ({ ...x, orgId, lineId, workOrderId }));
   });
   if (shares.length) await tx.insert(invoiceLineAssets).values(shares);
 }
@@ -286,33 +324,81 @@ function evenShares(amountCents: number | null, assetIds: string[]) {
   return assetIds.map((assetId, i) => ({ assetId, shareCents: each === null ? null : each + (i < extra ? 1 : 0) }));
 }
 
-/** Changes which units a saved invoice line is for. */
-export async function setLineUnits(lineId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
-  const { org } = await requireAdmin();
-  if (!/^[0-9a-f-]{36}$/.test(lineId)) return { error: "That line is no longer there." };
-  let raw: unknown = [];
-  try {
-    raw = JSON.parse(str(fd, "assetIds", 20000) || "[]");
-  } catch {}
-  const asked = Array.isArray(raw) ? [...new Set(raw.map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x)))].slice(0, 300) : [];
-  const db = await getDb();
-  const [line] = await db.select().from(invoiceLines).where(and(eq(invoiceLines.id, lineId), eq(invoiceLines.orgId, org.id)));
-  if (!line) return { error: "That line is no longer there." };
-  const ids = asked.length ? (await db.select({ id: assets.id }).from(assets).where(and(eq(assets.orgId, org.id), inArray(assets.id, asked)))).map((a) => a.id) : [];
-  await db.transaction(async (tx) => {
-    await tx.delete(invoiceLineAssets).where(eq(invoiceLineAssets.lineId, line.id));
-    await tx.update(invoiceLines).set({ assetId: ids.length === 1 ? ids[0] : null }).where(eq(invoiceLines.id, line.id));
-    if (ids.length > 1)
-      await tx.insert(invoiceLineAssets).values(evenShares(line.amountCents, ids).map((x) => ({ ...x, orgId: org.id, lineId: line.id, workOrderId: line.workOrderId })));
-  });
-  revalidatePath("/", "layout");
-  return { ok: ids.length === 0 ? "Saved. Not tied to a unit." : ids.length === 1 ? "Saved." : `Saved. Split across ${ids.length} units.` };
+/** Drops any unit that isn't this organisation's. A split that named one goes back to even. */
+function ownOnly(lines: Line[], owned: Map<string, unknown>) {
+  for (const l of lines) {
+    const mine = l.assetIds.filter((a) => owned.has(a));
+    if (mine.length !== l.assetIds.length) l.shareCents = null;
+    l.assetIds = mine;
+    l.assetId = mine.length === 1 ? mine[0] : null;
+  }
 }
 
-type Line = { assetId: string | null; assetIds: string[]; position: number; description: string; detail: string | null; quantity: number | null; unitCents: number | null; amountCents: number | null };
+/** Replaces the lines of a bill that is already recorded: amounts, wording, units and how each is split. */
+export async function saveInvoiceLines(workOrderId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { org, user } = await requireAdmin();
+  if (!/^[0-9a-f-]{36}$/.test(workOrderId)) return { error: "That work order is no longer there." };
+  const lines = parseItems(str(fd, "items", 200_000));
+  if (typeof lines === "string") return { error: lines };
+  const db = await getDb();
+  const [wo] = await db.select().from(workOrders).where(and(eq(workOrders.id, workOrderId), eq(workOrders.orgId, org.id)));
+  if (!wo) return { error: "That work order is no longer there." };
+  if (wo.invoiceAmount === null) return { error: "Record the invoice total first, then add its lines." };
+  const owned = new Map((await db.select({ id: assets.id }).from(assets).where(eq(assets.orgId, org.id))).map((a) => [a.id, true]));
+  ownOnly(lines, owned);
+  const sum = lines.reduce((t, l) => t + (l.amountCents ?? 0), 0);
+  const setTotal = fd.get("setTotal") === "1" && lines.length > 0 && sum >= 0;
+  await db.transaction(async (tx) => {
+    const had = await tx.select({ id: invoiceLines.id }).from(invoiceLines).where(eq(invoiceLines.workOrderId, wo.id));
+    const kept = lines.filter((l) => l.id && had.some((h) => h.id === l.id));
+    const gone = had.filter((h) => !kept.some((l) => l.id === h.id)).map((h) => h.id);
+    await tx.delete(invoiceLineAssets).where(eq(invoiceLineAssets.workOrderId, wo.id));
+    if (gone.length) await tx.delete(invoiceLines).where(inArray(invoiceLines.id, gone));
+    for (const l of kept) await tx.update(invoiceLines).set(lineValues(l)).where(eq(invoiceLines.id, l.id!));
+    const fresh = lines.filter((l) => !kept.includes(l));
+    const made = fresh.length
+      ? await tx
+          .insert(invoiceLines)
+          .values(fresh.map((l) => ({ ...lineValues(l), orgId: org.id, workOrderId: wo.id })))
+          .returning({ id: invoiceLines.id, position: invoiceLines.position })
+      : [];
+    const shares = lines.flatMap((l) => {
+      if (l.assetIds.length < 2) return [];
+      const lineId = l.id && kept.includes(l) ? l.id : made.find((m) => m.position === l.position)!.id;
+      return sharesOf(l).map((x) => ({ ...x, orgId: org.id, lineId, workOrderId: wo.id }));
+    });
+    if (shares.length) await tx.insert(invoiceLineAssets).values(shares);
+    if (setTotal) await tx.update(workOrders).set({ invoiceCents: sum, invoiceAmount: Math.round(sum / 100) }).where(eq(workOrders.id, wo.id));
+    await tx.insert(workOrderEvents).values({
+      orgId: org.id,
+      workOrderId: wo.id,
+      userId: user.id,
+      type: "status",
+      body: `Edited the invoice lines${setTotal && sum !== (wo.invoiceCents ?? wo.invoiceAmount! * 100) ? ` and set the total to ${dollars(sum)}` : ""}`,
+    });
+  });
+  revalidatePath("/", "layout");
+  return { ok: "Saved." };
+}
 
-/** The line items a review form posts, as JSON. Null when a number in them is not a number. */
-function parseItems(json: string): Line[] | null {
+type Line = {
+  id: string | null;
+  assetId: string | null;
+  assetIds: string[];
+  /** each unit's cents, in the order of assetIds, when the split is not even */
+  shareCents: number[] | null;
+  position: number;
+  description: string;
+  detail: string | null;
+  quantity: number | null;
+  unitCents: number | null;
+  amountCents: number | null;
+};
+
+const BAD_NUMBER = "One of the line items has a number that isn't understood.";
+
+/** The line items a review form posts, as JSON. A sentence instead when something in them is wrong. */
+function parseItems(json: string): Line[] | string {
   if (!json) return [];
   let raw: unknown;
   try {
@@ -335,19 +421,35 @@ function parseItems(json: string): Line[] | null {
     const quantity = num(i.quantity);
     const unit = num(i.unit);
     const amount = num(i.amount);
-    if (quantity === undefined || unit === undefined || amount === undefined) return null;
+    if (quantity === undefined || unit === undefined || amount === undefined) return BAD_NUMBER;
     if (!description && amount === null) continue;
     const one = /^[0-9a-f-]{36}$/.test(String(i.assetId ?? "")) ? String(i.assetId) : null;
     const many = Array.isArray(i.assetIds) ? [...new Set(i.assetIds.map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x)))].slice(0, 300) : [];
+    const assetIds = many.length ? many : one ? [one] : [];
+    const amountCents = amount === null ? null : Math.round(amount * 100);
+    const name = description || `line ${out.length + 1}`;
+    let shareCents: number[] | null = null;
+    if (assetIds.length > 1 && i.shares && typeof i.shares === "object") {
+      const given = i.shares as Record<string, unknown>;
+      const each = assetIds.map((id) => num(given[id]));
+      if (each.some((c) => c === undefined)) return BAD_NUMBER;
+      if (each.some((c) => (c ?? 0) < 0)) return `“${name}”: a unit's amount can't be less than zero.`;
+      if (amountCents === null) return `“${name}”: enter the line's amount before setting each unit's amount.`;
+      shareCents = each.map((c) => Math.round((c ?? 0) * 100));
+      const sum = shareCents.reduce((a, b) => a + b, 0);
+      if (sum !== amountCents) return `“${name}”: the unit amounts add up to ${dollars(sum)}, but the line is ${dollars(amountCents)}.`;
+    }
     out.push({
-      assetId: many.length ? null : one,
-      assetIds: many.length ? many : one ? [one] : [],
+      id: /^[0-9a-f-]{36}$/.test(String(i.id ?? "")) ? String(i.id) : null,
+      assetId: assetIds.length === 1 ? assetIds[0] : null,
+      assetIds,
+      shareCents,
       position: out.length,
       description: description || "(no description)",
       detail: String(i.detail ?? "").trim().slice(0, 1000) || null,
       quantity,
       unitCents: unit === null ? null : Math.round(unit * 100),
-      amountCents: amount === null ? null : Math.round(amount * 100),
+      amountCents,
     });
   }
   return out;

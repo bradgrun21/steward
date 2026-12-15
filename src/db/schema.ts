@@ -36,6 +36,8 @@ export const organizations = pgTable("organizations", {
   // this organisation's own wording for automatic texts, by template key
   smsTemplates: jsonb("sms_templates").$type<Record<string, string>>().notNull().default({}),
   // trades this organisation added to the standard list
+  // the secret part of this organisation's address for forwarding invoices by email
+  billsToken: text("bills_token").unique(),
   customTrades: jsonb("custom_trades").$type<string[]>().notNull().default([]),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -749,6 +751,27 @@ export const smsContacts = pgTable(
   (t) => [uniqueIndex("sms_contacts_phone_idx").on(t.orgId, t.phone)],
 );
 
+// A PDF or picture that arrived by email and is waiting to be checked as an invoice.
+export const inboundFiles = pgTable(
+  "inbound_files",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    emailId: text("email_id").notNull(), // the mail service's id for the message
+    attachmentId: text("attachment_id").notNull(),
+    storedName: text("stored_name").notNull(),
+    filename: text("filename").notNull(),
+    fromEmail: text("from_email"),
+    subject: text("subject"),
+    status: text("status", { enum: ["new", "used", "discarded"] }).notNull().default("new"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("inbound_files_attachment_idx").on(t.emailId, t.attachmentId), index("inbound_files_org_idx").on(t.orgId, t.status)],
+);
+
+export type InboundFile = typeof inboundFiles.$inferSelect;
 export type FocusItem = typeof focusItems.$inferSelect;
 export type PriceItem = typeof priceItems.$inferSelect;
 export type PricePoint = typeof pricePoints.$inferSelect;

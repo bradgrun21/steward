@@ -4,6 +4,7 @@ import { ActionForm, Submit } from "@/components/action-form";
 import { Card, Empty, PageHeader, Tag, buttonClass, secondaryButtonClass } from "@/components/ui";
 import { requireTab } from "@/lib/auth";
 import { formatDate } from "@/lib/dates";
+import { waitingCount } from "@/lib/inbound";
 import { listInvoices } from "@/lib/invoices";
 import { dollars } from "@/lib/money";
 
@@ -13,6 +14,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
   const { org, user } = await requireTab("invoices");
   const all = (await searchParams).show === "all";
   const rows = await listInvoices(org.id, !all);
+  const emailed = user.role === "admin" ? await waitingCount(org.id) : 0;
   const total = rows.reduce((s, r) => s + r.amount, 0);
   const tab = (on: boolean) =>
     `rounded-full px-3 py-1.5 text-sm font-semibold ${on ? "bg-brand text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50"}`;
@@ -35,6 +37,14 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
           )
         }
       />
+      {emailed > 0 && (
+        <Link href="/invoices/upload" data-emailed-waiting className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-medium text-sky-950 hover:bg-sky-100">
+          <span>
+            {emailed} file{emailed === 1 ? "" : "s"} came in by email and {emailed === 1 ? "is" : "are"} waiting to be checked.
+          </span>
+          <span aria-hidden>→</span>
+        </Link>
+      )}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Link href="/invoices" className={tab(!all)}>Not yet sent to accounting</Link>
         <Link href="/invoices?show=all" className={tab(all)}>All</Link>

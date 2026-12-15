@@ -74,14 +74,19 @@ export type StoredFile = { storedName: string; filename: string; mime: string; s
 export async function saveDocument(orgId: string, f: FormDataEntryValue | null): Promise<StoredFile | null> {
   if (!(f instanceof File) || f.size === 0) return null;
   if (f.size > DOC_MAX_BYTES) throw new Error("Files must be under 15 MB.");
-  const buf = Buffer.from(await f.arrayBuffer());
+  return saveDocumentBuffer(orgId, Buffer.from(await f.arrayBuffer()), f.name);
+}
+
+/** Saves a PDF or image that arrived some other way than a form, such as by email. */
+export async function saveDocumentBuffer(orgId: string, buf: Buffer, name: string): Promise<StoredFile> {
+  if (buf.length > DOC_MAX_BYTES) throw new Error("Files must be under 15 MB.");
   const kind = buf.subarray(0, 5).toString("ascii") === "%PDF-" ? { ext: "pdf", mime: "application/pdf" } : sniff(buf);
   if (!kind) throw new Error("Files must be a PDF or a JPEG, PNG or WebP image.");
   const storedName = `${crypto.randomUUID()}.${kind.ext}`;
   const dir = path.join(UPLOAD_DIR, orgId);
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, storedName), buf);
-  const filename = (f.name || `file.${kind.ext}`).replace(/[^\w .()-]/g, "_").slice(0, 120);
+  const filename = (name || `file.${kind.ext}`).replace(/[^\w .()-]/g, "_").slice(0, 120);
   return { storedName, filename, mime: kind.mime, size: buf.length };
 }
 

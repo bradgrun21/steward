@@ -71,19 +71,19 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
       .leftJoin(schema.assets, eq(schema.assets.id, schema.invoiceLines.assetId))
       .where(eq(schema.invoiceLines.workOrderId, wo.id))
       .orderBy(asc(schema.invoiceLines.position))
-  ).map((r) => ({ ...r.l, unit: r.unit, units: [] as { id: string; name: string }[] }));
+  ).map((r) => ({ ...r.l, unit: r.unit, units: [] as { id: string; name: string; shareCents: number | null }[] }));
   if (invoiceLines.length) {
     const shares = await db
-      .select({ lineId: schema.invoiceLineAssets.lineId, id: schema.assets.id, name: schema.assets.name })
+      .select({ lineId: schema.invoiceLineAssets.lineId, id: schema.assets.id, name: schema.assets.name, shareCents: schema.invoiceLineAssets.shareCents })
       .from(schema.invoiceLineAssets)
       .innerJoin(schema.assets, eq(schema.assets.id, schema.invoiceLineAssets.assetId))
       .where(eq(schema.invoiceLineAssets.workOrderId, wo.id))
       .orderBy(asc(schema.assets.name));
-    for (const s of shares) invoiceLines.find((l) => l.id === s.lineId)?.units.push({ id: s.id, name: s.name });
+    for (const s of shares) invoiceLines.find((l) => l.id === s.lineId)?.units.push({ id: s.id, name: s.name, shareCents: s.shareCents });
   }
   // an administrator can change which units each invoice line is for
   const allUnits =
-    invoiceLines.length && user.role === "admin"
+    wo.invoiceAmount !== null && user.role === "admin"
       ? (
           await db
             .select({ id: assets.id, name: assets.name, type: assets.category, locationId: assets.locationId })

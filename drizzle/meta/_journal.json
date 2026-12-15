@@ -176,6 +176,13 @@
       "when": 1797365200835,
       "tag": "0024_line_assets",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797368697056,
+      "tag": "0025_invoice_email",
+      "breakpoints": true
     }
   ]
 }
