@@ -509,6 +509,12 @@ export const thermostats = pgTable(
     offlineSince: timestamp("offline_since", { withTimezone: true }),
     deviationSince: timestamp("deviation_since", { withTimezone: true }),
     monitored: boolean("monitored").notNull().default(true),
+    // one a person added by hand (not read from a thermostat account): it has a
+    // label, a room and its AC unit, but no live readings
+    manual: boolean("manual").notNull().default(false),
+    locationId: uuid("location_id").references(() => locations.id, { onDelete: "set null" }),
+    photo: text("photo"),
+    notes: text("notes"),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

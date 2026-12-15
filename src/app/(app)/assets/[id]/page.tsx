@@ -27,6 +27,7 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
   const db = await getDb();
   const today = todayIn(org.timezone);
   const url = `${await baseUrl()}/a/${asset.code}`;
+  const stats = await db.select({ id: schema.thermostats.id, name: schema.thermostats.name, locationId: schema.thermostats.locationId }).from(schema.thermostats).where(and(eq(schema.thermostats.assetId, asset.id), eq(schema.thermostats.orgId, org.id)));
   const [history, tasks, locs, qr, maps] = await Promise.all([
     listWorkOrders(org.id, { where: eq(workOrders.assetId, asset.id), limit: 50 }),
     db
@@ -99,6 +100,21 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
               <img src={`/files/${asset.photo}`} alt={asset.name} className="mb-4 max-h-64 w-full rounded-lg object-cover" />
             )}
             <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+              {stats.length > 0 && (
+                <Detail label={stats.length === 1 ? "Thermostat" : "Thermostats"}>
+                  <span data-asset-thermostats>
+                    {stats.map((t, i) => (
+                      <span key={t.id}>
+                        {i > 0 && ", "}
+                        <Link href="/thermostats" className="font-medium text-brand hover:underline">
+                          {t.name}
+                        </Link>
+                        {t.locationId && locs.find((l) => l.id === t.locationId) && <span className="text-slate-500"> ({locs.find((l) => l.id === t.locationId)!.label})</span>}
+                      </span>
+                    ))}
+                  </span>
+                </Detail>
+              )}
               <Detail label="Manufacturer">{asset.manufacturer}</Detail>
               <Detail label="Model">{asset.model}</Detail>
               <Detail label="Serial number">{asset.serialNumber}</Detail>

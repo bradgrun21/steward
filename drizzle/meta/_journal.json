@@ -190,6 +190,13 @@
       "when": 1797371113949,
       "tag": "0026_building_book",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797371521012,
+      "tag": "0027_manual_thermostats",
+      "breakpoints": true
     }
   ]
 }
