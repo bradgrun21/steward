@@ -727,6 +727,7 @@ export const smsMessages = pgTable(
     photos: jsonb("photos").$type<string[]>().notNull().default([]),
     // out: did the carrier service accept it
     failed: boolean("failed").notNull().default(false),
+    error: text("error"), // why, in plain words
     vendorId: uuid("vendor_id").references(() => vendors.id, { onDelete: "set null" }),
     userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
     workOrderId: uuid("work_order_id").references(() => workOrders.id, { onDelete: "set null" }),

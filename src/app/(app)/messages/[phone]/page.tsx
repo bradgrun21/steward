@@ -63,6 +63,7 @@ export default async function ThreadPage({ params }: { params: Promise<{ phone: 
                     {formatDateTime(m.createdAt, org.timezone)}
                     {out && (m.sentById ? ` · ${senders.find((s) => s.id === m.sentById)?.name ?? "Staff"}` : " · Automatic")}
                     {m.failed && <strong className="ml-1 rounded bg-white px-1 text-red-700">Not delivered</strong>}
+                    {m.failed && m.error && <span className="mt-1 block rounded bg-white px-1.5 py-1 text-red-800">{m.error}</span>}
                     {wo && (
                       <>
                         {" · "}

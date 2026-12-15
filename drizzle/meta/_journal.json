@@ -148,6 +148,13 @@
       "when": 1797310175158,
       "tag": "0020_sms_messages",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797333383521,
+      "tag": "0021_sms_error",
+      "breakpoints": true
     }
   ]
 }

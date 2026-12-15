@@ -6,7 +6,7 @@ import { getDb, schema } from "@/db";
 import { requireAdmin } from "@/lib/auth";
 import { str, type ActionState } from "@/lib/form";
 import { contacts } from "@/lib/inbox";
-import { sendSms, smsConfigured } from "@/lib/sms";
+import { sendSmsDetailed } from "@/lib/sms";
 
 const { smsMessages } = schema;
 
@@ -16,7 +16,6 @@ export async function sendReply(phone: string, _prev: ActionState, fd: FormData)
   if (!/^1\d{10}$/.test(phone)) return { error: "That isn't a number we can text." };
   const body = str(fd, "body", 1000);
   if (!body) return { error: "Type a message first." };
-  if (!smsConfigured()) return { error: "Texting isn't switched on yet." };
   const db = await getDb();
   const who = (await contacts(org.id)).get(phone);
   const [theyTexted] = await db
@@ -25,9 +24,9 @@ export async function sendReply(phone: string, _prev: ActionState, fd: FormData)
     .where(and(eq(smsMessages.orgId, org.id), eq(smsMessages.phone, phone), eq(smsMessages.direction, "in")))
     .limit(1);
   if (!who?.canText && !theyTexted) return { error: "This person hasn't agreed to get texts." };
-  const ok = await sendSms(phone, body, { orgId: org.id, vendorId: who?.vendorId ?? null, sentById: user.id });
+  const sent = await sendSmsDetailed(phone, body, { orgId: org.id, vendorId: who?.vendorId ?? null, sentById: user.id });
   revalidatePath("/messages", "layout");
-  return ok ? { ok: "Sent" } : { error: "It couldn't be sent. They may have opted out, or the number can't get texts." };
+  return sent.ok ? { ok: "Sent" } : { error: `It couldn't be sent. ${sent.reason}` };
 }
 
 /** Opening a conversation marks its texts as read, which clears the count in the menu. */

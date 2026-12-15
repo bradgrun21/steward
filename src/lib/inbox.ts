@@ -56,7 +56,7 @@ export async function whoTexted(number: string): Promise<Sender | null> {
 async function fetchPhotos(orgId: string, params: Record<string, string>): Promise<string[]> {
   const count = Math.min(Number(params.NumMedia ?? 0) || 0, 10);
   const allowed = new Set(["api.twilio.com", new URL(process.env.TWILIO_API_BASE || "https://api.twilio.com").host]);
-  const auth = `Basic ${Buffer.from(`${process.env.TWILIO_ACCOUNT_SID}:${process.env.TWILIO_AUTH_TOKEN}`).toString("base64")}`;
+  const auth = `Basic ${Buffer.from(`${process.env.TWILIO_ACCOUNT_SID?.trim()}:${process.env.TWILIO_AUTH_TOKEN?.trim()}`).toString("base64")}`;
   const saved: string[] = [];
   for (let i = 0; i < count; i++) {
     try {

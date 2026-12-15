@@ -42,17 +42,42 @@ export function reminderSms(number: number, when: string | null, link: string | 
   return smsBody(`Reminder, work order #${number}${when ? ` is scheduled for ${when}` : " is coming up"}.${link ? ` Details: ${link}.` : ""}`);
 }
 
-/** Sends one text. `body` must already be complete (see smsBody). Never throws. */
-export async function sendSms(to: string | null | undefined, body: string, log?: SmsLog): Promise<boolean> {
-  if (!smsConfigured()) return false;
-  const number = toE164(to);
-  if (!number) return false;
-  const ok = await deliver(number, body);
-  if (log) await logSms({ ...log, direction: "out", phone: number.slice(1), body, failed: !ok });
-  return ok;
+/** Why the texting service refused a text, in words a person can act on. */
+export function refusalReason(status: number, code: number | undefined, message: string | undefined): string {
+  if (status === 401 || code === 20003)
+    return "Twilio rejected the sign-in. Check TWILIO_ACCOUNT_SID (starts with AC) and TWILIO_AUTH_TOKEN in Render. An API key (starts with SK) won't work here.";
+  if (status === 404 || code === 20404) return "Twilio doesn't recognise the account. Check TWILIO_ACCOUNT_SID in Render: it starts with AC.";
+  if (code === 21606 || code === 21659 || code === 21603 || code === 21212 || code === 21660)
+    return "Twilio says the sending number isn't one of yours. Check TWILIO_PHONE_NUMBER in Render.";
+  if (code === 21610) return "This person replied STOP, so they can't be texted until they text START.";
+  if (code === 21211 || code === 21614 || code === 21217) return "That number can't receive texts. Check it is a mobile number.";
+  if (code === 21608) return "The Twilio account is still a trial, which can only text verified numbers.";
+  if (code === 21408) return "Twilio isn't allowed to text that region.";
+  if (code === 30034 || code === 30032 || code === 21266) return "The carriers are blocking this until the Twilio campaign is approved.";
+  if (code === 20429 || status === 429) return "Too many texts at once. Try again in a minute.";
+  return `Twilio refused it${code ? ` (error ${code})` : ""}${message ? `: ${message.slice(0, 160)}` : "."}`;
 }
 
-export async function logSms(m: SmsLog & { direction: "in" | "out"; phone: string; body: string; failed?: boolean; photos?: string[]; providerId?: string | null; handled?: boolean }) {
+export type SmsResult = { ok: boolean; reason: string | null };
+
+/** Sends one text and says why if it couldn't. `body` must already be complete (see smsBody). Never throws. */
+export async function sendSmsDetailed(to: string | null | undefined, body: string, log?: SmsLog): Promise<SmsResult> {
+  if (!smsConfigured()) return { ok: false, reason: "Texting isn't switched on yet." };
+  const number = toE164(to);
+  if (!number) return { ok: false, reason: "That isn't a US mobile number." };
+  const result = await deliver(number, body);
+  if (log) await logSms({ ...log, direction: "out", phone: number.slice(1), body, failed: !result.ok, error: result.reason });
+  return result;
+}
+
+/** Sends one text. Returns whether the texting service accepted it. */
+export async function sendSms(to: string | null | undefined, body: string, log?: SmsLog): Promise<boolean> {
+  return (await sendSmsDetailed(to, body, log)).ok;
+}
+
+export async function logSms(
+  m: SmsLog & { direction: "in" | "out"; phone: string; body: string; failed?: boolean; error?: string | null; photos?: string[]; providerId?: string | null; handled?: boolean },
+) {
   const db = await getDb();
   try {
     const { handled, ...row } = m;
@@ -63,28 +88,31 @@ export async function logSms(m: SmsLog & { direction: "in" | "out"; phone: strin
   }
 }
 
-async function deliver(number: string, body: string): Promise<boolean> {
-  const sid = process.env.TWILIO_ACCOUNT_SID!;
+async function deliver(number: string, body: string): Promise<SmsResult> {
+  const sid = process.env.TWILIO_ACCOUNT_SID!.trim();
+  const token = process.env.TWILIO_AUTH_TOKEN!.trim();
+  // the sending number works however it was typed: +1956..., (956) ..., 956...
+  const from = toE164(process.env.TWILIO_PHONE_NUMBER) ?? process.env.TWILIO_PHONE_NUMBER!.trim();
   const api = (process.env.TWILIO_API_BASE || "https://api.twilio.com").replace(/\/$/, "");
   try {
-    const res = await fetch(`${api}/2010-04-01/Accounts/${sid}/Messages.json`, {
+    const res = await fetch(`${api}/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`, {
       method: "POST",
       headers: {
-        Authorization: `Basic ${Buffer.from(`${sid}:${process.env.TWILIO_AUTH_TOKEN}`).toString("base64")}`,
+        Authorization: `Basic ${Buffer.from(`${sid}:${token}`).toString("base64")}`,
         "Content-Type": "application/x-www-form-urlencoded",
       },
-      body: new URLSearchParams({ To: number, From: process.env.TWILIO_PHONE_NUMBER!, Body: body }),
+      body: new URLSearchParams({ To: number, From: from, Body: body }),
       signal: AbortSignal.timeout(8000),
     });
-    if (res.ok) return true;
+    if (res.ok) return { ok: true, reason: null };
     const err = (await res.json().catch(() => null)) as { code?: number; message?: string } | null;
     console.error("Text failed", res.status, err?.code, err?.message);
     // 21610: this person replied STOP. Forget their consent so we stop trying.
     if (err?.code === 21610) await recordOptOut(number);
-    return false;
+    return { ok: false, reason: refusalReason(res.status, err?.code, err?.message) };
   } catch (e) {
     console.error("Text failed", e);
-    return false;
+    return { ok: false, reason: "Steward couldn't reach Twilio. Try again in a minute." };
   }
 }
 
@@ -113,7 +141,7 @@ export async function recordOptOut(phone: string): Promise<number> {
  * address plus the sorted form fields with the auth token.
  */
 export function validTwilioSignature(url: string, params: Record<string, string>, signature: string | null): boolean {
-  const token = process.env.TWILIO_AUTH_TOKEN;
+  const token = process.env.TWILIO_AUTH_TOKEN?.trim();
   if (!token || !signature) return false;
   const data = url + Object.keys(params).sort().map((k) => k + params[k]).join("");
   const expected = crypto.createHmac("sha1", token).update(data).digest("base64");
