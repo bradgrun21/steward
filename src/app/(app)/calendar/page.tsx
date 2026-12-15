@@ -5,7 +5,7 @@ import { getDb, schema } from "@/db";
 import { requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { EVENT_LABEL, EVENT_STYLE, EVENT_TYPES, applyFilter, calendarEvents, type CalendarEvent } from "@/lib/calendar";
-import { ASSET_CATEGORIES } from "@/lib/constants";
+import { tradesFor } from "@/lib/constants";
 import { addDays, formatDate, todayIn } from "@/lib/dates";
 import { locationOptions } from "@/lib/queries";
 import { sendDueReminders } from "@/lib/reminders";
@@ -110,7 +110,7 @@ export default async function CalendarPage({
         </select>
         <select name="trade" defaultValue={sp.trade ?? ""} aria-label="Trade" className={select}>
           <option value="">All trades</option>
-          {ASSET_CATEGORIES.map((c) => (
+          {tradesFor(org).map((c) => (
             <option key={c}>{c}</option>
           ))}
         </select>

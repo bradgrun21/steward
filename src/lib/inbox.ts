@@ -201,7 +201,7 @@ async function reply(sender: Sender, key: TemplateKey, values: Record<string, st
 
 // ---- reading conversations ----
 
-export type Contact = { name: string; kind: "Vendor" | "Staff" | "Signed up" | "Unknown number"; canText: boolean; vendorId?: string };
+export type Contact = { name: string; kind: "Vendor" | "Staff" | "Signed up" | "Contact" | "Unknown number"; canText: boolean; vendorId?: string };
 
 /** Everyone in this organisation with a phone number, by number (digits). */
 export async function contacts(orgId: string): Promise<Map<string, Contact>> {
@@ -217,6 +217,9 @@ export async function contacts(orgId: string): Promise<Map<string, Contact>> {
     add(u.phone, { name: u.name, kind: "Staff", canText: Boolean(u.smsConsentAt) });
   for (const s of await db.select().from(smsSignups).where(eq(smsSignups.orgId, orgId)))
     add(s.phone, { name: s.company ? `${s.name} (${s.company})` : s.name, kind: "Signed up", canText: true });
+  // names given to numbers that texted in; they can be answered but aren't texted first
+  for (const c of await db.select().from(schema.smsContacts).where(eq(schema.smsContacts.orgId, orgId)))
+    add(c.phone, { name: c.company ? `${c.name} (${c.company})` : c.name, kind: "Contact", canText: false });
   return map;
 }
 
@@ -276,7 +279,7 @@ export async function threadList(orgId: string): Promise<ThreadRow[]> {
     search: `${t.name} ${t.phone} ${prettyPhone(t.phone)} ${[...js].map((n) => `#${n}`).join(" ")}`.toLowerCase(),
   }));
   for (const [phone, c] of people) {
-    if (threads.has(phone) || !c.canText || c.kind === "Signed up") continue;
+    if (threads.has(phone) || !c.canText || c.kind === "Signed up" || c.kind === "Contact") continue;
     list.push({ phone, name: c.name, kind: c.kind, last: "", lastOut: false, lastAuto: false, at: null, unread: 0, job: null, search: `${c.name} ${phone} ${prettyPhone(phone)}`.toLowerCase() });
   }
   return list;

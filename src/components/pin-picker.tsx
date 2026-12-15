@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { gpsToSpot } from "@/lib/geo";
 import type { MapChoice } from "@/lib/maps";
 import { pinClass } from "./pin-map";
 import { inputClass } from "./ui";
@@ -27,32 +26,10 @@ export function PinPicker({
       : null;
   const [spot, setSpot] = useState<Spot | null>(start);
   const [mapId, setMapId] = useState(start?.mapId ?? maps[0]?.id ?? "");
-  const [gps, setGps] = useState<string | null>(null);
   if (!maps.length) return null;
   const map = maps.find((m) => m.id === mapId) ?? maps[0];
   const here = spot && spot.mapId === map.id ? spot : null;
 
-  function locate() {
-    if (!navigator.geolocation) return setGps("This device can't share its location.");
-    setGps("Finding you…");
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        // try the map being shown first, then any other map set up for GPS
-        const order = [map, ...maps.filter((m) => m.id !== map.id)];
-        for (const m of order) {
-          const at = m.geo ? gpsToSpot(m.geo, pos.coords.latitude, pos.coords.longitude) : null;
-          if (at) {
-            setMapId(m.id);
-            setSpot({ mapId: m.id, ...at });
-            return setGps(`Pinned where you're standing, within about ${Math.max(10, Math.round((pos.coords.accuracy * 3.28) / 5) * 5)} feet. Tap the picture to adjust.`);
-          }
-        }
-        setGps("You don't appear to be on this map. Tap the spot instead.");
-      },
-      () => setGps("Your location isn't available. Allow location for this site, or tap the spot instead."),
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 },
-    );
-  }
 
   return (
     <details open={open} className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
@@ -93,14 +70,6 @@ export function PinPicker({
             </span>
           )}
         </button>
-        {maps.some((m) => m.geo) && (
-          <div>
-            <button type="button" onClick={locate} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50">
-              Use my location
-            </button>
-            {gps && <p role="status" className="mt-1 text-xs text-slate-600">{gps}</p>}
-          </div>
-        )}
         <p className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <span>{here ? "Tap again to move the pin." : "Tap the spot where the work is."}</span>
           {spot && (

@@ -6,6 +6,7 @@ import { and, count, eq, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
 import { createSession, requireAdmin, requireSession, requireTab } from "@/lib/auth";
+import { tradesFor } from "@/lib/constants";
 import { int, str, type ActionState } from "@/lib/form";
 import { ownedId } from "@/lib/queries";
 
@@ -110,4 +111,27 @@ export async function saveMyPhone(_prev: ActionState, fd: FormData): Promise<Act
   if (first) await sendSms(phone, WELCOME_SMS, { orgId: user.orgId, userId: user.id });
   revalidatePath("/settings");
   return { ok: agreed ? "Saved. You can now text in work orders." : "Saved." };
+}
+
+/** Adds a trade to this organisation's list, alongside the standard ones. */
+export async function addTrade(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { org } = await requireAdmin();
+  const name = str(fd, "trade", 60).replace(/\s+/g, " ").trim();
+  if (name.length < 2) return { error: "Enter the trade's name." };
+  if (name.length > 40) return { error: "Keep it to 40 characters." };
+  if (tradesFor(org).some((t) => t.toLowerCase() === name.toLowerCase())) return { error: `${name} is already on the list.` };
+  if (org.customTrades.length >= 40) return { error: "That's the most trades one organisation can add." };
+  const db = await getDb();
+  await db.update(organizations).set({ customTrades: [...org.customTrades, name] }).where(eq(organizations.id, org.id));
+  revalidatePath("/", "layout");
+  return { ok: `Added ${name}` };
+}
+
+/** Takes an added trade off the list. Vendors and equipment that already use it keep it. */
+export async function removeTrade(name: string, _prev: ActionState): Promise<ActionState> {
+  const { org } = await requireAdmin();
+  const db = await getDb();
+  await db.update(organizations).set({ customTrades: org.customTrades.filter((t) => t !== name) }).where(eq(organizations.id, org.id));
+  revalidatePath("/", "layout");
+  return { ok: `Removed ${name}` };
 }

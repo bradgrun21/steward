@@ -4,27 +4,25 @@ import { useRef, useState } from "react";
 import { saveAsset } from "@/app/actions/assets";
 import { readPlate, type ScanResult } from "@/app/actions/scan";
 import { ASSET_CATEGORIES } from "@/lib/constants";
-import { gpsToSpot } from "@/lib/geo";
 import type { MapChoice } from "@/lib/maps";
 import type { LocationOption } from "@/lib/queries";
 import { ActionForm, Submit } from "./action-form";
 import { shrink } from "./photo-input";
 import { PinPicker } from "./pin-picker";
 import { Field, buttonClass, inputClass, secondaryButtonClass } from "./ui";
+import { LocationOptions } from "./location-options";
 
 type Read = Extract<ScanResult, { photo: string }>;
-type Gps = { lat: number; lng: number; accuracy: number };
 
 /**
  * Add equipment from a photo of its nameplate: take the picture, the details
  * are read off it, check them against the photo, save, move to the next unit.
  */
-export function NameplateScan({ locations, maps, lastLocation, ai }: { locations: LocationOption[]; maps: MapChoice[]; lastLocation: string; ai: boolean }) {
+export function NameplateScan({ locations, maps, lastLocation, ai, trades = ASSET_CATEGORIES }: { locations: LocationOption[]; maps: MapChoice[]; lastLocation: string; ai: boolean; trades?: string[] }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [read, setRead] = useState<Read | null>(null);
-  const [gps, setGps] = useState<Gps | null>(null);
 
   async function onPhoto() {
     const file = input.current?.files?.[0];
@@ -32,13 +30,6 @@ export function NameplateScan({ locations, maps, lastLocation, ai }: { locations
     setBusy(true);
     setError(null);
     setRead(null);
-    setGps(null);
-    // ask for the location while the photo uploads; it's fine if it never arrives
-    navigator.geolocation?.getCurrentPosition(
-      (pos) => setGps({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }),
-      () => {},
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 },
-    );
     try {
       const fd = new FormData();
       // nameplate print is small, so keep more of the picture than an ordinary photo
@@ -53,15 +44,6 @@ export function NameplateScan({ locations, maps, lastLocation, ai }: { locations
     if (input.current) input.current.value = "";
   }
 
-  let spot: { pinMapId: string; pinX: number; pinY: number } | undefined;
-  if (gps)
-    for (const m of maps) {
-      const at = m.geo ? gpsToSpot(m.geo, gps.lat, gps.lng) : null;
-      if (at) {
-        spot = { pinMapId: m.id, pinX: at.x, pinY: at.y };
-        break;
-      }
-    }
   const f = read?.fields;
 
   return (
@@ -86,8 +68,6 @@ export function NameplateScan({ locations, maps, lastLocation, ai }: { locations
       {read && (
         <ActionForm action={saveAsset.bind(null, null)} className="space-y-4">
           <input type="hidden" name="scanPhoto" value={read.photo} />
-          <input type="hidden" name="lat" value={gps ? gps.lat.toFixed(6) : ""} />
-          <input type="hidden" name="lng" value={gps ? gps.lng.toFixed(6) : ""} />
           <a href={`/files/${read.photo}`} target="_blank" rel="noreferrer" className="block">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={`/files/${read.photo}`} alt="The nameplate photo" className="max-h-80 w-full rounded-lg border border-slate-200 bg-slate-100 object-contain" />
@@ -115,7 +95,7 @@ export function NameplateScan({ locations, maps, lastLocation, ai }: { locations
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Category">
               <select name="category" defaultValue={f?.category ?? "HVAC"} className={inputClass}>
-                {[...ASSET_CATEGORIES, ...(f && !ASSET_CATEGORIES.includes(f.category) ? [f.category] : [])].map((c) => (
+                {[...trades, ...(f && !trades.includes(f.category) ? [f.category] : [])].map((c) => (
                   <option key={c}>{c}</option>
                 ))}
               </select>
@@ -123,9 +103,7 @@ export function NameplateScan({ locations, maps, lastLocation, ai }: { locations
             <Field label="Location">
               <select name="locationId" defaultValue={lastLocation} className={inputClass}>
                 <option value="">Not set</option>
-                {locations.map((l) => (
-                  <option key={l.id} value={l.id}>{l.label}</option>
-                ))}
+                <LocationOptions locations={locations} />
               </select>
             </Field>
             <Field label="Manufacturer">
@@ -150,13 +128,7 @@ export function NameplateScan({ locations, maps, lastLocation, ai }: { locations
           <Field label="Notes">
             <textarea name="notes" rows={4} defaultValue={f?.notes ?? ""} className={inputClass} />
           </Field>
-          {maps.length > 0 && <PinPicker key={spot ? `${spot.pinMapId}|${spot.pinX}|${spot.pinY}` : "none"} maps={maps} initial={spot} open={!!spot} />}
-          {gps && (
-            <p className="text-xs text-slate-500">
-              Location saved with this asset, within about {Math.max(10, Math.round((gps.accuracy * 3.28) / 5) * 5)} feet
-              {spot ? ", and pinned on the map above. Tap the picture to adjust." : "."}
-            </p>
-          )}
+          {maps.length > 0 && <PinPicker maps={maps} />}
           <div className="flex flex-wrap gap-3">
             <button type="submit" name="next" value="scan" className={buttonClass}>Save and scan the next one</button>
             <Submit variant="secondary">Save and open it</Submit>

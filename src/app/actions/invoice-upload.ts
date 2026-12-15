@@ -4,7 +4,7 @@ import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
 import { requireAdmin } from "@/lib/auth";
-import { ASSET_CATEGORIES } from "@/lib/constants";
+import { tradesFor } from "@/lib/constants";
 import { isValidDate } from "@/lib/dates";
 import { cents, rateLimited, str } from "@/lib/form";
 import { readInvoiceFile } from "@/lib/invoice-reader";
@@ -13,7 +13,7 @@ import { dollars } from "@/lib/money";
 import { aiConfigured } from "@/lib/nameplate";
 import { documentExists, readDocument, removeStored, saveDocument } from "@/lib/uploads";
 
-const { organizations, workOrders, workOrderEvents, vendors, documents, invoiceLines, assets } = schema;
+const { organizations, workOrders, workOrderEvents, vendors, documents, invoiceLines, invoiceLineAssets, assets } = schema;
 
 const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
@@ -44,6 +44,8 @@ export type BillItem = {
   amount: string;
   /** equipment this line is for: an asset id, or "" */
   assetId: string;
+  /** every unit this line covers, when it is more than the one above */
+  assetIds?: string[];
   /** what the bill called the equipment, shown when no asset matched */
   unitName: string;
 };
@@ -166,7 +168,7 @@ export async function saveBill(fd: FormData): Promise<BillSaved> {
   const attachTo = str(fd, "attachTo");
   const description = str(fd, "description", 200);
   const vendorName = str(fd, "vendor", 120);
-  const trade = ASSET_CATEGORIES.find((c) => c === str(fd, "trade")) ?? null;
+  const trade = tradesFor(org).find((c) => c === str(fd, "trade")) ?? null;
   const invoiceNumber = str(fd, "invoiceNumber", 60) || null;
   const filename = (str(fd, "filename", 120) || "invoice").replace(/[^\w .()-]/g, "_");
   const invoice = { invoiceAmount: Math.round(exact / 100), invoiceCents: exact, invoiceNumber, invoiceDate: date };
@@ -175,12 +177,15 @@ export async function saveBill(fd: FormData): Promise<BillSaved> {
   if (lines === null) return { error: "One of the line items has a number that isn't understood." };
   const db = await getDb();
   // a line can only point at this organisation's equipment
-  const owned = lines.some((l) => l.assetId)
+  const owned = lines.some((l) => l.assetIds.length)
     ? new Map((await db.select({ id: assets.id, locationId: assets.locationId }).from(assets).where(eq(assets.orgId, org.id))).map((a) => [a.id, a.locationId]))
     : new Map<string, string | null>();
-  for (const l of lines) if (l.assetId && !owned.has(l.assetId)) l.assetId = null;
+  for (const l of lines) {
+    l.assetIds = l.assetIds.filter((a) => owned.has(a));
+    l.assetId = l.assetIds.length === 1 ? l.assetIds[0] : null;
+  }
   // when every line that names a unit names the same one, the whole job is about that unit
-  const units = [...new Set(lines.map((l) => l.assetId).filter((a): a is string => !!a))];
+  const units = [...new Set(lines.flatMap((l) => l.assetIds))];
   const soleAsset = units.length === 1 ? units[0] : null;
 
   if (attachTo) {
@@ -195,7 +200,7 @@ export async function saveBill(fd: FormData): Promise<BillSaved> {
       await tx.update(workOrders).set({ ...invoice, assetId: wo.assetId ?? soleAsset }).where(eq(workOrders.id, wo.id));
       await tx.insert(documents).values({ ...doc, workOrderId: wo.id });
       await tx.delete(invoiceLines).where(eq(invoiceLines.workOrderId, wo.id));
-      if (lines.length) await tx.insert(invoiceLines).values(lines.map((l) => ({ ...l, orgId: org.id, workOrderId: wo.id })));
+      await insertLines(tx, org.id, wo.id, lines);
       await tx.insert(workOrderEvents).values({ orgId: org.id, workOrderId: wo.id, userId: user.id, type: "comment", body: `Recorded an invoice for ${dollars(exact)} (${filename})` });
     });
     revalidatePath("/", "layout");
@@ -251,7 +256,7 @@ export async function saveBill(fd: FormData): Promise<BillSaved> {
       })
       .returning({ id: workOrders.id, number: workOrders.number });
     await tx.insert(documents).values({ ...doc, workOrderId: wo.id });
-    if (lines.length) await tx.insert(invoiceLines).values(lines.map((l) => ({ ...l, orgId: org.id, workOrderId: wo.id })));
+    await insertLines(tx, org.id, wo.id, lines);
     await tx.insert(workOrderEvents).values({ orgId: org.id, workOrderId: wo.id, userId: user.id, type: "created", body: `Created from an uploaded invoice (${filename})` });
     return wo;
   });
@@ -259,7 +264,25 @@ export async function saveBill(fd: FormData): Promise<BillSaved> {
   return made;
 }
 
-type Line = { assetId: string | null; position: number; description: string; detail: string | null; quantity: number | null; unitCents: number | null; amountCents: number | null };
+/** Saves a bill's lines, and for a line covering several units, each unit's even share of it. */
+async function insertLines(tx: Pick<Awaited<ReturnType<typeof getDb>>, "insert">, orgId: string, workOrderId: string, lines: Line[]) {
+  if (!lines.length) return;
+  const made = await tx
+    .insert(invoiceLines)
+    .values(lines.map(({ assetIds: _ids, ...l }) => ({ ...l, orgId, workOrderId })))
+    .returning({ id: invoiceLines.id, position: invoiceLines.position });
+  const shares = lines.flatMap((l) => {
+    if (l.assetIds.length < 2) return [];
+    const lineId = made.find((m) => m.position === l.position)!.id;
+    const each = l.amountCents === null ? null : Math.floor(l.amountCents / l.assetIds.length);
+    // the odd cents left over go to the first units, so the shares add up exactly
+    const extra = l.amountCents === null ? 0 : l.amountCents - each! * l.assetIds.length;
+    return l.assetIds.map((assetId, i) => ({ orgId, lineId, workOrderId, assetId, shareCents: each === null ? null : each + (i < extra ? 1 : 0) }));
+  });
+  if (shares.length) await tx.insert(invoiceLineAssets).values(shares);
+}
+
+type Line = { assetId: string | null; assetIds: string[]; position: number; description: string; detail: string | null; quantity: number | null; unitCents: number | null; amountCents: number | null };
 
 /** The line items a review form posts, as JSON. Null when a number in them is not a number. */
 function parseItems(json: string): Line[] | null {
@@ -287,8 +310,11 @@ function parseItems(json: string): Line[] | null {
     const amount = num(i.amount);
     if (quantity === undefined || unit === undefined || amount === undefined) return null;
     if (!description && amount === null) continue;
+    const one = /^[0-9a-f-]{36}$/.test(String(i.assetId ?? "")) ? String(i.assetId) : null;
+    const many = Array.isArray(i.assetIds) ? [...new Set(i.assetIds.map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x)))].slice(0, 300) : [];
     out.push({
-      assetId: /^[0-9a-f-]{36}$/.test(String(i.assetId ?? "")) ? String(i.assetId) : null,
+      assetId: many.length ? null : one,
+      assetIds: many.length ? many : one ? [one] : [],
       position: out.length,
       description: description || "(no description)",
       detail: String(i.detail ?? "").trim().slice(0, 1000) || null,

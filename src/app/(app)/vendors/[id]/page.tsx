@@ -16,6 +16,7 @@ import { emailConfigured } from "@/lib/notify";
 import { ensureListToken, loadVisit, visitLink } from "@/lib/visit";
 import { locationOptions } from "@/lib/queries";
 import { listWorkOrders } from "@/lib/work-order-list";
+import { tradesFor } from "@/lib/constants";
 
 export const metadata = { title: "Vendor" };
 
@@ -45,7 +46,7 @@ export default async function VendorPage({ params }: { params: Promise<{ id: str
     <>
       <PageHeader title={vendor.name} back={{ href: "/vendors", label: "Vendors" }} />
       <Card className="p-5">
-        <VendorForm vendor={vendor} sites={locs.filter((l) => !l.parentId)} />
+        <VendorForm trades={tradesFor(org)} vendor={vendor} sites={locs.filter((l) => !l.parentId)} />
       </Card>
       <Card className="mt-6 p-5">
         <h2 className="font-semibold text-slate-900">Other contacts{contacts.length ? ` (${contacts.length})` : ""}</h2>

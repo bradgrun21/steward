@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb, schema } from "@/db";
@@ -10,6 +10,7 @@ import { int, oneOf, optional, str, type ActionState } from "@/lib/form";
 import { parsePin } from "@/lib/maps";
 import { ownedId } from "@/lib/queries";
 import { newAssetCode } from "@/lib/asset-code";
+import { typicalLife } from "@/lib/typical-life";
 import { readPhoto, savePhotos } from "@/lib/uploads";
 
 const { assets, locations } = schema;
@@ -32,9 +33,6 @@ export async function saveAsset(id: string | null, _prev: ActionState, fd: FormD
   // a photo already uploaded by the nameplate scan
   const scanPhoto = str(fd, "scanPhoto", 60);
   if (!photo && scanPhoto && (await readPhoto(org.id, scanPhoto))) photo = scanPhoto;
-  const lat = Number(str(fd, "lat"));
-  const lng = Number(str(fd, "lng"));
-  const hasGps = str(fd, "lat") !== "" && str(fd, "lng") !== "" && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
   const pin = await parsePin(org.id, fd);
   const values = {
     name,
@@ -51,7 +49,6 @@ export async function saveAsset(id: string | null, _prev: ActionState, fd: FormD
     status: oneOf(fd, "status", ["active", "retired"] as const, "active"),
     notes: optional(fd, "notes"),
     ...(photo ? { photo } : {}),
-    ...(hasGps ? { lat, lng } : {}),
     ...(pin ?? {}),
   };
   const db = await getDb();
@@ -72,4 +69,21 @@ export async function saveAsset(id: string | null, _prev: ActionState, fd: FormD
   }
   revalidatePath("/", "layout");
   redirect(str(fd, "next") === "scan" ? `/assets/scan?saved=${assetId}` : `/assets/${assetId}`);
+}
+
+/** Gives every unit with no expected life a typical figure for its kind. Units that already have one are left alone. */
+export async function fillTypicalLife(_prev: ActionState): Promise<ActionState> {
+  const { org } = await requireTab("assets", "capital");
+  const db = await getDb();
+  const blank = await db.select().from(assets).where(and(eq(assets.orgId, org.id), eq(assets.status, "active"), isNull(assets.expectedLifeYears)));
+  let filled = 0;
+  for (const a of blank) {
+    const guess = typicalLife(a);
+    if (!guess) continue;
+    await db.update(assets).set({ expectedLifeYears: guess.years }).where(eq(assets.id, a.id));
+    filled++;
+  }
+  revalidatePath("/capital");
+  revalidatePath("/assets");
+  return { ok: filled ? `Filled in ${filled} unit${filled === 1 ? "" : "s"}. Check any that look off.` : "Nothing to fill in." };
 }

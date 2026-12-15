@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
 import { requireAdmin, requireTab } from "@/lib/auth";
-import { ASSET_CATEGORIES } from "@/lib/constants";
+import { tradesFor } from "@/lib/constants";
 import { readTable, uploadedText } from "@/lib/csv";
 import { optional, str, type ActionState } from "@/lib/form";
 
@@ -116,7 +116,7 @@ export async function importVendors(_prev: ActionState, fd: FormData): Promise<A
       changed: false,
     });
   }
-  const tradeByKey = new Map(ASSET_CATEGORIES.map((c) => [key(c), c]));
+  const tradeByKey = new Map(tradesFor(org).map((c) => [key(c), c]));
   const problems: string[] = [];
   let newVendors = 0;
   let newContacts = 0;
@@ -147,7 +147,7 @@ export async function importVendors(_prev: ActionState, fd: FormData): Promise<A
       .get("trade", "trades", "category", "service", "services")
       .split(/[;,/|]/)
       .map((t) => tradeByKey.get(key(t)))
-      .filter((t): t is (typeof ASSET_CATEGORIES)[number] => !!t);
+      .filter((t): t is string => !!t);
 
     let d = drafts.get(key(company));
     if (!d) {

@@ -14,6 +14,7 @@ import { todayIn } from "@/lib/dates";
 import { listMaps } from "@/lib/maps";
 import { assetOptions, locationOptions, teamOptions, vendorOptions } from "@/lib/queries";
 import { listWorkOrders } from "@/lib/work-order-list";
+import { tradesFor } from "@/lib/constants";
 
 export const metadata = { title: "Recurring task" };
 
@@ -51,7 +52,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
     <>
       <PageHeader title={task.title} back={{ href: "/upkeep", label: "Upkeep" }} />
       <Card className="p-5">
-        <TaskForm vendors={vendors} task={task} locations={locations} assets={assets} team={team} today={today} />
+        <TaskForm trades={tradesFor(org)} vendors={vendors} task={task} locations={locations} assets={assets} team={team} today={today} />
       </Card>
       <div className="mt-6">
         <FocusCard

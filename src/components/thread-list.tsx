@@ -28,8 +28,8 @@ function when(iso: string, timezone: string): string {
 function tag(t: ThreadRow): { text: string; style: string } {
   if (t.kind === "Unknown number") return { text: "Unknown sender", style: "bg-amber-100 text-amber-900" };
   if (t.lastAuto && !t.unread) return { text: t.job ? `Automatic · job #${t.job}` : "Automatic", style: "bg-slate-100 text-slate-700" };
-  const who = t.kind === "Signed up" ? "Signed up" : t.kind;
-  const style = t.kind === "Vendor" ? "bg-sky-100 text-sky-800" : "bg-violet-100 text-violet-800";
+  const who = t.kind;
+  const style = t.kind === "Vendor" ? "bg-sky-100 text-sky-800" : t.kind === "Staff" ? "bg-violet-100 text-violet-800" : "bg-slate-100 text-slate-700";
   return { text: t.job ? `${who} · job #${t.job}` : who, style };
 }
 

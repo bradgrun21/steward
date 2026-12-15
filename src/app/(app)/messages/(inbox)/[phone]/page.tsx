@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, desc, eq, inArray, isNotNull, or } from "drizzle-orm";
-import { addPhotosToJob } from "@/app/actions/messages";
+import { addPhotosToJob, removeContact, saveContact } from "@/app/actions/messages";
 import { ActionForm, Submit } from "@/components/action-form";
 import { MarkRead } from "@/components/mark-read";
 import { ReplyBox, ScrollToEnd } from "@/components/reply-box";
-import { StatusBadge, secondaryButtonClass } from "@/components/ui";
+import { StatusBadge, inputClass, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { requireAdmin } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
@@ -33,6 +33,7 @@ export default async function ThreadPage({ params }: { params: Promise<{ phone: 
   const unread = rows.filter((m) => m.direction === "in" && !m.readAt).length;
   const [vendor] = who?.vendorId ? await db.select().from(vendors).where(and(eq(vendors.id, who.vendorId), eq(vendors.orgId, org.id))) : [];
   const staffId = rows.find((m) => m.userId)?.userId ?? null;
+  const [saved] = !who || who.kind === "Contact" ? await db.select().from(schema.smsContacts).where(and(eq(schema.smsContacts.orgId, org.id), eq(schema.smsContacts.phone, phone))) : [];
 
   // jobs this conversation touches: ones a text was about, plus this vendor's open jobs
   const woIds = [...new Set(rows.map((m) => m.workOrderId).filter((x): x is string => !!x))];
@@ -265,7 +266,30 @@ export default async function ThreadPage({ params }: { params: Promise<{ phone: 
         )}
 
         {!vendor && staffId && <p className="text-sm text-slate-600">Staff member. Problems they text in become work orders automatically.</p>}
-        {!who && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">This number isn&apos;t a vendor or staff member yet. Add them as a vendor to link their jobs here.</p>}
+        {(!who || who.kind === "Contact") && (
+          <section data-contact>
+            <h3 className={heading}>{saved ? "Contact" : "Who is this?"}</h3>
+            {!saved && <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">This number isn&apos;t a vendor or staff member. Give it a name so you recognise it next time.</p>}
+            <ActionForm key={saved?.id ?? "new"} action={saveContact.bind(null, phone)} className="mt-2 space-y-2">
+              <input name="name" required maxLength={80} defaultValue={saved?.name ?? ""} placeholder="Name" aria-label="Name" className={inputClass} />
+              <input name="company" maxLength={80} defaultValue={saved?.company ?? ""} placeholder="Company (optional)" aria-label="Company" className={inputClass} />
+              <input name="note" maxLength={300} defaultValue={saved?.note ?? ""} placeholder="Note (optional)" aria-label="Note" className={inputClass} />
+              <Submit variant="secondary" className="w-full">{saved ? "Save changes" : "Save contact"}</Submit>
+            </ActionForm>
+            {saved && (
+              <ActionForm action={removeContact.bind(null, phone)} className="mt-1 text-right">
+                <Submit variant="link-danger" confirm="Remove this contact? The texts are kept.">Remove contact</Submit>
+              </ActionForm>
+            )}
+            <p className="mt-3 text-sm text-slate-600">
+              Doing work for you?{" "}
+              <Link href={`/vendors/new?${new URLSearchParams({ phone: prettyPhone(phone), name: saved?.company ?? saved?.name ?? "" })}`} className="font-medium text-brand hover:underline">
+                Add them as a vendor
+              </Link>{" "}
+              instead, so jobs link here.
+            </p>
+          </section>
+        )}
       </aside>
     </div>
   );

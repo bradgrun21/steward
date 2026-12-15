@@ -4,6 +4,7 @@ import { requireTab } from "@/lib/auth";
 import { COMPLIANCE_TEMPLATES } from "@/lib/compliance-templates";
 import { todayIn } from "@/lib/dates";
 import { assetOptions, locationOptions, teamOptions, vendorOptions } from "@/lib/queries";
+import { tradesFor } from "@/lib/constants";
 
 export const metadata = { title: "Add recurring task" };
 
@@ -27,7 +28,7 @@ export default async function NewTask({ searchParams }: { searchParams: Promise<
         back={inspection ? { href: "/upkeep?show=code", label: "Upkeep" } : { href: "/upkeep", label: "Upkeep" }}
       />
       <Card className="p-5">
-        <TaskForm vendors={vendors} locations={locations} assets={assets} team={team} presetAssetId={sp.asset} preset={preset} today={todayIn(org.timezone)} />
+        <TaskForm trades={tradesFor(org)} vendors={vendors} locations={locations} assets={assets} team={team} presetAssetId={sp.asset} preset={preset} today={todayIn(org.timezone)} />
       </Card>
     </>
   );

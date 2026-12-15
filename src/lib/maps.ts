@@ -24,7 +24,7 @@ export type Pin = {
   href?: string;
 };
 
-export type MapChoice = Pick<SiteMap, "id" | "name" | "image" | "geo">;
+export type MapChoice = Pick<SiteMap, "id" | "name" | "image">;
 
 export async function listMaps(orgId: string): Promise<SiteMap[]> {
   const db = await getDb();
@@ -189,4 +189,14 @@ export async function assetPins(orgId: string): Promise<OpenPin[]> {
     focusId: null,
     parent: [a.category, [a.manufacturer, a.model].filter(Boolean).join(" ")].filter(Boolean).join(" · "),
   }));
+}
+
+/** Equipment in service that hasn't been pinned on any map. */
+export async function unpinnedAssets(orgId: string): Promise<{ id: string; name: string }[]> {
+  const db = await getDb();
+  return db
+    .select({ id: assets.id, name: assets.name })
+    .from(assets)
+    .where(and(eq(assets.orgId, orgId), eq(assets.status, "active"), isNull(assets.pinMapId)))
+    .orderBy(asc(assets.name));
 }

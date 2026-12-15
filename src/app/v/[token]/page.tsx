@@ -131,19 +131,11 @@ export default async function VendorJobPage({ params }: { params: Promise<{ toke
             <Field label="What did you do?">
               <textarea name="notes" rows={4} required className={inputClass} />
             </Field>
-            <Field label="Invoice total ($)" hint="Leave blank if you'll bill later.">
-              <input name="invoiceAmount" inputMode="decimal" className={inputClass} />
-            </Field>
-            <Field label="Invoice number (optional)">
-              <input name="invoiceNumber" maxLength={60} className={inputClass} />
-            </Field>
-            <Field label="Attach your invoice (optional)" hint="PDF or a photo.">
-              <input name="invoiceFile" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className={fileInputClass} />
-            </Field>
             <Field label="Inspection report or other paperwork (optional)">
               <input name="reportFile" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className={fileInputClass} />
             </Field>
             <PhotoInput name="photos" label="Add photos of the finished work" />
+            <p className="text-sm text-slate-600">Send your invoice to your contact at {org.name} the way you usually do.</p>
             <Submit className="w-full">Mark complete</Submit>
           </ActionForm>
           <details className="mt-4 text-sm">

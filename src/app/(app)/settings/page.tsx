@@ -1,7 +1,7 @@
 import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import QRCode from "qrcode";
 import { invite, revokeInvite } from "@/app/actions/access";
-import { changePassword, saveMyPhone, setMemberActive, updateOrg } from "@/app/actions/settings";
+import { addTrade, changePassword, removeTrade, saveMyPhone, setMemberActive, updateOrg } from "@/app/actions/settings";
 import { ActionForm, Submit } from "@/components/action-form";
 import { TabChecks } from "@/components/tab-checks";
 import Link from "next/link";
@@ -14,6 +14,7 @@ import { prettyPhone } from "@/lib/inbox";
 import { LEGAL } from "@/lib/legal";
 import { SmsConsent } from "@/components/sms-consent";
 import { TABS } from "@/lib/tabs";
+import { ASSET_CATEGORIES } from "@/lib/constants";
 
 export const metadata = { title: "Settings" };
 
@@ -178,6 +179,36 @@ export default async function SettingsPage() {
             <a href="/settings/backup" className={`${secondaryButtonClass} mt-3 inline-flex`}>
               Download backup
             </a>
+          </Card>
+        )}
+
+        {admin && (
+          <Card className="h-fit p-5">
+            <div data-trades>
+            <h2 className="font-semibold text-slate-900">Trades</h2>
+            <p className="mt-1 text-sm text-slate-600">
+              The list used for vendors, equipment categories and work orders. Add any that are missing, such as Elevators or Pest control.
+            </p>
+            <ul className="mt-3 flex flex-wrap gap-1.5">
+              {ASSET_CATEGORIES.map((t) => (
+                <li key={t} className="rounded-full bg-slate-100 px-2.5 py-1 text-sm text-slate-700">{t}</li>
+              ))}
+              {org.customTrades.map((t) => (
+                <li key={t} data-custom-trade={t} className="flex items-center gap-1.5 rounded-full bg-emerald-50 py-1 pl-2.5 pr-1.5 text-sm font-medium text-emerald-900">
+                  {t}
+                  <ActionForm action={removeTrade.bind(null, t)} className="flex">
+                    <button type="submit" aria-label={`Remove ${t}`} className="rounded-full px-1.5 text-emerald-900 hover:bg-emerald-100">×</button>
+                  </ActionForm>
+                </li>
+              ))}
+            </ul>
+            <ActionForm key={org.customTrades.length} action={addTrade} className="mt-3">
+              <div className="flex gap-2">
+                <input name="trade" required maxLength={40} placeholder="New trade" aria-label="New trade" className={inputClass} />
+                <Submit variant="secondary">Add</Submit>
+              </div>
+            </ActionForm>
+            </div>
           </Card>
         )}
 

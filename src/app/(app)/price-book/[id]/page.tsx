@@ -6,7 +6,7 @@ import { PriceItemFields } from "@/components/price-item-fields";
 import { Card, Detail, Field, PageHeader, inputClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { requireSiteAdmin } from "@/lib/auth";
-import { ASSET_CATEGORIES } from "@/lib/constants";
+import { tradesFor } from "@/lib/constants";
 import { formatDate, todayIn } from "@/lib/dates";
 import { dollars } from "@/lib/money";
 import { priceStats } from "@/lib/price-book";
@@ -33,7 +33,7 @@ export default async function PriceItemPage({ params }: { params: Promise<{ id: 
   const today = todayIn(owner.timezone);
   const s = priceStats(points.map((x) => x.p), today);
   const fee = owner.feePercent;
-  const trades = [...new Set([item.trade, ...ASSET_CATEGORIES, ...EXTRA_TRADES])].sort();
+  const trades = [...new Set([item.trade, ...tradesFor(org), ...EXTRA_TRADES])].sort();
   const range = (lo: number | null, hi: number | null) => (lo === null || hi === null ? "—" : lo === hi ? dollars(lo) : `${dollars(lo)} – ${dollars(hi)}`);
 
   return (

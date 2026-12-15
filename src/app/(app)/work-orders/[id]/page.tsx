@@ -16,7 +16,7 @@ import { PinMap } from "@/components/pin-map";
 import { PinPicker } from "@/components/pin-picker";
 import { requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
-import { ASSET_CATEGORIES, PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL } from "@/lib/constants";
+import { tradesFor, PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL } from "@/lib/constants";
 import { formatDateTime, todayIn } from "@/lib/dates";
 import { matchVendors } from "@/lib/dispatch";
 import { listMaps } from "@/lib/maps";
@@ -71,7 +71,16 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
       .leftJoin(schema.assets, eq(schema.assets.id, schema.invoiceLines.assetId))
       .where(eq(schema.invoiceLines.workOrderId, wo.id))
       .orderBy(asc(schema.invoiceLines.position))
-  ).map((r) => ({ ...r.l, unit: r.unit }));
+  ).map((r) => ({ ...r.l, unit: r.unit, units: [] as { id: string; name: string }[] }));
+  if (invoiceLines.length) {
+    const shares = await db
+      .select({ lineId: schema.invoiceLineAssets.lineId, id: schema.assets.id, name: schema.assets.name })
+      .from(schema.invoiceLineAssets)
+      .innerJoin(schema.assets, eq(schema.assets.id, schema.invoiceLineAssets.assetId))
+      .where(eq(schema.invoiceLineAssets.workOrderId, wo.id))
+      .orderBy(asc(schema.assets.name));
+    for (const s of shares) invoiceLines.find((l) => l.id === s.lineId)?.units.push({ id: s.id, name: s.name });
+  }
   const pinnedOn = maps.find((m) => m.id === wo.pinMapId);
   const pending = wo.approvalStatus === "pending" && active;
   const location = locs.find((l) => l.id === wo.locationId)?.label;
@@ -219,7 +228,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               <Field label="Trade">
                 <select name="category" defaultValue={wo.category ?? ""} className={inputClass}>
                   <option value="">Not set</option>
-                  {ASSET_CATEGORIES.map((c) => (
+                  {tradesFor(org).map((c) => (
                     <option key={c}>{c}</option>
                   ))}
                 </select>

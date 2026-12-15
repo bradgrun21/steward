@@ -162,6 +162,20 @@
       "when": 1797341568652,
       "tag": "0022_sms_custom",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797364765625,
+      "tag": "0023_trades_contacts",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797365200835,
+      "tag": "0024_line_assets",
+      "breakpoints": true
     }
   ]
 }

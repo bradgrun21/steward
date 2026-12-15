@@ -3,11 +3,13 @@ import type { Asset } from "@/db/schema";
 import { ASSET_CATEGORIES } from "@/lib/constants";
 import type { LocationOption } from "@/lib/queries";
 import { ActionForm, Submit } from "./action-form";
+import { LifeField } from "./life-field";
 import { PhotoInput } from "./photo-input";
 import { Field, inputClass } from "./ui";
+import { LocationOptions } from "./location-options";
 
-export function AssetForm({ asset, locations }: { asset?: Asset; locations: LocationOption[] }) {
-  const categories = asset && !ASSET_CATEGORIES.includes(asset.category) ? [asset.category, ...ASSET_CATEGORIES] : ASSET_CATEGORIES;
+export function AssetForm({ asset, locations, trades = ASSET_CATEGORIES }: { asset?: Asset; locations: LocationOption[]; trades?: string[] }) {
+  const categories = asset && !trades.includes(asset.category) ? [asset.category, ...trades] : trades;
   return (
     <ActionForm action={saveAsset.bind(null, asset?.id ?? null)} className="space-y-4">
       <Field label="Name">
@@ -24,9 +26,7 @@ export function AssetForm({ asset, locations }: { asset?: Asset; locations: Loca
         <Field label="Location">
           <select name="locationId" defaultValue={asset?.locationId ?? ""} className={inputClass}>
             <option value="">Not set</option>
-            {locations.map((l) => (
-              <option key={l.id} value={l.id}>{l.label}</option>
-            ))}
+            <LocationOptions locations={locations} />
           </select>
         </Field>
         <Field label="Manufacturer">
@@ -44,9 +44,7 @@ export function AssetForm({ asset, locations }: { asset?: Asset; locations: Loca
         <Field label="Warranty expires">
           <input name="warrantyExpires" type="date" defaultValue={asset?.warrantyExpires ?? ""} className={inputClass} />
         </Field>
-        <Field label="Expected life (years)">
-          <input name="expectedLifeYears" type="number" min={0} max={200} defaultValue={asset?.expectedLifeYears ?? ""} className={inputClass} />
-        </Field>
+        <LifeField value={asset?.expectedLifeYears ?? null} />
         <Field label="Price paid ($)" hint="What it cost when bought, installed. Used for book value on the capital plan.">
           <input name="purchaseCost" inputMode="numeric" defaultValue={asset?.purchaseCost ?? ""} className={inputClass} />
         </Field>

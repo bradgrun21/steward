@@ -3,12 +3,11 @@ import { toggleFocus } from "@/app/actions/focus";
 import { addMap, editMap, removeMap, removeMarker } from "@/app/actions/maps";
 import { ActionForm, Submit } from "@/components/action-form";
 import { fileInputClass } from "@/components/documents-card";
-import { MapCalibrate } from "@/components/map-calibrate";
 import { MarkerAdd } from "@/components/marker-add";
 import { PinMap, PinNumber } from "@/components/pin-map";
 import { Card, Empty, Field, PageHeader, Tag, inputClass, secondaryButtonClass } from "@/components/ui";
 import { requireTab } from "@/lib/auth";
-import { assetPins, listMarkers, openPins, placedMaps } from "@/lib/maps";
+import { assetPins, listMarkers, openPins, placedMaps, unpinnedAssets } from "@/lib/maps";
 import { locationOptions } from "@/lib/queries";
 import { safetyKind } from "@/lib/safety";
 
@@ -26,6 +25,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
     locationOptions(org.id),
   ]);
   const buildings = places.filter((p) => !p.parentId);
+  const unpinned = equipment ? await unpinnedAssets(org.id) : [];
   const vendors = [...new Map(all.filter((p) => p.vendorId).map((p) => [p.vendorId!, p.vendorName ?? "Vendor"])).entries()].sort((a, b) =>
     a[1].localeCompare(b[1]),
   );
@@ -54,6 +54,38 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
         </Empty>
       ) : (
         <>
+          <nav aria-label="What to show" className="no-print mb-4 flex flex-wrap gap-2" data-map-views>
+            {[
+              { href: "/map", label: "Open work", on: !equipment && !safety },
+              { href: "/map?type=asset", label: `All equipment${equipment ? ` · ${all.length}` : ""}`, on: equipment },
+              { href: "/map?type=safety", label: "Shutoffs and safety", on: safety },
+            ].map((v) => (
+              <Link
+                key={v.href}
+                href={v.href}
+                aria-current={v.on ? "page" : undefined}
+                className={`rounded-full border px-3.5 py-1.5 text-sm font-medium ${v.on ? "border-brand bg-emerald-50 text-brand-dark" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`}
+              >
+                {v.label}
+              </Link>
+            ))}
+          </nav>
+          {equipment && unpinned.length > 0 && (
+            <details className="no-print mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-unpinned>
+              <summary className="cursor-pointer font-medium">
+                {unpinned.length} of {unpinned.length + all.length} pieces of equipment aren&apos;t on a map yet
+              </summary>
+              <p className="mt-2">Open one and use &ldquo;Where it is&rdquo; to pin it.</p>
+              <ul className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-2">
+                {unpinned.map((a) => (
+                  <li key={a.id}>
+                    <Link href={`/assets/${a.id}`} className="font-medium underline">{a.name}</Link>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {!equipment && !safety && (
           <form key={JSON.stringify(sp)} className="no-print mb-4 flex flex-wrap items-end gap-3">
             <Field label="Vendor">
               <select name="vendor" defaultValue={sp.vendor ?? ""} className={inputClass}>
@@ -70,8 +102,6 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
                 <option value="work_order">Work orders</option>
                 <option value="focus">Visit items</option>
                 <option value="waiting">Reported done, to be checked</option>
-                <option value="asset">Equipment</option>
-                <option value="safety">Shutoffs and safety</option>
               </select>
             </Field>
             <button type="submit" className={secondaryButtonClass}>Filter</button>
@@ -79,6 +109,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
               <Link href="/map" className="pb-2.5 text-sm font-medium text-brand hover:underline">Clear</Link>
             )}
           </form>
+          )}
           <div className="space-y-6">
             {maps.map((m, i) => {
               const pins = numbered.filter((p) => p.mapId === m.id);
@@ -200,7 +231,6 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
                     <Submit variant="secondary">Save</Submit>
                   </ActionForm>
                 </details>
-                <MapCalibrate key={JSON.stringify(m.geo)} id={m.id} image={m.image} geo={m.geo} />
               </li>
             ))}
           </ul>

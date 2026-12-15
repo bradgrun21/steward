@@ -107,8 +107,8 @@ export function WalkCapture({
         <select value={room} onChange={(e) => setRoom(e.target.value)} className={inputClass} aria-label="Room">
           <option value="">Not set</option>
           {rooms.map((r) => (
-            <option key={r.id} value={r.id}>{r.label}</option>
-          ))}
+                    <option key={r.id} value={r.id}>{r.label}</option>
+                  ))}
         </select>
       </label>
       <div className="flex gap-2">

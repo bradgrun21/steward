@@ -95,3 +95,27 @@ export async function addPhotosToJob(messageId: string, _prev: ActionState): Pro
   revalidatePath(`/work-orders/${wo.id}`);
   return { ok: `Added to work order #${wo.number}` };
 }
+
+/** Gives a number that texted in a name, so it is recognised next time. */
+export async function saveContact(phone: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { org } = await requireAdmin();
+  if (!/^1\d{10}$/.test(phone)) return { error: "That isn't a number we can save." };
+  const name = str(fd, "name", 80);
+  if (!name) return { error: "Enter a name." };
+  const values = { name, company: str(fd, "company", 80) || null, note: str(fd, "note", 300) || null };
+  const db = await getDb();
+  await db
+    .insert(schema.smsContacts)
+    .values({ orgId: org.id, phone, ...values })
+    .onConflictDoUpdate({ target: [schema.smsContacts.orgId, schema.smsContacts.phone], set: values });
+  revalidatePath("/messages", "layout");
+  return { ok: "Saved" };
+}
+
+export async function removeContact(phone: string, _prev: ActionState): Promise<ActionState> {
+  const { org } = await requireAdmin();
+  const db = await getDb();
+  await db.delete(schema.smsContacts).where(and(eq(schema.smsContacts.orgId, org.id), eq(schema.smsContacts.phone, phone)));
+  revalidatePath("/messages", "layout");
+  return { ok: "Removed" };
+}

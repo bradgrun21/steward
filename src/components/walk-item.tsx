@@ -43,7 +43,9 @@ export function WalkItem({
   walkName,
   visits = [],
   maps = [],
+  trades = ASSET_CATEGORIES,
 }: {
+  trades?: string[];
   item: WalkthroughItem;
   number: number;
   room?: string;
@@ -116,7 +118,7 @@ export function WalkItem({
               <Field label="Trade">
                 <select name="category" defaultValue="" className={inputClass}>
                   <option value="">Not set</option>
-                  {ASSET_CATEGORIES.map((c) => (
+                  {trades.map((c) => (
                     <option key={c}>{c}</option>
                   ))}
                 </select>

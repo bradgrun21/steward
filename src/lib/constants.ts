@@ -36,3 +36,9 @@ export const ASSET_CATEGORIES = [
   "Furniture & fixtures",
   "Other",
 ];
+
+/** The standard trades plus any this organisation added, with "Other" kept last. */
+export function tradesFor(org: { customTrades?: string[] | null } | null | undefined): string[] {
+  const extra = (org?.customTrades ?? []).filter((t) => !ASSET_CATEGORIES.some((c) => c.toLowerCase() === t.toLowerCase()));
+  return [...ASSET_CATEGORIES.filter((c) => c !== "Other"), ...extra, "Other"];
+}

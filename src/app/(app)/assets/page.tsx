@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { and, asc, eq, ilike, or } from "drizzle-orm";
-import { Card, Empty, PageHeader, Tag, buttonClass, inputClass, secondaryButtonClass } from "@/components/ui";
+import { and, eq, ilike, or } from "drizzle-orm";
+import { LocationOptions } from "@/components/location-options";
+import { Card, Empty, Field, PageHeader, Tag, buttonClass, inputClass, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { requireTab } from "@/lib/auth";
 import { locationOptions } from "@/lib/queries";
@@ -9,64 +10,143 @@ export const metadata = { title: "Assets" };
 
 const { assets } = schema;
 
-export default async function AssetsPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  const { org } = await requireTab("assets");
-  const q = ((await searchParams).q ?? "").trim().slice(0, 100);
+const SORTS = [
+  { key: "type", label: "Type, then name" },
+  { key: "name", label: "Name (A to Z)" },
+  { key: "location", label: "Location" },
+  { key: "newest", label: "Newest added" },
+  { key: "oldest", label: "Oldest installed" },
+] as const;
+type Sort = (typeof SORTS)[number]["key"];
+
+export default async function AssetsPage({ searchParams }: { searchParams: Promise<{ q?: string; type?: string; at?: string; sort?: string; show?: string }> }) {
+  const { org, hidden } = await requireTab("assets");
+  const sp = await searchParams;
+  const q = (sp.q ?? "").trim().slice(0, 100);
+  const sort: Sort = SORTS.find((s) => s.key === sp.sort)?.key ?? "type";
   const like = `%${q.replace(/[%_\\]/g, "\\$&")}%`;
   const db = await getDb();
-  const [rows, locs] = await Promise.all([
-    db
-      .select()
-      .from(assets)
-      .where(
-        and(
-          eq(assets.orgId, org.id),
-          q
-            ? or(ilike(assets.name, like), ilike(assets.category, like), ilike(assets.model, like), ilike(assets.code, like))
-            : undefined,
-        ),
+  const [all, locs] = await Promise.all([db.select().from(assets).where(eq(assets.orgId, org.id)), locationOptions(org.id)]);
+  const matched = q
+    ? new Set(
+        (
+          await db
+            .select({ id: assets.id })
+            .from(assets)
+            .where(
+              and(
+                eq(assets.orgId, org.id),
+                or(ilike(assets.name, like), ilike(assets.category, like), ilike(assets.model, like), ilike(assets.manufacturer, like), ilike(assets.serialNumber, like), ilike(assets.code, like)),
+              ),
+            )
+        ).map((r) => r.id),
       )
-      .orderBy(asc(assets.category), asc(assets.name)),
-    locationOptions(org.id),
-  ]);
-  const loc = new Map(locs.map((l) => [l.id, l.label]));
+    : null;
+  const loc = new Map(locs.map((l) => [l.id, l]));
+  const at = sp.at && loc.has(sp.at) ? sp.at : "";
+  // a building also covers the rooms inside it
+  const inPlace = (id: string | null) => !at || id === at || (!!id && loc.get(id)?.parentId === at);
+  const types = [...new Set(all.map((a) => a.category))].sort();
+  const type = sp.type && types.includes(sp.type) ? sp.type : "";
+  const retired = sp.show === "retired";
+  const rows = all.filter((a) => (!matched || matched.has(a.id)) && (!type || a.category === type) && inPlace(a.locationId) && (retired ? a.status === "retired" : sp.show === "all" || a.status === "active"));
+  const place = (id: string | null) => (id ? (loc.get(id)?.label ?? "") : "");
+  const building = (id: string | null) => {
+    const l = id ? loc.get(id) : undefined;
+    return l ? (l.parentId ? (loc.get(l.parentId)?.name ?? l.name) : l.name) : "No location set";
+  };
+  const byName = (a: (typeof rows)[number], b: (typeof rows)[number]) => a.name.localeCompare(b.name, undefined, { numeric: true });
+  rows.sort(
+    sort === "name"
+      ? byName
+      : sort === "newest"
+        ? (a, b) => b.createdAt.getTime() - a.createdAt.getTime()
+        : sort === "oldest"
+          ? (a, b) => (a.installDate ?? "9999").localeCompare(b.installDate ?? "9999") || byName(a, b)
+          : sort === "location"
+            ? (a, b) => building(a.locationId).localeCompare(building(b.locationId)) || place(a.locationId).localeCompare(place(b.locationId)) || byName(a, b)
+            : (a, b) => a.category.localeCompare(b.category) || byName(a, b),
+  );
+  const groupOf = sort === "type" ? (a: (typeof rows)[number]) => a.category : sort === "location" ? (a: (typeof rows)[number]) => building(a.locationId) : () => "";
   const groups = new Map<string, typeof rows>();
-  for (const a of rows) groups.set(a.category, [...(groups.get(a.category) ?? []), a]);
+  for (const a of rows) groups.set(groupOf(a), [...(groups.get(groupOf(a)) ?? []), a]);
+  const filtered = !!(q || type || at || sp.show || sp.sort);
+  const hiddenCount = all.filter((a) => a.status === "retired").length;
 
   return (
     <>
       <PageHeader
         title="Assets"
-        subtitle={`${rows.length} ${rows.length === 1 ? "item" : "items"}`}
+        subtitle={`${rows.length} ${rows.length === 1 ? "item" : "items"}${filtered && rows.length !== all.length ? ` of ${all.length}` : ""}`}
         action={
           <>
+            {!hidden.includes("map") && (
+              <Link href="/map?type=asset" data-on-map className={secondaryButtonClass}>View on map</Link>
+            )}
             <Link href="/assets/labels" className={secondaryButtonClass}>Print QR labels</Link>
             <Link href="/assets/new" className={secondaryButtonClass}>Add asset</Link>
             <Link href="/assets/scan" className={buttonClass}>Scan a nameplate</Link>
           </>
         }
       />
-      <form className="mb-4" role="search">
-        <input name="q" defaultValue={q} placeholder="Search by name, category, model or label code" aria-label="Search assets" className={inputClass} />
+      <form key={JSON.stringify(sp)} className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_auto] lg:items-end" role="search" data-asset-filters>
+        <Field label="Search">
+          <input name="q" defaultValue={q} placeholder="Name, model, serial or label code" className={inputClass} />
+        </Field>
+        <Field label="Type">
+          <select name="type" defaultValue={type} className={inputClass}>
+            <option value="">All types</option>
+            {types.map((t) => (
+              <option key={t}>{t}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Location">
+          <select name="at" defaultValue={at} className={inputClass}>
+            <option value="">Everywhere</option>
+            <LocationOptions locations={locs} />
+          </select>
+        </Field>
+        <Field label="Sort by">
+          <select name="sort" defaultValue={sort} className={inputClass}>
+            {SORTS.map((s) => (
+              <option key={s.key} value={s.key}>{s.label}</option>
+            ))}
+          </select>
+        </Field>
+        <div className="flex items-center gap-3">
+          <button type="submit" className={secondaryButtonClass}>Show</button>
+          {filtered && (
+            <Link href="/assets" className="text-sm font-medium text-brand hover:underline">Clear</Link>
+          )}
+        </div>
+        {hiddenCount > 0 && (
+          <label className="flex items-center gap-2 text-sm text-slate-700 sm:col-span-2 lg:col-span-5">
+            <input type="checkbox" name="show" value="all" defaultChecked={sp.show === "all"} className="h-4 w-4 rounded border-slate-300" />
+            Include {hiddenCount} retired
+          </label>
+        )}
       </form>
       {rows.length === 0 ? (
-        <Empty title={q ? "No matches" : "No assets yet"}>
-          {q ? "Try a different search." : "Start with the expensive things: HVAC units, water heaters, the roof, AV gear."}
+        <Empty title={filtered ? "No matches" : "No assets yet"}>
+          {filtered ? "Try a different search or clear the filters." : "Start with the expensive things: HVAC units, water heaters, the roof, AV gear."}
         </Empty>
       ) : (
         <div className="space-y-5">
-          {[...groups].map(([category, items]) => (
-            <section key={category}>
-              <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">{category}</h2>
+          {[...groups].map(([group, items]) => (
+            <section key={group} data-group={group}>
+              {group && (
+                <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">
+                  {group} <span className="font-normal normal-case">· {items.length}</span>
+                </h2>
+              )}
               <Card className="divide-y divide-slate-100 overflow-hidden">
                 {items.map((a) => (
-                  <Link key={a.id} href={`/assets/${a.id}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50">
+                  <Link key={a.id} href={`/assets/${a.id}`} data-asset={a.name} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50">
                     <div className="min-w-0">
                       <p className="truncate font-semibold text-slate-900">{a.name}</p>
                       <p className="truncate text-sm text-slate-500">
-                        {[a.locationId ? loc.get(a.locationId) : null, [a.manufacturer, a.model].filter(Boolean).join(" ")]
-                          .filter(Boolean)
-                          .join(" · ") || "No location set"}
+                        {[sort === "type" ? null : a.category, place(a.locationId) || null, [a.manufacturer, a.model].filter(Boolean).join(" ")].filter(Boolean).join(" · ") || "No location set"}
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">

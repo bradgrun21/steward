@@ -4,7 +4,7 @@ import { ActionForm, Submit } from "@/components/action-form";
 import { PriceItemFields } from "@/components/price-item-fields";
 import { Card, Empty, Field, PageHeader, buttonClass, inputClass } from "@/components/ui";
 import { requireSiteAdmin } from "@/lib/auth";
-import { ASSET_CATEGORIES } from "@/lib/constants";
+import { tradesFor } from "@/lib/constants";
 import { formatDate, todayIn } from "@/lib/dates";
 import { dollars } from "@/lib/money";
 import { openLines, priceBook } from "@/lib/price-book";
@@ -20,7 +20,7 @@ export default async function PriceBookPage({ searchParams }: { searchParams: Pr
   const { total: waiting } = await openLines(1);
   const fee = owner.feePercent;
   const trades = [...new Set(all.map((r) => r.item.trade))].sort();
-  const allTrades = [...new Set([...trades, ...ASSET_CATEGORIES, ...EXTRA_TRADES])].sort();
+  const allTrades = [...new Set([...trades, ...tradesFor(org), ...EXTRA_TRADES])].sort();
   const picked = (await searchParams).trade;
   const rows = picked && trades.includes(picked) ? all.filter((r) => r.item.trade === picked) : all;
   const stale = all.filter((r) => r.stats.stale && r.stats.total > 0).length;

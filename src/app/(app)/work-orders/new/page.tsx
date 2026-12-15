@@ -4,9 +4,10 @@ import { PhotoInput } from "@/components/photo-input";
 import { PinPicker } from "@/components/pin-picker";
 import { Card, Field, PageHeader, inputClass } from "@/components/ui";
 import { requireTab } from "@/lib/auth";
-import { ASSET_CATEGORIES, PRIORITIES, PRIORITY_LABEL } from "@/lib/constants";
+import { tradesFor, PRIORITIES, PRIORITY_LABEL } from "@/lib/constants";
 import { listMaps } from "@/lib/maps";
 import { assetOptions, locationOptions, teamOptions } from "@/lib/queries";
+import { LocationOptions } from "@/components/location-options";
 
 export const metadata = { title: "New work order" };
 
@@ -36,9 +37,7 @@ export default async function NewWorkOrder({ searchParams }: { searchParams: Pro
             <Field label="Location">
               <select name="locationId" defaultValue={preset?.locationId ?? ""} className={inputClass}>
                 <option value="">Not set</option>
-                {locs.map((l) => (
-                  <option key={l.id} value={l.id}>{l.label}</option>
-                ))}
+                <LocationOptions locations={locs} />
               </select>
             </Field>
             <Field label="Asset">
@@ -52,7 +51,7 @@ export default async function NewWorkOrder({ searchParams }: { searchParams: Pro
             <Field label="Trade" hint="Leave on automatic to use the asset's category.">
               <select name="category" defaultValue="" className={inputClass}>
                 <option value="">Automatic</option>
-                {ASSET_CATEGORIES.map((c) => (
+                {tradesFor(org).map((c) => (
                   <option key={c}>{c}</option>
                 ))}
               </select>

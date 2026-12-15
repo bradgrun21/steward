@@ -5,6 +5,7 @@ import type { LocationOption } from "@/lib/queries";
 import { REMINDER_OPTIONS } from "@/lib/reminders";
 import { ActionForm, Submit } from "./action-form";
 import { Field, inputClass } from "./ui";
+import { LocationOptions } from "./location-options";
 
 export function TaskForm({
   task,
@@ -15,7 +16,9 @@ export function TaskForm({
   preset,
   vendors = [],
   today,
+  trades = ASSET_CATEGORIES,
 }: {
+  trades?: string[];
   task?: PmTask;
   preset?: Partial<PmTask>;
   vendors?: { id: string; name: string }[];
@@ -72,7 +75,7 @@ export function TaskForm({
         <Field label="Trade" hint="Used to route the work order to a vendor.">
           <select name="category" defaultValue={v?.category ?? ""} className={inputClass}>
             <option value="">Use the asset&apos;s category</option>
-            {ASSET_CATEGORIES.map((c) => (
+            {trades.map((c) => (
               <option key={c}>{c}</option>
             ))}
           </select>
@@ -95,9 +98,7 @@ export function TaskForm({
         <Field label="Location">
           <select name="locationId" defaultValue={task?.locationId ?? ""} className={inputClass}>
             <option value="">Not set</option>
-            {locations.map((l) => (
-              <option key={l.id} value={l.id}>{l.label}</option>
-            ))}
+            <LocationOptions locations={locations} />
           </select>
         </Field>
       </div>

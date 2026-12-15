@@ -6,16 +6,18 @@ import { Field, inputClass } from "./ui";
 
 const check = "h-4 w-4 rounded border-slate-300";
 
-export function VendorForm({ vendor, sites }: { vendor?: Vendor; sites: { id: string; name: string }[] }) {
+export function VendorForm({ vendor, sites, trades = ASSET_CATEGORIES, preset }: { vendor?: Vendor; sites: { id: string; name: string }[]; trades?: string[]; preset?: { name?: string; phone?: string } }) {
+  // keep a trade this vendor already has even if it was later taken off the list
+  const all = [...trades, ...(vendor?.trades ?? []).filter((t) => !trades.includes(t))];
   return (
     <ActionForm action={saveVendor.bind(null, vendor?.id ?? null)} className="space-y-5">
       <Field label="Company name">
-        <input name="name" required maxLength={200} defaultValue={vendor?.name} placeholder="e.g. Desert Air Mechanical" className={inputClass} />
+        <input name="name" required maxLength={200} defaultValue={vendor?.name ?? preset?.name} placeholder="e.g. Desert Air Mechanical" className={inputClass} />
       </Field>
       <fieldset>
         <legend className="mb-1 text-sm font-medium text-slate-700">Trades</legend>
         <div className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2">
-          {ASSET_CATEGORIES.map((c) => (
+          {all.map((c) => (
             <label key={c} className="flex items-center gap-2 text-sm text-slate-700">
               <input type="checkbox" name="trades" value={c} defaultChecked={vendor?.trades.includes(c)} className={check} />
               {c}
@@ -43,7 +45,7 @@ export function VendorForm({ vendor, sites }: { vendor?: Vendor; sites: { id: st
           <input name="contactName" maxLength={120} defaultValue={vendor?.contactName ?? ""} className={inputClass} />
         </Field>
         <Field label="Phone">
-          <input name="phone" type="tel" maxLength={40} defaultValue={vendor?.phone ?? ""} className={inputClass} />
+          <input name="phone" type="tel" maxLength={40} defaultValue={vendor?.phone ?? preset?.phone ?? ""} className={inputClass} />
         </Field>
         <Field label="Dispatch email" hint="Job links are sent here." className="sm:col-span-2">
           <input name="email" type="email" maxLength={200} defaultValue={vendor?.email ?? ""} className={inputClass} />

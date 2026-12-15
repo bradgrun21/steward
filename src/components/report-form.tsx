@@ -5,6 +5,7 @@ import { LEGAL } from "@/lib/legal";
 import { PhotoInput } from "./photo-input";
 import { SmsConsent } from "./sms-consent";
 import { Card, Field, inputClass } from "./ui";
+import { LocationOptions } from "./location-options";
 
 export function ReportForm({
   orgName,
@@ -39,9 +40,7 @@ export function ReportForm({
               <Field label="Where is it?">
                 <select name="locationId" defaultValue="" className={inputClass}>
                   <option value="">Choose a place (optional)</option>
-                  {locations.map((l) => (
-                    <option key={l.id} value={l.id}>{l.label}</option>
-                  ))}
+                  <LocationOptions locations={locations} />
                 </select>
               </Field>
             ) : (

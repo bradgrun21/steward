@@ -1,9 +1,12 @@
 import Link from "next/link";
+import { fillTypicalLife } from "@/app/actions/assets";
+import { ActionForm, Submit } from "@/components/action-form";
 import { PrintButton } from "@/components/print-button";
 import { Card, Empty, PageHeader, secondaryButtonClass } from "@/components/ui";
 import { requireTab } from "@/lib/auth";
 import { capitalPlan } from "@/lib/capital";
 import { todayIn } from "@/lib/dates";
+import { typicalLife } from "@/lib/typical-life";
 
 export const metadata = { title: "Capital plan" };
 
@@ -12,6 +15,7 @@ const usd = (n: number | null) => (n === null ? "" : `$${Math.round(n).toLocaleS
 export default async function CapitalPage() {
   const { org } = await requireTab("capital");
   const plan = await capitalPlan(org.id, todayIn(org.timezone));
+  const noLife = plan.incomplete.filter((r) => r.life === null && typicalLife(r)).length;
   const { totals, buckets, rows, incomplete, year } = plan;
   const shown = buckets[0].total || buckets[0].units.length ? buckets : buckets.slice(1);
   const max = Math.max(1, ...shown.map((b) => b.total));
@@ -159,6 +163,16 @@ export default async function CapitalPage() {
         <Card className="no-print mt-5 p-5">
           <h2 className="font-semibold text-slate-900">Not in the forecast yet ({incomplete.length})</h2>
           <p className="mt-0.5 text-sm text-slate-500">These need an install date and an expected life before they can be planned for.</p>
+          {noLife > 0 && (
+            <div data-fill-life>
+            <ActionForm action={fillTypicalLife} className="mt-3">
+              <Submit variant="secondary" confirm={`Fill in a typical expected life for ${noLife} unit${noLife === 1 ? "" : "s"}? Units that already have one are not changed.`}>
+                Fill in typical life for {noLife} unit{noLife === 1 ? "" : "s"}
+              </Submit>
+              <p className="mt-1 text-xs text-slate-500">Uses a typical figure for each kind of equipment, such as 15 years for a rooftop unit. It is a starting point, not specific to the model.</p>
+            </ActionForm>
+            </div>
+          )}
           <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {incomplete.map((r) => (
               <li key={r.id}>

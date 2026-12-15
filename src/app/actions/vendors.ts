@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { getDb, schema } from "@/db";
 import { requireSession, requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
-import { ASSET_CATEGORIES } from "@/lib/constants";
+import { tradesFor } from "@/lib/constants";
 import { dispatchWorkOrder } from "@/lib/dispatch";
 import { int, optional, str, type ActionState, stillOn } from "@/lib/form";
 import { sendEmail } from "@/lib/notify";
@@ -24,7 +24,7 @@ export async function saveVendor(id: string | null, _prev: ActionState, fd: Form
   if (!name) return { error: "Enter the vendor's name." };
   const email = str(fd, "email", 200).toLowerCase();
   if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { error: "That email address doesn't look right." };
-  const trades = fd.getAll("trades").filter((t): t is string => typeof t === "string" && ASSET_CATEGORIES.includes(t));
+  const trades = fd.getAll("trades").filter((t): t is string => typeof t === "string" && tradesFor(org).includes(t));
   if (!trades.length) return { error: "Choose at least one trade." };
   const sites = new Set((await locationOptions(org.id)).filter((l) => !l.parentId).map((l) => l.id));
   const siteIds = fd.getAll("siteIds").filter((s): s is string => typeof s === "string" && sites.has(s));

@@ -6,6 +6,7 @@ import { discardBillFile, readBills, saveBill, type BillItem, type BillRow } fro
 import { ASSET_CATEGORIES } from "@/lib/constants";
 import type { BillTarget } from "@/lib/invoices";
 import { shrink } from "./photo-input";
+import { UnitPicker, type Unit } from "./unit-picker";
 import { Field, buttonClass, inputClass, secondaryButtonClass } from "./ui";
 
 type Line = BillRow & {
@@ -23,7 +24,6 @@ type Waiting = { key: number; filename: string; error: string | null };
 let nextKey = 1;
 
 const toNumber = (s: string) => (s.trim() ? Number(s.replace(/[$,\s]/g, "")) : NaN);
-export type Unit = { id: string; name: string };
 const cell = "w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm";
 
 /** The bill's line items as the vendor wrote them, editable before saving. */
@@ -40,15 +40,12 @@ function Items({ items, total, assets, onChange }: { items: BillItem[]; total: s
             <div className="space-y-1">
               <input aria-label="Line description" value={it.description} onChange={(e) => set(i, { description: e.target.value })} maxLength={300} className={cell} />
               {assets.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <select aria-label="Unit this line is for" value={it.assetId} onChange={(e) => set(i, { assetId: e.target.value })} className={`${cell} sm:w-auto sm:max-w-xs`}>
-                    <option value="">No particular unit</option>
-                    {assets.map((a) => (
-                      <option key={a.id} value={a.id}>{a.name}</option>
-                    ))}
-                  </select>
-                  {it.unitName && !it.assetId && <span className="text-xs text-amber-800">The bill says “{it.unitName}”. Pick the unit if it&apos;s in your list.</span>}
-                </div>
+                <UnitPicker
+                  units={assets}
+                  value={it.assetIds ?? (it.assetId ? [it.assetId] : [])}
+                  onChange={(ids) => set(i, { assetIds: ids, assetId: ids.length === 1 ? ids[0] : "" })}
+                  hint={it.unitName ? `The bill says “${it.unitName}”. Pick the unit if it's in your list.` : undefined}
+                />
               )}
               <textarea aria-label="Line detail" value={it.detail} onChange={(e) => set(i, { detail: e.target.value })} maxLength={1000} rows={it.detail.length > 90 ? 2 : 1} placeholder="Detail (optional)" className={`${cell} text-xs text-slate-600`} />
             </div>
@@ -80,7 +77,7 @@ function Items({ items, total, assets, onChange }: { items: BillItem[]; total: s
  * Upload many invoice PDFs or pictures at once. Each is read into a line to
  * check, then recorded on a work order or as a new finished one.
  */
-export function InvoiceBulk({ targets, vendors, assets, ai }: { targets: BillTarget[]; vendors: string[]; assets: Unit[]; ai: boolean }) {
+export function InvoiceBulk({ targets, vendors, assets, ai, trades = ASSET_CATEGORIES }: { targets: BillTarget[]; vendors: string[]; assets: Unit[]; ai: boolean; trades?: string[] }) {
   const input = useRef<HTMLInputElement>(null);
   const [lines, setLines] = useState<Line[]>([]);
   const [waiting, setWaiting] = useState<Waiting[]>([]);
@@ -277,7 +274,7 @@ export function InvoiceBulk({ targets, vendors, assets, ai }: { targets: BillTar
                       <Field label="Trade">
                         <select value={l.trade} onChange={(e) => edit(l.key, { trade: e.target.value })} className={inputClass}>
                           <option value="">Not set</option>
-                          {ASSET_CATEGORIES.map((c) => (
+                          {trades.map((c) => (
                             <option key={c} value={c}>{c}</option>
                           ))}
                         </select>

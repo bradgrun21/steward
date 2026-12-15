@@ -19,7 +19,7 @@ export function DocumentsCard({
 }: {
   wo: WorkOrder;
   docs: Document[];
-  lines?: (InvoiceLine & { unit?: string | null })[];
+  lines?: (InvoiceLine & { unit?: string | null; units?: { id: string; name: string }[] })[];
   needsReport: boolean;
   today: string;
 }) {
@@ -59,6 +59,18 @@ export function DocumentsCard({
                       <a href={`/assets/${l.assetId}`} className="ml-2 rounded-full bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-900 hover:underline">
                         {l.unit}
                       </a>
+                    )}
+                    {l.units && l.units.length > 0 && (
+                      <details className="mt-1 text-xs" data-line-units>
+                        <summary className="cursor-pointer font-medium text-sky-900">Split across {l.units.length} units</summary>
+                        <span className="mt-1 flex flex-wrap gap-1.5">
+                          {l.units.map((u) => (
+                            <a key={u.id} href={`/assets/${u.id}`} className="rounded-full bg-sky-50 px-2 py-0.5 font-medium text-sky-900 hover:underline">
+                              {u.name}
+                            </a>
+                          ))}
+                        </span>
+                      </details>
                     )}
                     {l.detail && <span className="mt-0.5 block text-xs text-slate-500">{l.detail}</span>}
                   </td>

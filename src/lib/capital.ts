@@ -58,7 +58,7 @@ export function schedule(cost: number, inService: number, life: number): { year:
 export async function capitalPlan(orgId: string, today: string): Promise<CapitalPlan> {
   const db = await getDb();
   const year = Number(today.slice(0, 4));
-  const [units, locs, billedJobs, lines] = await Promise.all([
+  const [units, locs, billedJobs, single, shared] = await Promise.all([
     db.select().from(assets).where(and(eq(assets.orgId, orgId), eq(assets.status, "active"))),
     locationOptions(orgId),
     db
@@ -69,7 +69,13 @@ export async function capitalPlan(orgId: string, today: string): Promise<Capital
       .select({ workOrderId: invoiceLines.workOrderId, assetId: invoiceLines.assetId, cents: invoiceLines.amountCents })
       .from(invoiceLines)
       .where(and(eq(invoiceLines.orgId, orgId), isNotNull(invoiceLines.assetId))),
+    // lines that cover several units, as each unit's share
+    db
+      .select({ workOrderId: schema.invoiceLineAssets.workOrderId, assetId: schema.invoiceLineAssets.assetId, cents: schema.invoiceLineAssets.shareCents })
+      .from(schema.invoiceLineAssets)
+      .where(eq(schema.invoiceLineAssets.orgId, orgId)),
   ]);
+  const lines: { workOrderId: string; assetId: string | null; cents: number | null }[] = [...single, ...shared];
   const label = new Map(locs.map((l) => [l.id, l.label]));
 
   // A bill split by unit counts line by line; a bill with no unit on its lines

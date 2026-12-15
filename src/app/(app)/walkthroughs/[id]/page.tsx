@@ -10,6 +10,7 @@ import { formatDateTime } from "@/lib/dates";
 import { teamOptions } from "@/lib/queries";
 import { loadWalkthrough } from "@/lib/walkthrough-data";
 import { ACTIONS, ACTION_LABEL } from "@/lib/walkthroughs";
+import { tradesFor } from "@/lib/constants";
 
 export const metadata = { title: "Walkthrough" };
 
@@ -25,7 +26,7 @@ export default async function WalkthroughPage({ params }: { params: Promise<{ id
   const last = items[items.length - 1];
   const summary = ACTIONS.map((a) => ({ a, n: items.filter((i) => i.action === a).length })).filter((x) => x.n);
   const card = (x: (typeof numbered)[number]) => (
-    <WalkItem
+    <WalkItem trades={tradesFor(org)}
       key={x.item.id}
       item={x.item}
       number={x.number}

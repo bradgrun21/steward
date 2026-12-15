@@ -35,6 +35,8 @@ export const organizations = pgTable("organizations", {
   smsName: text("sms_name"),
   // this organisation's own wording for automatic texts, by template key
   smsTemplates: jsonb("sms_templates").$type<Record<string, string>>().notNull().default({}),
+  // trades this organisation added to the standard list
+  customTrades: jsonb("custom_trades").$type<string[]>().notNull().default([]),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -146,7 +148,7 @@ export const assets = pgTable(
     status: text("status", { enum: ["active", "retired"] }).notNull().default("active"),
     notes: text("notes"),
     photo: text("photo"),
-    // where it is: a spot on a site map, and the GPS reading taken with the photo
+    // where it is: a spot on a site map (lat and lng are no longer used)
     pinMapId: uuid("pin_map_id").references(() => siteMaps.id, { onDelete: "set null" }),
     pinX: doublePrecision("pin_x"),
     pinY: doublePrecision("pin_y"),
@@ -396,6 +398,29 @@ export const invoiceLines = pgTable(
     priceSkipped: boolean("price_skipped").notNull().default(false),
   },
   (t) => [index("invoice_lines_wo_idx").on(t.workOrderId), index("invoice_lines_asset_idx").on(t.assetId)],
+);
+
+// A bill line that covers several units (filters for every rooftop unit, say),
+// with each unit's share of the line. A line for one unit uses assetId instead.
+export const invoiceLineAssets = pgTable(
+  "invoice_line_assets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    lineId: uuid("line_id")
+      .notNull()
+      .references(() => invoiceLines.id, { onDelete: "cascade" }),
+    workOrderId: uuid("work_order_id")
+      .notNull()
+      .references(() => workOrders.id, { onDelete: "cascade" }),
+    assetId: uuid("asset_id")
+      .notNull()
+      .references(() => assets.id, { onDelete: "cascade" }),
+    shareCents: integer("share_cents"),
+  },
+  (t) => [index("invoice_line_assets_line_idx").on(t.lineId), index("invoice_line_assets_asset_idx").on(t.assetId)],
 );
 
 export const utilityAccounts = pgTable(
@@ -705,6 +730,23 @@ export const smsSignups = pgTable(
     consentAt: timestamp("consent_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("sms_signups_phone_idx").on(t.orgId, t.phone)],
+);
+
+// A name for a phone number that texted in and isn't a vendor or staff member.
+export const smsContacts = pgTable(
+  "sms_contacts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    phone: text("phone").notNull(), // digits only, with the country code
+    name: text("name").notNull(),
+    company: text("company"),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("sms_contacts_phone_idx").on(t.orgId, t.phone)],
 );
 
 export type FocusItem = typeof focusItems.$inferSelect;

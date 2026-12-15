@@ -47,6 +47,18 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
     .where(and(eq(invoiceLines.assetId, asset.id), eq(invoiceLines.orgId, org.id)))
     .orderBy(desc(workOrders.invoiceDate), asc(invoiceLines.position))
     .limit(200);
+  // its share of lines that covered several units
+  const sharedLines = await db
+    .select({ l: invoiceLines, share: schema.invoiceLineAssets.shareCents, woId: workOrders.id, number: workOrders.number, date: workOrders.invoiceDate, vendor: vendors.name })
+    .from(schema.invoiceLineAssets)
+    .innerJoin(invoiceLines, eq(invoiceLines.id, schema.invoiceLineAssets.lineId))
+    .innerJoin(workOrders, eq(workOrders.id, invoiceLines.workOrderId))
+    .leftJoin(vendors, eq(vendors.id, workOrders.vendorId))
+    .where(and(eq(schema.invoiceLineAssets.assetId, asset.id), eq(schema.invoiceLineAssets.orgId, org.id)))
+    .limit(200);
+  for (const s of sharedLines)
+    billed.push({ l: { ...s.l, amountCents: s.share, quantity: null, unitCents: null, description: `${s.l.description} (this unit's share)` }, woId: s.woId, number: s.number, date: s.date, vendor: s.vendor });
+  billed.sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
   const billedTotal = billed.reduce((s, b) => s + (b.l.amountCents ?? 0), 0);
   const basis = asset.purchaseCost ?? asset.replacementCost;
   const thisYear = Number(today.slice(0, 4));
@@ -221,7 +233,7 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
             Print this label
           </Link>
         </Card>
-        {(maps.length > 0 || asset.lat !== null) && (
+        {maps.length > 0 && (
           <Card className="p-5">
             <h2 className="mb-3 font-semibold text-slate-900">Where it is</h2>
             {maps.length > 0 && (
@@ -229,13 +241,6 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
                 <PinPicker maps={maps} initial={asset} open={!!asset.pinMapId} />
                 <Submit variant="secondary" className="w-full">Save pin</Submit>
               </ActionForm>
-            )}
-            {asset.lat !== null && asset.lng !== null && (
-              <p className="mt-3 text-sm">
-                <a href={`https://www.google.com/maps?q=${asset.lat},${asset.lng}`} target="_blank" rel="noreferrer" className="font-medium text-brand hover:underline">
-                  Open its GPS location in a maps app
-                </a>
-              </p>
             )}
           </Card>
         )}

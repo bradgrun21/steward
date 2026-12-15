@@ -10,6 +10,7 @@ import { formatDateTime } from "@/lib/dates";
 import { listMaps } from "@/lib/maps";
 import { locationOptions, teamOptions } from "@/lib/queries";
 import { visitOptions } from "@/lib/walkthrough-data";
+import { tradesFor } from "@/lib/constants";
 
 export const metadata = { title: "Walkthroughs" };
 
@@ -100,7 +101,7 @@ export default async function WalkthroughsPage() {
           </p>
           <div className="grid gap-4 lg:grid-cols-2">
             {parked.map((item, i) => (
-              <WalkItem
+              <WalkItem trades={tradesFor(org)}
                 key={item.id}
                 item={item}
                 number={i + 1}

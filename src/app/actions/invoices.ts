@@ -4,7 +4,7 @@ import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
 import { requireAdmin } from "@/lib/auth";
-import { ASSET_CATEGORIES } from "@/lib/constants";
+import { tradesFor } from "@/lib/constants";
 import { parseDate, parseMoney, readTable, uploadedText } from "@/lib/csv";
 import type { ActionState } from "@/lib/form";
 import { locationOptions } from "@/lib/queries";
@@ -67,7 +67,7 @@ export async function importInvoices(_prev: ActionState, fd: FormData): Promise<
     locByName.set(key(l.label), l.id);
     locByName.set(key(l.label.replace(" › ", " > ")), l.id);
   }
-  const tradeByName = new Map(ASSET_CATEGORIES.map((c) => [key(c), c]));
+  const tradeByName = new Map(tradesFor(org).map((c) => [key(c), c]));
   const seen = new Set(existing.map((e) => `${key(e.title)}|${e.amount}|${e.date}`));
 
   type Good = {

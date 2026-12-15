@@ -6,6 +6,7 @@ import { requireTab } from "@/lib/auth";
 import { listMaps } from "@/lib/maps";
 import { aiConfigured } from "@/lib/nameplate";
 import { locationOptions } from "@/lib/queries";
+import { tradesFor } from "@/lib/constants";
 
 export const metadata = { title: "Scan a nameplate" };
 
@@ -29,10 +30,10 @@ export default async function ScanPage({ searchParams }: { searchParams: Promise
       )}
       <Card className="p-5">
         {/* keyed on the last save so the form starts clean for the next unit */}
-        <NameplateScan
+        <NameplateScan trades={tradesFor(org)}
           key={saved?.id ?? "first"}
           locations={locations}
-          maps={maps.map(({ id, name, image, geo }) => ({ id, name, image, geo }))}
+          maps={maps.map(({ id, name, image }) => ({ id, name, image }))}
           lastLocation={saved?.locationId ?? ""}
           ai={aiConfigured()}
         />
