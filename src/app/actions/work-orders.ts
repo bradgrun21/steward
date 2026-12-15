@@ -82,7 +82,35 @@ export async function updateWorkOrder(id: string, _prev: ActionState, fd: FormDa
   const due = str(fd, "dueDate");
   if (due && !isValidDate(due)) return { error: "The due date isn't a valid date." };
 
+  // what the job is and where: sent only by the work order's own page
+  const about: { title?: string; description?: string | null; assetId?: string | null; locationId?: string | null } = {};
+  if (fd.has("title")) {
+    const title = str(fd, "title", 200);
+    if (!title) return { error: "Give the work order a title." };
+    about.title = title;
+    about.description = optional(fd, "description", 5000);
+  }
+  if (fd.has("assetId")) {
+    about.assetId = await ownedId(assets, org.id, str(fd, "assetId"));
+    about.locationId = await ownedId(locations, org.id, str(fd, "locationId"));
+    // a unit chosen with no location takes the unit's own
+    if (about.assetId && !about.locationId) {
+      const [a] = await db.select({ locationId: assets.locationId }).from(assets).where(eq(assets.id, about.assetId));
+      about.locationId = a?.locationId ?? null;
+    }
+  }
+
   const events: { type: "status" | "assigned"; body: string }[] = [];
+  if (about.title !== undefined && about.title !== wo.title) events.push({ type: "status", body: `Title changed to “${about.title}”` });
+  if (about.description !== undefined && (about.description ?? "") !== (wo.description ?? "")) events.push({ type: "status", body: "Details edited" });
+  if (about.assetId !== undefined && about.assetId !== wo.assetId) {
+    const [a] = about.assetId ? await db.select({ name: assets.name }).from(assets).where(eq(assets.id, about.assetId)) : [];
+    events.push({ type: "status", body: a ? `Unit set to ${a.name}` : "Unit removed" });
+  }
+  if (about.locationId !== undefined && about.locationId !== wo.locationId) {
+    const [l] = about.locationId ? await db.select({ name: locations.name }).from(locations).where(eq(locations.id, about.locationId)) : [];
+    events.push({ type: "status", body: l ? `Location set to ${l.name}` : "Location removed" });
+  }
   if (status !== wo.status) events.push({ type: "status", body: `Status changed to ${STATUS_LABEL[status]}` });
   if (priority !== wo.priority) events.push({ type: "status", body: `Priority changed to ${PRIORITY_LABEL[priority]}` });
   if (assignedToId !== wo.assignedToId) {
@@ -102,6 +130,7 @@ export async function updateWorkOrder(id: string, _prev: ActionState, fd: FormDa
   await db
     .update(workOrders)
     .set({
+      ...about,
       status,
       priority,
       assignedToId,
