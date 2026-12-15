@@ -100,12 +100,12 @@ export default async function VendorJobPage({ params }: { params: Promise<{ toke
           <Card className="mt-5 p-5">
             <h2 className="font-semibold">Accept and schedule</h2>
             <ActionForm action={vendorAccept.bind(null, token)} className="mt-3 space-y-3">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-3 sm:grid-cols-2 [&>*]:min-w-0">
                 <Field label="Date on site">
-                  <input name="date" type="date" required min={today} className={inputClass} />
+                  <input name="date" type="date" required min={today} className={`${inputClass} min-w-0 appearance-none`} />
                 </Field>
                 <Field label="Time (optional)">
-                  <input name="time" type="time" className={inputClass} />
+                  <input name="time" type="time" className={`${inputClass} min-w-0 appearance-none`} />
                 </Field>
               </div>
               <Submit className="w-full">Accept job</Submit>
@@ -151,10 +151,10 @@ export default async function VendorJobPage({ params }: { params: Promise<{ toke
             <ActionForm action={vendorAccept.bind(null, token)} className="mt-3 space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <Field label="New date">
-                  <input name="date" type="date" required min={today} className={inputClass} />
+                  <input name="date" type="date" required min={today} className={`${inputClass} min-w-0 appearance-none`} />
                 </Field>
                 <Field label="Time (optional)">
-                  <input name="time" type="time" className={inputClass} />
+                  <input name="time" type="time" className={`${inputClass} min-w-0 appearance-none`} />
                 </Field>
               </div>
               <Submit variant="secondary">Reschedule</Submit>
