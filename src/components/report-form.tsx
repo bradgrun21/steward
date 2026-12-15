@@ -72,6 +72,10 @@ export function ReportForm({
           <Submit className="w-full">Send report</Submit>
         </ActionForm>
       </Card>
+      <p className="mt-5 text-xs text-slate-500">
+        Maintenance for {orgName} is managed by {LEGAL.brand}. &copy; {new Date().getFullYear()} {LEGAL.brand}.{" "}
+        <a href="/privacy" className="hover:underline">Privacy Policy</a> · <a href="/terms" className="hover:underline">Terms &amp; Conditions</a>
+      </p>
     </main>
   );
 }
