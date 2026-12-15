@@ -10,6 +10,7 @@ import { ASSET_CATEGORIES } from "@/lib/constants";
 import { dispatchWorkOrder } from "@/lib/dispatch";
 import { int, optional, str, type ActionState, stillOn } from "@/lib/form";
 import { sendEmail } from "@/lib/notify";
+import { sendSms, WELCOME_SMS } from "@/lib/sms";
 import { locationOptions } from "@/lib/queries";
 import { ensureListToken, loadVisit, visitLink } from "@/lib/visit";
 
@@ -53,8 +54,10 @@ export async function saveVendor(id: string | null, _prev: ActionState, fd: Form
       .where(and(eq(vendors.id, id), eq(vendors.orgId, org.id)))
       .returning({ id: vendors.id });
     if (!updated.length) return { error: "That vendor no longer exists." };
+    if (agreed && !before?.at) await sendSms(values.phone, WELCOME_SMS);
   } else {
     await db.insert(vendors).values({ ...values, orgId: org.id, smsConsentAt: agreed ? new Date() : null });
+    if (agreed) await sendSms(values.phone, WELCOME_SMS);
   }
   revalidatePath("/", "layout");
   redirect("/vendors");
@@ -76,14 +79,14 @@ export async function dispatchAction(workOrderId: string, _prev: ActionState, fd
   if (!wo || !vendor) return { error: "That work order or vendor no longer exists." };
   if (wo.status === "done" || wo.status === "cancelled") return { error: "Reopen the work order before sending it out." };
   if (wo.approvalStatus === "pending") return { error: "This work order needs approval before it can go to a vendor." };
-  const { emailed } = await dispatchWorkOrder(org, wo, vendor, {
+  const { emailed, texted } = await dispatchWorkOrder(org, wo, vendor, {
     nte: int(fd, "nte"),
     userId: user.id,
     base: await baseUrl(),
   });
   revalidatePath(`/work-orders/${wo.id}`);
   return {
-    ok: emailed ? `Emailed to ${vendor.name}.` : `Ready for ${vendor.name}. Send them the link shown here.`,
+    ok: emailed || texted ? `${emailed && texted ? "Emailed and texted" : emailed ? "Emailed" : "Texted"} to ${vendor.name}.` : `Ready for ${vendor.name}. Send them the link shown here.`,
   };
 }
 

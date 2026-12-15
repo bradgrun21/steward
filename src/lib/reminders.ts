@@ -5,6 +5,7 @@ import { ACTIVE_STATUSES } from "./constants";
 import { addDays, formatSchedule, todayIn } from "./dates";
 import { vendorLink } from "./dispatch";
 import { sendEmail } from "./notify";
+import { reminderSms, sendSms } from "./sms";
 import { ensureListToken, visitLink } from "./visit";
 
 const { workOrders, workOrderEvents, vendors, organizations, focusItems } = schema;
@@ -55,17 +56,23 @@ export async function sendReminder(org: Organization, wo: WorkOrder, vendor: Ven
   const db = await getDb();
   const msg = await reminderMessage(org, wo, base, await ensureListToken(vendor));
   const emailed = vendor.email ? await sendEmail({ to: vendor.email, subject: msg.subject, text: msg.text }) : false;
+  const when = wo.scheduledFor ? formatSchedule(wo.scheduledFor) : null;
+  const texted =
+    vendor.smsConsentAt && vendor.phone
+      ? await sendSms(vendor.phone, reminderSms(wo.number, when, wo.vendorToken && base ? vendorLink(base, wo.vendorToken) : null))
+      : false;
+  const how = [emailed ? "emailed" : null, texted ? "texted" : null].filter(Boolean).join(" and ");
   await db.update(workOrders).set({ reminderSentAt: new Date() }).where(eq(workOrders.id, wo.id));
   await db.insert(workOrderEvents).values({
     orgId: org.id,
     workOrderId: wo.id,
     userId,
     type: "vendor",
-    body: emailed
-      ? `Reminder emailed to ${vendor.name}${msg.focusCount ? ` with ${msg.focusCount} focus item${msg.focusCount === 1 ? "" : "s"}` : ""}`
-      : `A reminder to ${vendor.name} was due but could not be emailed (${vendor.email ? "email isn't set up" : "the vendor has no email address"}). Send them the link yourself.`,
+    body: how
+      ? `Reminder ${how} to ${vendor.name}${msg.focusCount ? ` with ${msg.focusCount} focus item${msg.focusCount === 1 ? "" : "s"}` : ""}`
+      : `A reminder to ${vendor.name} was due but could not be sent (${vendor.email ? "email isn't set up" : "the vendor has no email address"}). Send them the link yourself.`,
   });
-  return emailed;
+  return emailed || texted;
 }
 
 /**

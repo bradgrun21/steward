@@ -1,6 +1,7 @@
 "use server";
 
 import { and, count, eq, ne, sql } from "drizzle-orm";
+import { sendSms, WELCOME_SMS } from "@/lib/sms";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb, schema } from "@/db";
@@ -85,6 +86,7 @@ export async function acceptInvite(token: string, _prev: ActionState, fd: FormDa
     await tx.update(invites).set({ acceptedAt: new Date() }).where(eq(invites.id, found.invite.id));
     return u;
   });
+  if (smsConsent) await sendSms(phone, WELCOME_SMS);
   await createSession(created);
   redirect("/dashboard");
 }

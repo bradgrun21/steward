@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Organization, Vendor, WorkOrder } from "@/db/schema";
 import { sendEmail } from "./notify";
+import { dispatchSms, sendSms } from "./sms";
 
 const { vendors, workOrders, workOrderEvents, locations } = schema;
 
@@ -62,7 +63,7 @@ export async function dispatchWorkOrder(
   wo: WorkOrder,
   vendor: Vendor,
   opts: { nte: number | null; userId: string | null; base: string; auto?: boolean },
-): Promise<{ emailed: boolean }> {
+): Promise<{ emailed: boolean; texted: boolean }> {
   const db = await getDb();
   const token = crypto.randomBytes(24).toString("base64url");
   const [updated] = await db
@@ -83,14 +84,20 @@ export async function dispatchWorkOrder(
   if (vendor.email) {
     emailed = await sendEmail({ to: vendor.email, ...vendorMessage(org, updated, vendorLink(opts.base, token)) });
   }
+  let texted = false;
+  if (vendor.smsConsentAt && vendor.phone) {
+    const [loc] = updated.locationId ? await db.select({ name: locations.name }).from(locations).where(eq(locations.id, updated.locationId)) : [];
+    texted = await sendSms(vendor.phone, dispatchSms(loc?.name ?? org.name, opts.base ? vendorLink(opts.base, token) : null));
+  }
+  const how = [emailed ? "email" : null, texted ? "text" : null].filter(Boolean).join(" and ");
   await db.insert(workOrderEvents).values({
     orgId: org.id,
     workOrderId: wo.id,
     userId: opts.userId,
     type: "vendor",
-    body: `${opts.auto ? "Sent automatically" : "Sent"} to ${vendor.name}${emailed ? " by email" : ""}`,
+    body: `${opts.auto ? "Sent automatically" : "Sent"} to ${vendor.name}${how ? ` by ${how}` : ""}`,
   });
-  return { emailed };
+  return { emailed, texted };
 }
 
 /** Auto-dispatch: only when switched on and a vendor fits the trade and site. */

@@ -56,8 +56,8 @@ export async function approveWorkOrder(id: string, _prev: ActionState, fd: FormD
   const base = await baseUrl();
   let message = "Approved.";
   if (vendor) {
-    const { emailed } = await dispatchWorkOrder(org, approved, vendor, { nte, userId: user.id, base });
-    message = emailed ? `Approved and emailed to ${vendor.name}.` : `Approved. Send ${vendor.name} their link.`;
+    const { emailed, texted } = await dispatchWorkOrder(org, approved, vendor, { nte, userId: user.id, base });
+    message = emailed || texted ? `Approved and ${emailed && texted ? "emailed and texted" : emailed ? "emailed" : "texted"} to ${vendor.name}.` : `Approved. Send ${vendor.name} their link.`;
   } else {
     await maybeAutoDispatch({ ...org, defaultNte: nte ?? org.defaultNte }, approved, base);
   }

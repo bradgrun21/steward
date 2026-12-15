@@ -21,6 +21,7 @@ export function DispatchCard({
   options,
   base,
   emailOn,
+  textOn,
 }: {
   org: Organization;
   wo: WorkOrder;
@@ -28,6 +29,7 @@ export function DispatchCard({
   options: VendorMatch[];
   base: string;
   emailOn: boolean;
+  textOn: boolean;
 }) {
   const closed = wo.status === "done" || wo.status === "cancelled";
   const link = wo.vendorToken ? vendorLink(base, wo.vendorToken) : null;
@@ -69,7 +71,9 @@ export function DispatchCard({
           {link && msg && !closed && wo.vendorStatus !== "completed" && (
             <div className="border-t border-slate-100 pt-3">
               <p className="mb-2 text-xs text-slate-500">
-                {emailOn && vendor.email
+                {textOn && vendor.smsConsentAt && vendor.phone
+                  ? `The link was ${emailOn && vendor.email ? "emailed and texted" : "texted"}. You can also send it yourself:`
+                  : emailOn && vendor.email
                   ? "The link was emailed. You can also send it yourself:"
                   : "Send the vendor their link. It needs no login:"}
               </p>

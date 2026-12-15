@@ -40,6 +40,7 @@ Postgres database, uploaded photos and the session secret). Back that folder up.
 | `DATABASE_URL` | Use a hosted Postgres (e.g. Supabase) instead of the embedded one. Tables are created on first start. |
 | `SESSION_SECRET` | Long random string that signs login cookies. Required with `DATABASE_URL` in production. |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Turn on email through Resend: job links to vendors, and alerts to staff for new reports and vendor updates. Without them, links are copied or sent from your own mail app. |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER` | Turn on text messages through Twilio: a welcome text when someone opts in, and job links and visit reminders to vendors who agreed to texts. The phone number is written like `+19565550100`. In Twilio, point the number's incoming-message webhook at `/integrations/twilio/inbound` (POST) so STOP replies are recorded. Without them no texts are sent. |
 | `HONEYWELL_CLIENT_ID`, `HONEYWELL_CLIENT_SECRET` | From your Honeywell developer app. Its redirect address must be `<APP_URL>/integrations/honeywell/callback`. |
 | `THERMOSTAT_OFFLINE_MINUTES`, `THERMOSTAT_DEVIATION_MINUTES` | Optional. How long a problem must last before a work order opens (defaults 30 and 60). |
 | `APP_URL` | Public address, e.g. `https://facilities.example.org`. Used in QR codes. |

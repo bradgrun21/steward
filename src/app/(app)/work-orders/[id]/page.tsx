@@ -21,6 +21,7 @@ import { formatDateTime, todayIn } from "@/lib/dates";
 import { matchVendors } from "@/lib/dispatch";
 import { listMaps } from "@/lib/maps";
 import { emailConfigured } from "@/lib/notify";
+import { smsConfigured } from "@/lib/sms";
 import { priceHistory } from "@/lib/pricing";
 import { REMINDER_OPTIONS } from "@/lib/reminders";
 import { locationOptions, teamOptions } from "@/lib/queries";
@@ -128,7 +129,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
             >
               {vendor && wo.vendorToken && active && (
                 <ActionForm action={remindNow.bind(null, wo.id)} className="mt-3 border-t border-slate-100 pt-3">
-                  <Submit variant="secondary" confirm={`Email ${vendor.name} the summary and focus items now?`}>
+                  <Submit variant="secondary" confirm={`Send ${vendor.name} the summary and focus items now?`}>
                     Send summary to vendor now
                   </Submit>
                 </ActionForm>
@@ -167,7 +168,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
           {pending ? (
             <ApprovalCard org={org} wo={wo} history={history} options={vendorOptions} admin={user.role === "admin"} />
           ) : (
-            <DispatchCard org={org} wo={wo} vendor={vendor} options={vendorOptions} base={base} emailOn={emailConfigured()} />
+            <DispatchCard org={org} wo={wo} vendor={vendor} options={vendorOptions} base={base} emailOn={emailConfigured()} textOn={smsConfigured()} />
           )}
           {!pending && active && wo.invoiceAmount === null && history && (
             <Card className="p-5">

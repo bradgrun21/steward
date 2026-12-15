@@ -81,7 +81,7 @@ export async function remindNow(workOrderId: string, _prev: ActionState): Promis
     .innerJoin(vendors, eq(vendors.id, workOrders.vendorId))
     .where(and(eq(workOrders.id, workOrderId), eq(workOrders.orgId, org.id)));
   if (!row || !row.wo.vendorToken) return { error: "Send this work order to a vendor first." };
-  const emailed = await sendReminder(org, row.wo, row.vendor, await baseUrl(), user.id);
+  const sent = await sendReminder(org, row.wo, row.vendor, await baseUrl(), user.id);
   revalidatePath("/", "layout");
-  return emailed ? { ok: `Emailed to ${row.vendor.name}` } : { error: "It couldn't be emailed. Copy the vendor link and send it yourself." };
+  return sent ? { ok: `Sent to ${row.vendor.name}` } : { error: "It couldn't be sent. Copy the vendor link and send it yourself." };
 }

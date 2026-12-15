@@ -1,8 +1,9 @@
 "use server";
 
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { rateLimited, str, type ActionState } from "@/lib/form";
+import { sendSms, WELCOME_SMS } from "@/lib/sms";
 
 const { users, smsSignups } = schema;
 
@@ -34,9 +35,12 @@ export async function signUpForTexts(_prev: ActionState, fd: FormData): Promise<
   const orgId = await operatorOrgId();
   if (!orgId) return { error: "Sign-up isn't open yet. Please try again later." };
   const db = await getDb();
+  const [already] = await db.select({ id: smsSignups.id }).from(smsSignups).where(and(eq(smsSignups.orgId, orgId), eq(smsSignups.phone, digits)));
   await db
     .insert(smsSignups)
     .values({ orgId, name, company, phone: digits })
     .onConflictDoUpdate({ target: [smsSignups.orgId, smsSignups.phone], set: { name, company, consentAt: new Date() } });
+  // one confirmation text, the first time only
+  if (!already) await sendSms(digits, WELCOME_SMS);
   return { ok: "You're signed up. Reply STOP to any message to opt out." };
 }
