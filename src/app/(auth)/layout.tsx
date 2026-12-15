@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { APP_NAME } from "@/lib/constants";
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
@@ -8,6 +9,10 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         <span className="text-xl font-bold tracking-tight">{APP_NAME}</span>
       </div>
       {children}
+      <p className="mt-6 flex gap-4 text-xs text-slate-500">
+        <Link href="/privacy" className="hover:underline">Privacy Policy</Link>
+        <Link href="/terms" className="hover:underline">Terms &amp; Conditions</Link>
+      </p>
     </main>
   );
 }

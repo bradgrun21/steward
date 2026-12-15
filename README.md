@@ -44,6 +44,7 @@ Postgres database, uploaded photos and the session secret). Back that folder up.
 | `THERMOSTAT_OFFLINE_MINUTES`, `THERMOSTAT_DEVIATION_MINUTES` | Optional. How long a problem must last before a work order opens (defaults 30 and 60). |
 | `APP_URL` | Public address, e.g. `https://facilities.example.org`. Used in QR codes. |
 | `SITE_ADMIN_EMAIL` | Optional. The sign-in email of the site administrator, the one person who can see every client. Only needed if the first account ever created is not theirs. |
+| `LEGAL_BRAND_NAME`, `LEGAL_CONTACT_EMAIL`, `LEGAL_CONTACT_PHONE` | Optional. The company name and contact details shown on the public `/privacy` and `/terms` pages. The name must match the brand registered for business texting. |
 | `ANTHROPIC_API_KEY` | Turns on nameplate reading (optional) |
 | `DATA_DIR` | Where to keep the embedded database and photos. Default `./data`. |
 ## Layout
