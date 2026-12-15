@@ -150,6 +150,10 @@ export const assets = pgTable(
     status: text("status", { enum: ["active", "retired"] }).notNull().default("active"),
     notes: text("notes"),
     photo: text("photo"),
+    // set for the simple safety items kept alongside equipment ("extinguisher",
+    // "shutoff"); `details` holds that kind's own answers (see lib/capture)
+    kind: text("kind"),
+    details: jsonb("details").$type<Record<string, string>>().notNull().default({}),
     // where it is: a spot on a site map (lat and lng are no longer used)
     pinMapId: uuid("pin_map_id").references(() => siteMaps.id, { onDelete: "set null" }),
     pinX: doublePrecision("pin_x"),
@@ -280,6 +284,8 @@ export const pmTasks = pgTable(
     nextDueDate: date("next_due_date").notNull(),
     // open the work order this many days before it is due
     leadDays: integer("lead_days").notNull().default(7),
+    // a photo of the inspection sticker or certificate this was set up from
+    photo: text("photo"),
     active: boolean("active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -777,22 +783,22 @@ export const inboundFiles = pgTable(
   (t) => [uniqueIndex("inbound_files_attachment_idx").on(t.emailId, t.attachmentId), index("inbound_files_org_idx").on(t.orgId, t.status)],
 );
 
-// The building book: extinguishers, inspection stickers, paint colours, lamp
-// types, shutoff valves and roof access. One table; `kind` says which, and
-// `details` holds that kind's own answers (see lib/book).
-export const bookItems = pgTable(
-  "book_items",
+// Things worth knowing about a room or building that aren't equipment: paint
+// colours, lamp types, how to get on the roof. `kind` says which, and `details`
+// holds that kind's own answers (see lib/capture).
+export const locationNotes = pgTable(
+  "location_notes",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     orgId: uuid("org_id")
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
+    locationId: uuid("location_id")
+      .notNull()
+      .references(() => locations.id, { onDelete: "cascade" }),
     kind: text("kind").notNull(),
     title: text("title").notNull(),
-    locationId: uuid("location_id").references(() => locations.id, { onDelete: "set null" }),
     details: jsonb("details").$type<Record<string, string>>().notNull().default({}),
-    lastDate: date("last_date"),
-    dueDate: date("due_date"),
     notes: text("notes"),
     photos: jsonb("photos").$type<string[]>().notNull().default([]),
     pinMapId: uuid("pin_map_id").references(() => siteMaps.id, { onDelete: "set null" }),
@@ -801,10 +807,10 @@ export const bookItems = pgTable(
     createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("book_items_org_idx").on(t.orgId, t.kind), index("book_items_location_idx").on(t.locationId)],
+  (t) => [index("location_notes_location_idx").on(t.locationId), index("location_notes_org_idx").on(t.orgId)],
 );
 
-export type BookItem = typeof bookItems.$inferSelect;
+export type LocationNote = typeof locationNotes.$inferSelect;
 export type InboundFile = typeof inboundFiles.$inferSelect;
 export type FocusItem = typeof focusItems.$inferSelect;
 export type PriceItem = typeof priceItems.$inferSelect;

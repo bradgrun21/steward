@@ -32,7 +32,6 @@ const ALL: { key: string; label: string; icon: string; screens: (NavScreen & { n
     screens: [
       { href: "/locations", label: "Locations", needs: ["locations"] },
       { href: "/assets", label: "Assets", needs: ["assets"] },
-      { href: "/book", label: "Building book", needs: ["assets"] },
       { href: "/map", label: "Map", needs: ["map"] },
       { href: "/thermostats", label: "Thermostats", needs: ["thermostats"] },
       { href: "/utilities", label: "Utilities", needs: ["utilities"] },

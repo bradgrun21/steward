@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BOOK_KINDS, bookKind, cleanDetails, dueState, monthsAfter, pinCode, summary } from "./book";
+import { CAPTURE_KINDS, assetCategory, captureKind, cleanDetails, dueState, monthsAfter, pinCode, stickerLines, summary } from "./capture";
 
 test("a year after, with month ends handled", () => {
   assert.equal(monthsAfter("2026-03-15", 12), "2027-03-15");
@@ -18,18 +18,24 @@ test("due dates: overdue, within 30 days, or fine", () => {
 });
 
 test("only the kind's own answers are kept", () => {
-  const paint = bookKind("paint")!;
+  const paint = captureKind("paint")!;
   assert.deepEqual(cleanDetails(paint, { brand: " Sherwin-Williams ", colorCode: "SW 7005", controls: "Water", sheen: "" }), { brand: "Sherwin-Williams", colorCode: "SW 7005" });
   assert.equal(summary(paint, { brand: "Sherwin-Williams", colorName: "Pure White", colorCode: "SW 7005", sheen: "Eggshell" }), "Sherwin-Williams · Pure White · SW 7005 · Eggshell");
-  assert.equal(bookKind("nope"), null);
+  assert.equal(captureKind("nope"), null);
 });
 
 test("every kind has a name, questions and distinct keys", () => {
-  for (const k of BOOK_KINDS) {
+  for (const k of CAPTURE_KINDS) {
     assert.ok(k.name && k.plural && k.fields.length > 0);
     assert.equal(new Set(k.fields.map((f) => f.key)).size, k.fields.length);
   }
-  assert.equal(pinCode(bookKind("shutoff")!, { controls: "Gas" }), "G");
-  assert.equal(pinCode(bookKind("shutoff")!, {}), "V");
-  assert.equal(pinCode(bookKind("roof")!, {}), "RA");
+  assert.equal(pinCode(captureKind("shutoff")!, { controls: "Gas" }), "G");
+  assert.equal(pinCode(captureKind("shutoff")!, {}), "V");
+  assert.equal(pinCode(captureKind("roof")!, {}), "RA");
+  assert.deepEqual(CAPTURE_KINDS.map((k) => `${k.id}:${k.home}`), ["extinguisher:asset", "inspection:task", "paint:location", "lamp:location", "shutoff:asset", "roof:location"]);
+  assert.equal(assetCategory(captureKind("shutoff")!, { controls: "Electric" }), "Electrical");
+  assert.equal(assetCategory(captureKind("extinguisher")!, {}), "Fire & life safety");
+  assert.deepEqual(cleanDetails(captureKind("extinguisher")!, { lastInspected: "November 2025", type: "ABC" }), { type: "ABC" });
+  assert.deepEqual(cleanDetails(captureKind("extinguisher")!, { lastInspected: "2025-11-01" }), { lastInspected: "2025-11-01" });
+  assert.equal(stickerLines({ issuedBy: "Valley Elevator", number: "EL-1" }, "2026-01-10", (d) => d), "Last inspected 2026-01-10 by Valley Elevator.\nCertificate or permit number: EL-1.");
 });

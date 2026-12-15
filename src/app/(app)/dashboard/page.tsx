@@ -8,7 +8,6 @@ import { requireSession } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { ACTIVE_STATUSES } from "@/lib/constants";
 import { addDays, describeInterval, dueLabel, formatDate, todayIn } from "@/lib/dates";
-import { bookDue } from "@/lib/book-queries";
 import { navFor } from "@/lib/nav";
 import { listWorkOrders } from "@/lib/work-order-list";
 import { generateDueMaintenance } from "@/lib/work-orders";
@@ -59,7 +58,6 @@ export default async function Dashboard() {
       db.select().from(pmTasks).where(tasksLive).orderBy(asc(pmTasks.nextDueDate)).limit(6),
     ]);
 
-  const tags = await bookDue(org.id, today);
   const tabs = navFor({ hidden, siteAdmin });
   const can = (href: string) => tabs.some((t) => t.screens.some((s) => s.href === href));
   // what is waiting on this person, most pressing first
@@ -71,8 +69,6 @@ export default async function Dashboard() {
     { label: review === 1 ? "job ready to review" : "jobs ready to review", value: review, href: "/work-orders", hot: review > 0, show: can("/work-orders") },
     { label: "urgent or high priority", value: urgent, href: "/work-orders", hot: false, alert: urgent > 0, show: can("/work-orders") && !admin },
     { label: "upkeep tasks due in 30 days", value: taskSoon, href: "/upkeep?show=soon", hot: false, alert: taskOverdue > 0, show: can("/upkeep") },
-    // only takes a place on the screen when something is actually coming due
-    { label: tags.overdue + tags.soon === 1 ? "tag or certificate due" : "tags or certificates due", value: tags.overdue + tags.soon, href: "/book?due=1", hot: false, alert: tags.overdue > 0, show: can("/book") && tags.overdue + tags.soon > 0 },
   ].filter((s) => s.show);
   const COUNT: Record<string, string> = {
     "/work-orders": `${open} open${overdue ? `, ${overdue} overdue` : ""}`,

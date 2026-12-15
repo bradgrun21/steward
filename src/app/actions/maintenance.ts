@@ -11,6 +11,7 @@ import { isValidDate } from "@/lib/dates";
 import { int, oneOf, optional, str, type ActionState, stillOn } from "@/lib/form";
 import { ownedId } from "@/lib/queries";
 import { parseReminder } from "@/lib/reminders";
+import { readPhoto } from "@/lib/uploads";
 import { createWorkOrder } from "@/lib/work-orders";
 
 const { pmTasks, assets, locations, users, workOrders, vendors } = schema;
@@ -53,6 +54,9 @@ export async function saveTask(id: string | null, _prev: ActionState, fd: FormDa
     leadDays: Math.min(int(fd, "leadDays") ?? 7, 365),
     active: stillOn(fd, "active"),
   };
+  // the sticker or certificate photo this task was set up from
+  const sticker = str(fd, "stickerPhoto", 60);
+  const photo = /^[0-9a-f-]{36}\.(jpg|png|webp)$/.test(sticker) && (await readPhoto(org.id, sticker)) ? { photo: sticker } : {};
   if (id) {
     const updated = await db
       .update(pmTasks)
@@ -61,7 +65,7 @@ export async function saveTask(id: string | null, _prev: ActionState, fd: FormDa
       .returning({ id: pmTasks.id });
     if (!updated.length) return { error: "That task no longer exists." };
   } else {
-    await db.insert(pmTasks).values({ ...values, orgId: org.id });
+    await db.insert(pmTasks).values({ ...values, ...photo, orgId: org.id });
   }
   revalidatePath("/", "layout");
   redirect(values.compliance ? "/upkeep?show=code" : "/upkeep");

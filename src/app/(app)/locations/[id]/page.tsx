@@ -1,0 +1,194 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { Card, PageHeader, Tag, secondaryButtonClass } from "@/components/ui";
+import { getDb, schema } from "@/db";
+import { isUuid } from "@/lib/asset-lookup";
+import { requireTab } from "@/lib/auth";
+import { CAPTURE_KINDS, captureKind } from "@/lib/capture";
+import { notesAt } from "@/lib/capture-queries";
+import { locationOptions } from "@/lib/queries";
+
+export const metadata = { title: "Location" };
+
+const { assets, thermostats } = schema;
+
+export default async function LocationPage({ params }: { params: Promise<{ id: string }> }) {
+  const { org, hidden } = await requireTab("locations");
+  const { id } = await params;
+  if (!isUuid(id)) notFound();
+  const all = await locationOptions(org.id);
+  const here = all.find((l) => l.id === id);
+  if (!here) notFound();
+  const parent = here.parentId ? all.find((l) => l.id === here.parentId) : null;
+  const rooms = all.filter((l) => l.parentId === here.id).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  // a building also shows what's in its rooms
+  const ids = [here.id, ...rooms.map((r) => r.id)];
+  const db = await getDb();
+  const [notes, units, stats] = await Promise.all([
+    notesAt(org.id, ids),
+    db
+      .select()
+      .from(assets)
+      .where(and(eq(assets.orgId, org.id), eq(assets.status, "active"), inArray(assets.locationId, ids)))
+      .orderBy(asc(assets.category), asc(assets.name)),
+    db
+      .select({ id: thermostats.id, name: thermostats.name, locationId: thermostats.locationId })
+      .from(thermostats)
+      .where(and(eq(thermostats.orgId, org.id), inArray(thermostats.locationId, ids)))
+      .orderBy(asc(thermostats.name)),
+  ]);
+  const room = (locationId: string | null) => (locationId && locationId !== here.id ? (rooms.find((r) => r.id === locationId)?.name ?? null) : null);
+  const seeAssets = !hidden.includes("assets");
+
+  return (
+    <>
+      <PageHeader
+        title={here.name}
+        subtitle={parent ? `A room in ${parent.name}` : rooms.length ? `${rooms.length} room${rooms.length === 1 ? "" : "s"}. What's kept on the rooms shows here too.` : undefined}
+        back={parent ? { href: `/locations/${parent.id}`, label: parent.name } : { href: "/locations", label: "Locations" }}
+      />
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="min-w-0 space-y-6 lg:col-span-2">
+          {CAPTURE_KINDS.filter((k) => k.home === "location").map((kind) => {
+            const list = notes.filter((n) => n.kind === kind.id);
+            return (
+              <section key={kind.id} data-notes={kind.id}>
+                <div className="mb-2 flex items-center justify-between gap-3">
+                  <h2 className="font-semibold text-slate-900">
+                    {kind.plural}
+                    {list.length > 0 && <span className="font-normal text-slate-500"> · {list.length}</span>}
+                  </h2>
+                  <Link href={`/locations/${here.id}/add?kind=${kind.id}`} data-add-note={kind.id} className={`${secondaryButtonClass} !py-1.5 text-sm`}>
+                    Add
+                  </Link>
+                </div>
+                {list.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-slate-300 px-4 py-3 text-sm text-slate-500">
+                    {kind.id === "paint" && "Nothing yet. Take a photo of the label on the can and the colour is kept with this room."}
+                    {kind.id === "lamp" && "Nothing yet. Take a photo of the print on a lamp or the ballast label so the right one gets reordered."}
+                    {kind.id === "roof" && "Nothing yet. Note how to get onto the roof from here, and which key or ladder it takes."}
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {list.map((n) => (
+                      <Card key={n.id} className="p-4">
+                        <div data-note={n.title} className="flex gap-4">
+                          {n.photos[0] && (
+                            <a href={`/files/${n.photos[0]}`} target="_blank" rel="noreferrer" className="shrink-0">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img src={`/files/${n.photos[0]}`} alt="" className="h-20 w-20 rounded-lg border border-slate-200 object-cover" />
+                            </a>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start justify-between gap-3">
+                              <p className="font-semibold text-slate-900">
+                                {n.title}
+                                {room(n.locationId) && <span className="font-normal text-slate-500"> · {room(n.locationId)}</span>}
+                              </p>
+                              <Link href={`/locations/notes/${n.id}`} className="shrink-0 text-sm font-medium text-brand hover:underline">
+                                Edit
+                              </Link>
+                            </div>
+                            <dl className="mt-1 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-2">
+                              {kind.fields
+                                .filter((f) => n.details[f.key])
+                                .map((f) => (
+                                  <div key={f.key} className={f.long ? "sm:col-span-2" : ""}>
+                                    <dt className="inline text-slate-500">{f.label}: </dt>
+                                    <dd className="inline whitespace-pre-wrap text-slate-900">{n.details[f.key]}</dd>
+                                  </div>
+                                ))}
+                            </dl>
+                            {n.notes && <p className="mt-1 whitespace-pre-wrap text-sm text-slate-600">{n.notes}</p>}
+                            {n.photos.length > 1 && (
+                              <p className="mt-1 text-xs text-slate-500">
+                                {n.photos.slice(1).map((p, i) => (
+                                  <a key={p} href={`/files/${p}`} target="_blank" rel="noreferrer" className="mr-3 font-medium text-brand hover:underline">
+                                    Photo {i + 2}
+                                  </a>
+                                ))}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      </Card>
+                    ))}
+                  </div>
+                )}
+              </section>
+            );
+          })}
+        </div>
+
+        <div className="min-w-0 space-y-6">
+          {rooms.length > 0 && (
+            <Card className="p-5">
+              <h2 className="font-semibold text-slate-900">Rooms</h2>
+              <ul className="mt-2 space-y-1 text-sm" data-rooms>
+                {rooms.map((r) => (
+                  <li key={r.id}>
+                    <Link href={`/locations/${r.id}`} className="font-medium text-brand hover:underline">
+                      {r.name}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+          <Card className="p-5">
+            <h2 className="font-semibold text-slate-900">
+              Equipment here{units.length > 0 && <span className="font-normal text-slate-500"> · {units.length}</span>}
+            </h2>
+            {units.length === 0 ? (
+              <p className="mt-2 text-sm text-slate-500">Nothing is set to this location yet.</p>
+            ) : (
+              <ul className="mt-2 divide-y divide-slate-100 text-sm" data-units>
+                {units.map((a) => (
+                  <li key={a.id} className="flex items-center justify-between gap-2 py-1.5">
+                    {seeAssets ? (
+                      <Link href={`/assets/${a.id}`} className="min-w-0 truncate font-medium text-slate-900 hover:text-brand hover:underline">
+                        {a.name}
+                      </Link>
+                    ) : (
+                      <span className="min-w-0 truncate">{a.name}</span>
+                    )}
+                    <Tag>{captureKind(a.kind)?.name ?? a.category}</Tag>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {seeAssets && (
+              <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                {CAPTURE_KINDS.filter((k) => k.home === "asset").map((k) => (
+                  <Link key={k.id} href={`/assets/quick?kind=${k.id}&at=${here.id}`} className="font-medium text-brand hover:underline">
+                    Add a {k.name.toLowerCase()}
+                  </Link>
+                ))}
+              </p>
+            )}
+          </Card>
+          {stats.length > 0 && (
+            <Card className="p-5">
+              <h2 className="font-semibold text-slate-900">Thermostats</h2>
+              <ul className="mt-2 space-y-1 text-sm">
+                {stats.map((t) => (
+                  <li key={t.id}>
+                    {hidden.includes("thermostats") ? (
+                      t.name
+                    ) : (
+                      <Link href="/thermostats" className="font-medium text-brand hover:underline">
+                        {t.name}
+                      </Link>
+                    )}
+                    {room(t.locationId) && <span className="text-slate-500"> · {room(t.locationId)}</span>}
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}

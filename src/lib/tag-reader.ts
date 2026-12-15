@@ -1,10 +1,10 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
-import type { BookKind } from "./book";
+import type { CaptureKind } from "./capture";
 import { aiConfigured } from "./nameplate";
 
-// Reads a label for the building book from a photo: an extinguisher tag, an
+// Reads a label from a photo: an extinguisher tag, an
 // inspection sticker, a paint can, a lamp or ballast. Needs ANTHROPIC_API_KEY;
 // without it the photo is still kept and the details are typed in.
 
@@ -28,10 +28,10 @@ const HOW: Record<string, string> = {
   lamp: "This is the print on a light bulb or tube, or the label on a ballast or LED driver.",
 };
 
-export async function readTag(kind: BookKind, image: Buffer, mime: "image/jpeg" | "image/png" | "image/webp", today: string): Promise<TagResult> {
+export async function readTag(kind: CaptureKind, image: Buffer, mime: "image/jpeg" | "image/png" | "image/webp", today: string): Promise<TagResult> {
   const typeIn = "Type the details in from the photo.";
   if (!aiConfigured()) return { ok: false, reason: "Automatic reading isn't set up yet." };
-  const questions = kind.fields.map((f) => `- ${f.key}: ${f.label}${f.options ? ` (one of: ${f.options.join(", ")})` : ""}${f.hint ? `. ${f.hint}` : ""}`).join("\n");
+  const questions = kind.fields.filter((f) => !f.date).map((f) => `- ${f.key}: ${f.label}${f.options ? ` (one of: ${f.options.join(", ")})` : ""}${f.hint ? `. ${f.hint}` : ""}`).join("\n");
   const instructions = `${HOW[kind.id] ?? ""}
 
 Read what the label says and answer these questions, using the key before each colon:

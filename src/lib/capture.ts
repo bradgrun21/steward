@@ -1,11 +1,15 @@
-// The building book: things worth knowing about a place that aren't equipment.
-// Each kind has its own few questions; the rest (photos, where it is, notes)
-// is the same for all of them. Kept free of database code so it can be tested.
+// Quick capture: the few things added from a phone photo that aren't ordinary
+// equipment. Each kind lives where it belongs (`home`): extinguishers and
+// shutoffs are assets, an inspection sticker becomes a recurring task, and
+// paint, lamps and roof access are notes on a room or building. Each has its
+// own few questions. Kept free of database code so it can be tested.
 
-export type BookField = { key: string; label: string; hint?: string; long?: boolean; options?: readonly string[] };
+export type CaptureField = { key: string; label: string; hint?: string; long?: boolean; date?: boolean; options?: readonly string[] };
 
-export type BookKind = {
+export type CaptureKind = {
   id: string;
+  /** where one of these is kept */
+  home: "asset" | "task" | "location";
   name: string;
   plural: string;
   /** what the "title" box is asking for */
@@ -19,21 +23,22 @@ export type BookKind = {
   dated?: { last: string; due: string; months: number };
   /** worth marking on the shutoffs and safety map */
   pin: boolean;
-  fields: readonly BookField[];
+  fields: readonly CaptureField[];
 };
 
-export const BOOK_KINDS: readonly BookKind[] = [
+export const CAPTURE_KINDS: readonly CaptureKind[] = [
   {
     id: "extinguisher",
+    home: "asset",
     name: "Fire extinguisher",
     plural: "Fire extinguishers",
-    titleLabel: "Which one",
-    titleHint: "e.g. Kitchen, by the back door",
+    titleLabel: "Name",
+    titleHint: "e.g. Extinguisher: kitchen, by the back door",
     photoHint: "the inspection tag",
     reads: true,
-    dated: { last: "Last inspected", due: "Next inspection due", months: 12 },
     pin: true,
     fields: [
+      { key: "lastInspected", label: "Tag last punched", date: true, hint: "The month and year punched on the service tag." },
       { key: "type", label: "Type", hint: "e.g. ABC dry chemical, CO2, K class" },
       { key: "size", label: "Size", hint: "e.g. 5 lb" },
       { key: "tagNumber", label: "Tag or serial number" },
@@ -42,10 +47,11 @@ export const BOOK_KINDS: readonly BookKind[] = [
   },
   {
     id: "inspection",
+    home: "task",
     name: "Inspection sticker or certificate",
     plural: "Inspections and certificates",
-    titleLabel: "What it's for",
-    titleHint: "e.g. Elevator certificate, Backflow test, Hood cleaning sticker",
+    titleLabel: "Task",
+    titleHint: "e.g. Elevator inspection, Backflow test, Hood cleaning",
     photoHint: "the sticker or certificate",
     reads: true,
     dated: { last: "Inspected or issued", due: "Expires or next due", months: 12 },
@@ -59,6 +65,7 @@ export const BOOK_KINDS: readonly BookKind[] = [
   },
   {
     id: "paint",
+    home: "location",
     name: "Paint or finish",
     plural: "Paint and finishes",
     titleLabel: "What it's on",
@@ -78,6 +85,7 @@ export const BOOK_KINDS: readonly BookKind[] = [
   },
   {
     id: "lamp",
+    home: "location",
     name: "Lamp or ballast",
     plural: "Lamps and ballasts",
     titleLabel: "Which lights",
@@ -97,6 +105,7 @@ export const BOOK_KINDS: readonly BookKind[] = [
   },
   {
     id: "shutoff",
+    home: "asset",
     name: "Shutoff valve",
     plural: "Shutoff valves",
     titleLabel: "Name",
@@ -113,6 +122,7 @@ export const BOOK_KINDS: readonly BookKind[] = [
   },
   {
     id: "roof",
+    home: "location",
     name: "Roof access",
     plural: "Roof access",
     titleLabel: "Name",
@@ -129,8 +139,8 @@ export const BOOK_KINDS: readonly BookKind[] = [
   },
 ];
 
-export function bookKind(id: string | null | undefined): BookKind | null {
-  return BOOK_KINDS.find((k) => k.id === id) ?? null;
+export function captureKind(id: string | null | undefined): CaptureKind | null {
+  return CAPTURE_KINDS.find((k) => k.id === id) ?? null;
 }
 
 /** The date a number of months after another, as YYYY-MM-DD. The 31st rolls back to the month's last day. */
@@ -151,17 +161,18 @@ export function dueState(due: string | null | undefined, today: string): DueStat
 }
 
 /** Keeps only the answers this kind asks for, trimmed, with empty ones dropped. */
-export function cleanDetails(kind: BookKind, raw: Record<string, unknown>): Record<string, string> {
+export function cleanDetails(kind: CaptureKind, raw: Record<string, unknown>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const f of kind.fields) {
     const v = String(raw[f.key] ?? "").trim().slice(0, f.long ? 1500 : 200);
+    if (f.date && !/^\d{4}-\d{2}-\d{2}$/.test(v)) continue;
     if (v) out[f.key] = v;
   }
   return out;
 }
 
 /** A line or two that sums an entry up in a list. */
-export function summary(kind: BookKind, details: Record<string, string>): string {
+export function summary(kind: CaptureKind, details: Record<string, string>): string {
   const pick = (...keys: string[]) => keys.map((k) => details[k]).filter(Boolean);
   switch (kind.id) {
     case "extinguisher":
@@ -182,8 +193,25 @@ export function summary(kind: BookKind, details: Record<string, string>): string
 }
 
 /** The letter shown on the safety map for an entry that is pinned. */
-export function pinCode(kind: BookKind, details: Record<string, string>): string {
+export function pinCode(kind: CaptureKind, details: Record<string, string>): string {
   if (kind.id === "extinguisher") return "FE";
   if (kind.id === "roof") return "RA";
   return { Water: "W", Gas: "G", Irrigation: "W", Sprinkler: "SP", Electric: "E" }[details.controls ?? ""] ?? "V";
+}
+
+/** The trade an extinguisher or shutoff is filed under as an asset. */
+export function assetCategory(kind: CaptureKind, details: Record<string, string>): string {
+  if (kind.id === "extinguisher") return "Fire & life safety";
+  return { Water: "Plumbing", Gas: "Plumbing", Irrigation: "Grounds", Sprinkler: "Fire & life safety", Electric: "Electrical" }[details.controls ?? ""] ?? "Plumbing";
+}
+
+/** What an inspection sticker says, as lines for the recurring task's instructions. */
+export function stickerLines(details: Record<string, string>, lastDate: string, formatDate: (d: string) => string): string {
+  return [
+    lastDate ? `Last inspected ${formatDate(lastDate)}${details.issuedBy ? ` by ${details.issuedBy}` : ""}.` : details.issuedBy ? `Inspected by ${details.issuedBy}.` : null,
+    details.number ? `Certificate or permit number: ${details.number}.` : null,
+    details.result ? `Result: ${details.result}.` : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
 }

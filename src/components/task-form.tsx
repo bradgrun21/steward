@@ -2,7 +2,7 @@ import { saveTask } from "@/app/actions/maintenance";
 import type { PmTask } from "@/db/schema";
 import { ASSET_CATEGORIES, INTERVAL_UNITS } from "@/lib/constants";
 import type { LocationOption } from "@/lib/queries";
-import { REMINDER_OPTIONS } from "@/lib/reminders";
+import { REMINDER_OPTIONS } from "@/lib/reminder-options";
 import { ActionForm, Submit } from "./action-form";
 import { Field, inputClass } from "./ui";
 import { LocationOptions } from "./location-options";
@@ -16,8 +16,11 @@ export function TaskForm({
   preset,
   vendors = [],
   today,
+  photo,
   trades = ASSET_CATEGORIES,
 }: {
+  /** a photo of the sticker this is being set up from */
+  photo?: string;
   trades?: string[];
   task?: PmTask;
   preset?: Partial<PmTask>;
@@ -32,6 +35,7 @@ export function TaskForm({
   const v = task ?? preset;
   return (
     <ActionForm action={saveTask.bind(null, task?.id ?? null)} className="space-y-4">
+      {photo && <input type="hidden" name="stickerPhoto" value={photo} />}
       <Field label="Task">
         <input name="title" required maxLength={200} defaultValue={v?.title} placeholder="e.g. Replace HVAC filters" className={inputClass} />
       </Field>
@@ -51,7 +55,7 @@ export function TaskForm({
           </div>
         </div>
         <Field label="Next due">
-          <input name="nextDueDate" type="date" required defaultValue={task?.nextDueDate ?? today} className={inputClass} />
+          <input name="nextDueDate" type="date" required defaultValue={task?.nextDueDate ?? preset?.nextDueDate ?? today} className={inputClass} />
         </Field>
         <Field label="Open the work order this many days early">
           <input name="leadDays" type="number" min={0} max={365} defaultValue={v?.leadDays ?? 7} className={inputClass} />

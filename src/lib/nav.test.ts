@@ -9,7 +9,7 @@ test("everyone with full access gets five tabs", () => {
     "Home: Home",
     "Work: Work orders, Calendar, Walkthroughs",
     "Upkeep: Upkeep",
-    "Buildings: Locations, Assets, Building book, Map, Thermostats, Utilities, Capital plan",
+    "Buildings: Locations, Assets, Map, Thermostats, Utilities, Capital plan",
     "Vendors: Vendors, Invoices",
   ]);
   assert.ok(labels([], true)[4].endsWith("Price book"));
