@@ -1,3 +1,5 @@
+import { LEGAL } from "@/lib/legal";
+import { SmsConsent } from "@/components/sms-consent";
 import Link from "next/link";
 import { acceptInvite } from "@/app/actions/access";
 import { ActionForm, Submit } from "@/components/action-form";
@@ -36,6 +38,10 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
         <Field label="Password" hint="At least 10 characters.">
           <input name="password" type="password" required minLength={10} autoComplete="new-password" className={inputClass} />
         </Field>
+        <Field label="Mobile number (optional)">
+          <input name="phone" type="tel" maxLength={40} autoComplete="tel" className={inputClass} />
+        </Field>
+        <SmsConsent brand={LEGAL.brand} phoneField="phone" />
         <Submit className="w-full">Create my account</Submit>
       </ActionForm>
     </Card>

@@ -45,6 +45,10 @@ export async function submitReport(orgSlug: string, _prev: ActionState, fd: Form
   } catch (e) {
     return { error: (e as Error).message };
   }
+  const contact = optional(fd, "reporterContact", 200);
+  const smsConsent = fd.get("smsConsent") === "on";
+  if (smsConsent && (contact ?? "").replace(/\D/g, "").length < 10)
+    return { error: "To get text updates, enter your mobile number with area code. Or untick the text message box." };
   const where = str(fd, "where", 200);
   const details = optional(fd, "description", 3000);
   await createWorkOrder({
@@ -55,7 +59,8 @@ export async function submitReport(orgSlug: string, _prev: ActionState, fd: Form
     assetId,
     locationId,
     reporterName: optional(fd, "reporterName", 120),
-    reporterContact: optional(fd, "reporterContact", 200),
+    reporterContact: contact,
+    reporterSmsConsent: smsConsent,
     photos,
     base: await baseUrl(),
   });

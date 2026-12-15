@@ -40,16 +40,21 @@ export async function saveVendor(id: string | null, _prev: ActionState, fd: Form
     preferred: fd.get("preferred") === "on",
     active: stillOn(fd, "active"),
   };
+  const agreed = fd.get("smsConsent") === "on";
+  if (agreed && (values.phone ?? "").replace(/\D/g, "").length < 10)
+    return { error: "Enter the vendor's phone number with area code, or untick the text message box." };
   const db = await getDb();
   if (id) {
+    // keep the date they first agreed; clear it when the box is unticked
+    const [before] = await db.select({ at: vendors.smsConsentAt }).from(vendors).where(and(eq(vendors.id, id), eq(vendors.orgId, org.id)));
     const updated = await db
       .update(vendors)
-      .set(values)
+      .set({ ...values, smsConsentAt: agreed ? (before?.at ?? new Date()) : null })
       .where(and(eq(vendors.id, id), eq(vendors.orgId, org.id)))
       .returning({ id: vendors.id });
     if (!updated.length) return { error: "That vendor no longer exists." };
   } else {
-    await db.insert(vendors).values({ ...values, orgId: org.id });
+    await db.insert(vendors).values({ ...values, orgId: org.id, smsConsentAt: agreed ? new Date() : null });
   }
   revalidatePath("/", "layout");
   redirect("/vendors");

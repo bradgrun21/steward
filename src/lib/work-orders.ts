@@ -22,6 +22,7 @@ type NewWorkOrder = {
   createdById?: string | null;
   reporterName?: string | null;
   reporterContact?: string | null;
+  reporterSmsConsent?: boolean;
   photos?: string[];
   dueDate?: string | null;
   category?: string | null;

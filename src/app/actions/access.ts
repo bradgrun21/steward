@@ -62,6 +62,10 @@ export async function acceptInvite(token: string, _prev: ActionState, fd: FormDa
   if (!name) return { error: "Enter your name." };
   if (password.length < 10) return { error: "Use a password of at least 10 characters." };
   if (await emailTaken(found.invite.email)) return { error: "An account with this email already exists. Sign in instead." };
+  const phone = str(fd, "phone", 40) || null;
+  const smsConsent = fd.get("smsConsent") === "on";
+  if (smsConsent && (phone ?? "").replace(/\D/g, "").length < 10)
+    return { error: "To get text messages, enter your mobile number with area code. Or untick the text message box." };
   const db = await getDb();
   const passwordHash = await hashPassword(password);
   const created = await db.transaction(async (tx) => {
@@ -74,6 +78,8 @@ export async function acceptInvite(token: string, _prev: ActionState, fd: FormDa
         passwordHash,
         role: found.invite.role,
         hiddenTabs: found.invite.hiddenTabs,
+        phone,
+        smsConsentAt: smsConsent ? new Date() : null,
       })
       .returning();
     await tx.update(invites).set({ acceptedAt: new Date() }).where(eq(invites.id, found.invite.id));

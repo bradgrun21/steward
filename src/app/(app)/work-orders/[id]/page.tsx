@@ -258,6 +258,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                 <Detail label="Reported by">
                   {wo.reporterName || "Not given"}
                   {wo.reporterContact && <span className="block text-slate-600">{wo.reporterContact}</span>}
+                  {wo.reporterSmsConsent && <span className="block text-xs font-medium text-emerald-700">Agreed to text updates</span>}
                 </Detail>
               )}
               {wo.pmTaskId && (

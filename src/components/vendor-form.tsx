@@ -49,6 +49,15 @@ export function VendorForm({ vendor, sites }: { vendor?: Vendor; sites: { id: st
           <input name="email" type="email" maxLength={200} defaultValue={vendor?.email ?? ""} className={inputClass} />
         </Field>
       </div>
+      <label className="flex items-start gap-3 text-sm text-slate-700">
+        <input type="checkbox" name="smsConsent" defaultChecked={!!vendor?.smsConsentAt} className="mt-0.5 h-5 w-5 shrink-0" />
+        <span>
+          This vendor agreed to get job texts at the phone number above.
+          <span className="block text-xs text-slate-500">
+            Ask them first. They can reply STOP at any time. Message and data rates may apply.
+          </span>
+        </span>
+      </label>
       <Field label="Address">
         <input name="address" maxLength={300} defaultValue={vendor?.address ?? ""} className={inputClass} />
       </Field>

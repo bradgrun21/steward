@@ -52,6 +52,9 @@ export const users = pgTable(
     hiddenTabs: jsonb("hidden_tabs").$type<string[]>().notNull().default([]),
     // raised when the password changes, which signs out every older session
     tokenVersion: integer("token_version").notNull().default(0),
+    // mobile number, and when they agreed to receive job texts on it (null = not agreed)
+    phone: text("phone"),
+    smsConsentAt: timestamp("sms_consent_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("users_org_idx").on(t.orgId)],
@@ -212,6 +215,8 @@ export const vendors = pgTable(
     address: text("address"),
     notes: text("notes"),
     preferred: boolean("preferred").notNull().default(false),
+    // when the vendor agreed to receive job texts on their phone number (null = not agreed)
+    smsConsentAt: timestamp("sms_consent_at", { withTimezone: true }),
     active: boolean("active").notNull().default(true),
     // secret in the link to this vendor's visit list (everything open for them)
     listToken: text("list_token"),
@@ -303,6 +308,8 @@ export const workOrders = pgTable(
     createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
     reporterName: text("reporter_name"),
     reporterContact: text("reporter_contact"),
+    // the person reporting ticked the box to get text updates about this request
+    reporterSmsConsent: boolean("reporter_sms_consent").notNull().default(false),
     photos: jsonb("photos").$type<string[]>().notNull().default([]),
     dueDate: date("due_date"),
     // trade needed, e.g. "Plumbing"; drives vendor routing

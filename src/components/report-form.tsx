@@ -1,7 +1,9 @@
 import { submitReport } from "@/app/actions/public";
 import type { LocationOption } from "@/lib/queries";
 import { ActionForm, Submit } from "./action-form";
+import { LEGAL } from "@/lib/legal";
 import { PhotoInput } from "./photo-input";
+import { SmsConsent } from "./sms-consent";
 import { Card, Field, inputClass } from "./ui";
 
 export function ReportForm({
@@ -55,10 +57,11 @@ export function ReportForm({
             <Field label="Your name (optional)">
               <input name="reporterName" maxLength={120} autoComplete="name" className={inputClass} />
             </Field>
-            <Field label="Phone or email (optional)" hint="Only if we may follow up.">
+            <Field label="Mobile number or email (optional)" hint="Only if we may follow up.">
               <input name="reporterContact" maxLength={200} className={inputClass} />
             </Field>
           </div>
+          <SmsConsent brand={LEGAL.brand} phoneField="reporterContact" lead={`Text me updates about this request. I agree to receive text messages from ${LEGAL.brand} at the mobile number above.`} />
           {/* Hidden from people; filled in only by spam bots. */}
           <div aria-hidden className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
             <label>

@@ -120,6 +120,13 @@
       "when": 1797271408663,
       "tag": "0016_setup_walk",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797306707602,
+      "tag": "0017_sms_consent",
+      "breakpoints": true
     }
   ]
 }
