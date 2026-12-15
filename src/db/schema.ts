@@ -771,6 +771,34 @@ export const inboundFiles = pgTable(
   (t) => [uniqueIndex("inbound_files_attachment_idx").on(t.emailId, t.attachmentId), index("inbound_files_org_idx").on(t.orgId, t.status)],
 );
 
+// The building book: extinguishers, inspection stickers, paint colours, lamp
+// types, shutoff valves and roof access. One table; `kind` says which, and
+// `details` holds that kind's own answers (see lib/book).
+export const bookItems = pgTable(
+  "book_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    title: text("title").notNull(),
+    locationId: uuid("location_id").references(() => locations.id, { onDelete: "set null" }),
+    details: jsonb("details").$type<Record<string, string>>().notNull().default({}),
+    lastDate: date("last_date"),
+    dueDate: date("due_date"),
+    notes: text("notes"),
+    photos: jsonb("photos").$type<string[]>().notNull().default([]),
+    pinMapId: uuid("pin_map_id").references(() => siteMaps.id, { onDelete: "set null" }),
+    pinX: doublePrecision("pin_x"),
+    pinY: doublePrecision("pin_y"),
+    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("book_items_org_idx").on(t.orgId, t.kind), index("book_items_location_idx").on(t.locationId)],
+);
+
+export type BookItem = typeof bookItems.$inferSelect;
 export type InboundFile = typeof inboundFiles.$inferSelect;
 export type FocusItem = typeof focusItems.$inferSelect;
 export type PriceItem = typeof priceItems.$inferSelect;

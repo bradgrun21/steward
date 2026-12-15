@@ -10,6 +10,8 @@ import { requireTab } from "@/lib/auth";
 import { assetPins, listMarkers, openPins, placedMaps, unpinnedAssets } from "@/lib/maps";
 import { locationOptions } from "@/lib/queries";
 import { safetyKind } from "@/lib/safety";
+import { bookKind, pinCode, summary } from "@/lib/book";
+import { pinnedBook } from "@/lib/book-queries";
 
 export const metadata = { title: "Map" };
 
@@ -25,6 +27,8 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
     locationOptions(org.id),
   ]);
   const buildings = places.filter((p) => !p.parentId);
+  // valves, extinguishers and roof access from the building book that have been pinned
+  const booked = safety ? await pinnedBook(org.id) : [];
   const unpinned = equipment ? await unpinnedAssets(org.id) : [];
   const vendors = [...new Map(all.filter((p) => p.vendorId).map((p) => [p.vendorId!, p.vendorName ?? "Vendor"])).entries()].sort((a, b) =>
     a[1].localeCompare(b[1]),
@@ -114,6 +118,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
             {maps.map((m, i) => {
               const pins = numbered.filter((p) => p.mapId === m.id);
               const marks = markers.filter((k) => k.mapId === m.id);
+              const book = booked.filter((b) => b.pinMapId === m.id && bookKind(b.kind));
               const title = [m.name, m.floor].filter(Boolean).join(" · ");
               const heading = m.building !== (maps[i - 1]?.building ?? null) || i === 0 ? (m.building ?? (maps.some((x) => x.building) ? "Whole site" : null)) : null;
               return (
@@ -125,9 +130,27 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
                       <PinMap
                         src={`/files/${m.image}`}
                         name={title}
-                        pins={marks.map((k, n) => ({ n: n + 1, x: k.x, y: k.y, code: safetyKind(k.kind).code, title: [safetyKind(k.kind).name, k.label].filter(Boolean).join(": ") }))}
+                        pins={[
+                          ...marks.map((k, n) => ({ n: n + 1, x: k.x, y: k.y, code: safetyKind(k.kind).code, title: [safetyKind(k.kind).name, k.label].filter(Boolean).join(": ") })),
+                          ...book.map((b, n) => ({ n: marks.length + n + 1, x: b.pinX ?? 0.5, y: b.pinY ?? 0.5, code: pinCode(bookKind(b.kind)!, b.details), title: b.title, href: `/book/${b.id}` })),
+                        ]}
                       />
-                      {marks.length === 0 ? (
+                      {book.length > 0 && (
+                        <ul className="mt-3 divide-y divide-slate-100 border-t border-slate-100" data-map-book>
+                          {book.map((b) => (
+                            <li key={b.id} className="flex items-start gap-3 py-2.5">
+                              <PinNumber n={0} code={pinCode(bookKind(b.kind)!, b.details)} />
+                              <div className="min-w-0 flex-1">
+                                <Link href={`/book/${b.id}`} className="text-sm font-medium text-slate-900 hover:text-brand hover:underline">
+                                  {b.title}
+                                </Link>
+                                <p className="mt-0.5 text-xs text-slate-500">{[bookKind(b.kind)!.name, summary(bookKind(b.kind)!, b.details)].filter(Boolean).join(" · ")}</p>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {marks.length === 0 && book.length > 0 ? null : marks.length === 0 ? (
                         <p className="mt-3 text-sm text-slate-500">Nothing is marked on this map yet.</p>
                       ) : (
                         <ul className="mt-3 divide-y divide-slate-100 border-t border-slate-100">
