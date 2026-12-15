@@ -31,6 +31,10 @@ export const organizations = pgTable("organizations", {
   defaultNte: integer("default_nte"),
   // coordination fee added to vendor prices when quoting, as a percentage
   feePercent: doublePrecision("fee_percent").notNull().default(6),
+  // the name texts open with, e.g. "Palm Valley Church"; empty uses the operator's name
+  smsName: text("sms_name"),
+  // this organisation's own wording for automatic texts, by template key
+  smsTemplates: jsonb("sms_templates").$type<Record<string, string>>().notNull().default({}),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

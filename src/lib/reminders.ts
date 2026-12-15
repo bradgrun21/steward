@@ -59,7 +59,7 @@ export async function sendReminder(org: Organization, wo: WorkOrder, vendor: Ven
   const when = wo.scheduledFor ? formatSchedule(wo.scheduledFor) : null;
   const texted =
     vendor.smsConsentAt && vendor.phone
-      ? await sendSms(vendor.phone, reminderSms(wo.number, when, wo.vendorToken && base ? vendorLink(base, wo.vendorToken) : null), {
+      ? await sendSms(vendor.phone, reminderSms(org, wo.number, when, wo.vendorToken && base ? vendorLink(base, wo.vendorToken) : null), {
           orgId: org.id,
           vendorId: vendor.id,
           workOrderId: wo.id,

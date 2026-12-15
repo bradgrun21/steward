@@ -2,6 +2,7 @@ import { and, desc, eq, gt, isNotNull } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { User, Vendor } from "@/db/schema";
 import { LEGAL } from "./legal";
+import { senderName, templateText, type TemplateKey } from "./sms-templates";
 import { operatorOrgId } from "./operator";
 import { logSms, recordOptOut, toE164 } from "./sms";
 import { savePhotoBuffer } from "./uploads";
@@ -145,7 +146,7 @@ export async function receiveText(params: Record<string, string>, base: string):
           body: `Added ${photos.length} photo${photos.length === 1 ? "" : "s"} by text`,
         });
         await keep({ workOrderId: recent.id, handled: true });
-        return reply(sender, `${photos.length === 1 ? "Photo" : `${photos.length} photos`} added to work order #${recent.number}.`, recent.id);
+        return reply(sender, "photos", { photos: photos.length === 1 ? "Photo" : `${photos.length} photos`, number: String(recent.number) }, recent.id);
       }
     }
     if (!body && !photos.length) {
@@ -155,8 +156,8 @@ export async function receiveText(params: Record<string, string>, base: string):
     const { title, description } = body ? titleOf(body) : { title: "Photo sent by text (no description)", description: null };
     const wo = await createWorkOrder({ orgId: user.orgId, title, description, source: "text", createdById: user.id, photos, base });
     await keep({ workOrderId: wo.id, handled: true });
-    const waiting = wo.approvalStatus === "pending" ? " It is waiting for approval." : "";
-    return reply(sender, `Work order #${wo.number} opened: ${title}${/[.!?…]$/.test(title) ? "" : "."}${waiting} Send photos now to add them.`, wo.id);
+    const values = { number: String(wo.number), title: title.replace(/[.!?…]+$/, "") };
+    return reply(sender, wo.approvalStatus === "pending" ? "openedWaiting" : "opened", values, wo.id);
   }
 
   if (sender.kind === "vendor") {
@@ -180,8 +181,13 @@ export async function receiveText(params: Record<string, string>, base: string):
   return null;
 }
 
-async function reply(sender: Sender, text: string, workOrderId: string | null): Promise<string> {
-  const body = `${LEGAL.brand}: ${text}`;
+async function reply(sender: Sender, key: TemplateKey, values: Record<string, string | null>, workOrderId: string | null): Promise<string> {
+  const db = await getDb();
+  const [org] = await db
+    .select({ smsName: schema.organizations.smsName, smsTemplates: schema.organizations.smsTemplates })
+    .from(schema.organizations)
+    .where(eq(schema.organizations.id, sender.orgId));
+  const body = `${senderName(org, LEGAL.brand)}: ${templateText(org, key, values)}`;
   await logSms({
     orgId: sender.orgId,
     direction: "out",

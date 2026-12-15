@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { desc, eq } from "drizzle-orm";
 import { AutoRefresh } from "@/components/auto-refresh";
-import { Card, Empty, PageHeader } from "@/components/ui";
+import { Card, Empty, PageHeader, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { requireAdmin } from "@/lib/auth";
 import { formatDateTime } from "@/lib/dates";
@@ -27,7 +27,13 @@ export default async function MessagesPage() {
   return (
     <>
       <AutoRefresh />
-      <PageHeader title="Messages" subtitle={number ? `Texts to and from ${prettyPhone(number)}` : "Text messages"} />
+      <PageHeader title="Messages" subtitle={number ? `Texts to and from ${prettyPhone(number)}` : "Text messages"}
+        action={
+          <Link href="/messages/customize" data-customize className={secondaryButtonClass}>
+            Customize messages
+          </Link>
+        }
+      />
       {!smsConfigured() && (
         <p className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           Texting isn&apos;t switched on yet. Nothing can be sent or received until the Twilio settings are added.

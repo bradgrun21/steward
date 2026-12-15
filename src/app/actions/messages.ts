@@ -7,6 +7,7 @@ import { requireAdmin } from "@/lib/auth";
 import { str, type ActionState } from "@/lib/form";
 import { contacts } from "@/lib/inbox";
 import { sendSmsDetailed } from "@/lib/sms";
+import { nameProblem, templateProblem, TEMPLATES } from "@/lib/sms-templates";
 
 const { smsMessages } = schema;
 
@@ -40,4 +41,33 @@ export async function markRead(phone: string) {
     .where(and(eq(smsMessages.orgId, org.id), eq(smsMessages.phone, phone), isNull(smsMessages.readAt)))
     .returning({ id: smsMessages.id });
   if (changed.length) revalidatePath("/", "layout");
+}
+
+/** The name this organisation's texts open with. Blank goes back to the operator's name. */
+export async function saveSmsName(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { org } = await requireAdmin();
+  const name = str(fd, "smsName", 80).replace(/\s+/g, " ").replace(/:+$/, "").trim();
+  const problem = name ? nameProblem(name) : null;
+  if (problem) return { error: problem };
+  const db = await getDb();
+  await db.update(schema.organizations).set({ smsName: name || null }).where(eq(schema.organizations.id, org.id));
+  revalidatePath("/messages", "layout");
+  return { ok: name ? `Saved. Texts now start with "${name}:"` : "Saved. Texts use the default name." };
+}
+
+/** This organisation's wording for the automatic texts. A blank box goes back to the standard wording. */
+export async function saveSmsTemplates(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { org } = await requireAdmin();
+  const own: Record<string, string> = {};
+  for (const t of TEMPLATES) {
+    const text = str(fd, t.key, 1000).replace(/\s+/g, " ").trim();
+    if (!text || text === t.text) continue;
+    const problem = templateProblem(t, text);
+    if (problem) return { error: `${t.label}: ${problem}` };
+    own[t.key] = text;
+  }
+  const db = await getDb();
+  await db.update(schema.organizations).set({ smsTemplates: own }).where(eq(schema.organizations.id, org.id));
+  revalidatePath("/messages", "layout");
+  return { ok: "Saved" };
 }

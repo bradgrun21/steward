@@ -181,6 +181,18 @@ export default async function SettingsPage() {
           </Card>
         )}
 
+        {admin && (
+          <Card className="h-fit p-5">
+            <h2 className="font-semibold text-slate-900">Text message wording</h2>
+            <p className="mt-1 text-sm text-slate-600">
+              Choose the name texts from {org.name} start with, and reword the automatic texts sent to vendors and staff.
+            </p>
+            <Link href="/messages/customize" data-customize className={`${secondaryButtonClass} mt-3 inline-flex`}>
+              Customize messages
+            </Link>
+          </Card>
+        )}
+
         <Card className="h-fit p-5">
           <h2 className="font-semibold text-slate-900">Your text messages</h2>
           <p className="mt-1 text-sm text-slate-600">

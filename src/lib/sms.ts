@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { LEGAL } from "./legal";
+import { FOOTER, senderName, templateText, type SmsOrg } from "./sms-templates";
 
 // Texts go out through Twilio when TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and
 // TWILIO_PHONE_NUMBER are set. Without them nothing is sent and the app still
@@ -12,8 +13,6 @@ const { vendors, users, smsSignups, smsMessages } = schema;
 
 /** Where a text belongs, so it shows in the right conversation on the Messages screen. */
 export type SmsLog = { orgId: string; vendorId?: string | null; userId?: string | null; workOrderId?: string | null; sentById?: string | null };
-
-const FOOTER = "Reply STOP to opt out, HELP for help.";
 
 export function smsConfigured(): boolean {
   return Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_PHONE_NUMBER);
@@ -26,20 +25,20 @@ export function toE164(phone: string | null | undefined): string | null {
   return d.length === 11 && d.startsWith("1") ? `+${d}` : null;
 }
 
-/** Every text names the sender first and ends with how to stop. */
-export function smsBody(text: string): string {
-  return `${LEGAL.brand}: ${text} ${FOOTER}`;
-}
-
 /** The one text sent when someone agrees. The wording is registered with the carriers; don't change it. */
 export const WELCOME_SMS = `${LEGAL.brand}: You're signed up for maintenance and work order texts. Msg frequency varies. Msg & data rates may apply. Reply STOP to opt out, HELP for help.`;
 
-export function dispatchSms(place: string, link: string | null): string {
-  return smsBody(`There is a new work order for ${place}.${link ? ` Details: ${link}.` : ""}`);
+/** Automatic texts to vendors: the organisation's name, its wording, then how to stop. */
+function vendorSms(org: SmsOrg, key: "dispatch" | "reminder", values: Record<string, string | null>): string {
+  return `${senderName(org, LEGAL.brand)}: ${templateText(org, key, values)} ${FOOTER}`;
 }
 
-export function reminderSms(number: number, when: string | null, link: string | null): string {
-  return smsBody(`Reminder, work order #${number}${when ? ` is scheduled for ${when}` : " is coming up"}.${link ? ` Details: ${link}.` : ""}`);
+export function dispatchSms(org: SmsOrg, place: string, link: string | null): string {
+  return vendorSms(org, "dispatch", { place, link });
+}
+
+export function reminderSms(org: SmsOrg, number: number, when: string | null, link: string | null): string {
+  return vendorSms(org, "reminder", { number: String(number), when: when ? `is scheduled for ${when}` : "is coming up", link });
 }
 
 /** Why the texting service refused a text, in words a person can act on. */
