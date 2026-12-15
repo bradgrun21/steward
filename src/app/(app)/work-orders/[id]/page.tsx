@@ -81,6 +81,20 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
       .orderBy(asc(schema.assets.name));
     for (const s of shares) invoiceLines.find((l) => l.id === s.lineId)?.units.push({ id: s.id, name: s.name });
   }
+  // an administrator can change which units each invoice line is for
+  const allUnits =
+    invoiceLines.length && user.role === "admin"
+      ? (
+          await db
+            .select({ id: assets.id, name: assets.name, type: assets.category, locationId: assets.locationId })
+            .from(assets)
+            .where(eq(assets.orgId, org.id))
+            .orderBy(asc(assets.name))
+        ).map((a) => {
+          const l = locs.find((x) => x.id === a.locationId);
+          return { id: a.id, name: a.name, type: a.type, building: l ? (l.parentId ? (locs.find((x) => x.id === l.parentId)?.name ?? l.name) : l.name) : "No location set", place: l?.label ?? "" };
+        })
+      : undefined;
   const pinnedOn = maps.find((m) => m.id === wo.pinMapId);
   const pending = wo.approvalStatus === "pending" && active;
   const location = locs.find((l) => l.id === wo.locationId)?.label;
@@ -173,7 +187,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
           </section>
         </div>
 
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           {pending ? (
             <ApprovalCard org={org} wo={wo} history={history} options={vendorOptions} admin={user.role === "admin"} />
           ) : (
@@ -204,7 +218,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               )}
             </Card>
           )}
-          <DocumentsCard wo={wo} docs={docs} lines={invoiceLines} needsReport={!!task?.requiresDocument && active} today={todayIn(org.timezone)} />
+          <DocumentsCard wo={wo} docs={docs} lines={invoiceLines} allUnits={allUnits} needsReport={!!task?.requiresDocument && active} today={todayIn(org.timezone)} />
           <Card className="p-5">
             <ActionForm
               key={`${wo.status}|${wo.priority}|${wo.assignedToId}|${wo.dueDate}|${wo.category}|${wo.reminderDays}`}

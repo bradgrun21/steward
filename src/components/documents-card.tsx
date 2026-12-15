@@ -3,7 +3,9 @@ import type { Document, InvoiceLine, WorkOrder } from "@/db/schema";
 import { formatDate } from "@/lib/dates";
 import { dollars } from "@/lib/money";
 import { ActionForm, Submit } from "./action-form";
+import { LineUnits } from "./line-units";
 import { Card, Field, inputClass } from "./ui";
+import type { Unit } from "./unit-picker";
 
 const KIND_LABEL = { invoice: "Invoice", report: "Inspection report", other: "File" } as const;
 
@@ -16,12 +18,15 @@ export function DocumentsCard({
   lines = [],
   needsReport,
   today,
+  allUnits,
 }: {
   wo: WorkOrder;
   docs: Document[];
   lines?: (InvoiceLine & { unit?: string | null; units?: { id: string; name: string }[] })[];
   needsReport: boolean;
   today: string;
+  /** every unit, given when this person may change which units a line is for */
+  allUnits?: Unit[];
 }) {
   const hasReport = docs.some((d) => d.kind === "report");
   return (
@@ -73,6 +78,9 @@ export function DocumentsCard({
                       </details>
                     )}
                     {l.detail && <span className="mt-0.5 block text-xs text-slate-500">{l.detail}</span>}
+                    {allUnits && (
+                      <LineUnits lineId={l.id} units={allUnits} initial={l.units?.length ? l.units.map((u) => u.id) : l.assetId ? [l.assetId] : []} />
+                    )}
                   </td>
                   <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums text-slate-600">{l.quantity ?? ""}</td>
                   <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums text-slate-600">{l.unitCents !== null ? dollars(l.unitCents) : ""}</td>

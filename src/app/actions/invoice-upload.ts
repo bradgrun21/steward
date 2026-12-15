@@ -1,12 +1,12 @@
 "use server";
 
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
 import { requireAdmin } from "@/lib/auth";
 import { tradesFor } from "@/lib/constants";
 import { isValidDate } from "@/lib/dates";
-import { cents, rateLimited, str } from "@/lib/form";
+import { type ActionState, cents, rateLimited, str } from "@/lib/form";
 import { readInvoiceFile } from "@/lib/invoice-reader";
 import { billTargets } from "@/lib/invoices";
 import { dollars } from "@/lib/money";
@@ -274,12 +274,39 @@ async function insertLines(tx: Pick<Awaited<ReturnType<typeof getDb>>, "insert">
   const shares = lines.flatMap((l) => {
     if (l.assetIds.length < 2) return [];
     const lineId = made.find((m) => m.position === l.position)!.id;
-    const each = l.amountCents === null ? null : Math.floor(l.amountCents / l.assetIds.length);
-    // the odd cents left over go to the first units, so the shares add up exactly
-    const extra = l.amountCents === null ? 0 : l.amountCents - each! * l.assetIds.length;
-    return l.assetIds.map((assetId, i) => ({ orgId, lineId, workOrderId, assetId, shareCents: each === null ? null : each + (i < extra ? 1 : 0) }));
+    return evenShares(l.amountCents, l.assetIds).map((x) => ({ ...x, orgId, lineId, workOrderId }));
   });
   if (shares.length) await tx.insert(invoiceLineAssets).values(shares);
+}
+
+/** Each unit's even share of an amount. The odd cents left over go to the first units, so the shares add up exactly. */
+function evenShares(amountCents: number | null, assetIds: string[]) {
+  const each = amountCents === null ? null : Math.floor(amountCents / assetIds.length);
+  const extra = amountCents === null ? 0 : amountCents - each! * assetIds.length;
+  return assetIds.map((assetId, i) => ({ assetId, shareCents: each === null ? null : each + (i < extra ? 1 : 0) }));
+}
+
+/** Changes which units a saved invoice line is for. */
+export async function setLineUnits(lineId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { org } = await requireAdmin();
+  if (!/^[0-9a-f-]{36}$/.test(lineId)) return { error: "That line is no longer there." };
+  let raw: unknown = [];
+  try {
+    raw = JSON.parse(str(fd, "assetIds", 20000) || "[]");
+  } catch {}
+  const asked = Array.isArray(raw) ? [...new Set(raw.map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x)))].slice(0, 300) : [];
+  const db = await getDb();
+  const [line] = await db.select().from(invoiceLines).where(and(eq(invoiceLines.id, lineId), eq(invoiceLines.orgId, org.id)));
+  if (!line) return { error: "That line is no longer there." };
+  const ids = asked.length ? (await db.select({ id: assets.id }).from(assets).where(and(eq(assets.orgId, org.id), inArray(assets.id, asked)))).map((a) => a.id) : [];
+  await db.transaction(async (tx) => {
+    await tx.delete(invoiceLineAssets).where(eq(invoiceLineAssets.lineId, line.id));
+    await tx.update(invoiceLines).set({ assetId: ids.length === 1 ? ids[0] : null }).where(eq(invoiceLines.id, line.id));
+    if (ids.length > 1)
+      await tx.insert(invoiceLineAssets).values(evenShares(line.amountCents, ids).map((x) => ({ ...x, orgId: org.id, lineId: line.id, workOrderId: line.workOrderId })));
+  });
+  revalidatePath("/", "layout");
+  return { ok: ids.length === 0 ? "Saved. Not tied to a unit." : ids.length === 1 ? "Saved." : `Saved. Split across ${ids.length} units.` };
 }
 
 type Line = { assetId: string | null; assetIds: string[]; position: number; description: string; detail: string | null; quantity: number | null; unitCents: number | null; amountCents: number | null };
