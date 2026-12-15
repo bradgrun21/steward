@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNotNull } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { User, Vendor } from "@/db/schema";
 import { LEGAL } from "./legal";
@@ -223,4 +223,61 @@ export async function contacts(orgId: string): Promise<Map<string, Contact>> {
 export function prettyPhone(digits: string): string {
   const d = digits.replace(/^1/, "");
   return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : digits;
+}
+
+export type ThreadRow = {
+  phone: string;
+  name: string;
+  kind: Contact["kind"];
+  /** the last text, or empty when nothing has been sent yet */
+  last: string;
+  lastOut: boolean;
+  lastAuto: boolean;
+  at: string | null; // ISO time of the last text
+  unread: number;
+  job: number | null; // the work order the last text was about
+  /** names and job numbers to search by */
+  search: string;
+};
+
+/** Every conversation for the list on the Messages screen, newest first, then people who can be texted. */
+export async function threadList(orgId: string): Promise<ThreadRow[]> {
+  const db = await getDb();
+  const rows = await db.select().from(smsMessages).where(eq(smsMessages.orgId, orgId)).orderBy(desc(smsMessages.createdAt)).limit(2000);
+  const people = await contacts(orgId);
+  const jobIds = [...new Set(rows.map((m) => m.workOrderId).filter((x): x is string => !!x))];
+  const jobs = jobIds.length ? await db.select({ id: workOrders.id, number: workOrders.number }).from(workOrders).where(inArray(workOrders.id, jobIds)) : [];
+  const numberOf = new Map(jobs.map((j) => [j.id, j.number]));
+  const threads = new Map<string, ThreadRow & { jobs: Set<number> }>();
+  for (const m of rows) {
+    let t = threads.get(m.phone);
+    if (!t) {
+      const who = people.get(m.phone);
+      t = {
+        phone: m.phone,
+        name: who?.name ?? prettyPhone(m.phone),
+        kind: who?.kind ?? "Unknown number",
+        last: m.body || (m.photos.length ? `${m.photos.length} photo${m.photos.length === 1 ? "" : "s"}` : ""),
+        lastOut: m.direction === "out",
+        lastAuto: m.direction === "out" && (!m.sentById || !!m.workOrderId),
+        at: m.createdAt.toISOString(),
+        unread: 0,
+        job: m.workOrderId ? (numberOf.get(m.workOrderId) ?? null) : null,
+        search: "",
+        jobs: new Set(),
+      };
+      threads.set(m.phone, t);
+    }
+    if (m.direction === "in" && !m.readAt) t.unread++;
+    if (m.workOrderId && numberOf.has(m.workOrderId)) t.jobs.add(numberOf.get(m.workOrderId)!);
+  }
+  const list: ThreadRow[] = [...threads.values()].map(({ jobs: js, ...t }) => ({
+    ...t,
+    search: `${t.name} ${t.phone} ${prettyPhone(t.phone)} ${[...js].map((n) => `#${n}`).join(" ")}`.toLowerCase(),
+  }));
+  for (const [phone, c] of people) {
+    if (threads.has(phone) || !c.canText || c.kind === "Signed up") continue;
+    list.push({ phone, name: c.name, kind: c.kind, last: "", lastOut: false, lastAuto: false, at: null, unread: 0, job: null, search: `${c.name} ${phone} ${prettyPhone(phone)}`.toLowerCase() });
+  }
+  return list;
 }

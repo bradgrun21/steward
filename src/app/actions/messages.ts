@@ -71,3 +71,27 @@ export async function saveSmsTemplates(_prev: ActionState, fd: FormData): Promis
   revalidatePath("/messages", "layout");
   return { ok: "Saved" };
 }
+
+/** Copies the photos from a text onto the work order that text was about. */
+export async function addPhotosToJob(messageId: string, _prev: ActionState): Promise<ActionState> {
+  const { org, user } = await requireAdmin();
+  const db = await getDb();
+  const [m] = await db.select().from(smsMessages).where(and(eq(smsMessages.id, messageId), eq(smsMessages.orgId, org.id)));
+  if (!m || !m.workOrderId || !m.photos.length) return { error: "There are no photos to add." };
+  const [wo] = await db.select().from(schema.workOrders).where(and(eq(schema.workOrders.id, m.workOrderId), eq(schema.workOrders.orgId, org.id)));
+  if (!wo) return { error: "That work order is gone." };
+  const fresh = m.photos.filter((p) => !wo.photos.includes(p));
+  if (fresh.length) {
+    await db.update(schema.workOrders).set({ photos: [...wo.photos, ...fresh] }).where(eq(schema.workOrders.id, wo.id));
+    await db.insert(schema.workOrderEvents).values({
+      orgId: org.id,
+      workOrderId: wo.id,
+      userId: user.id,
+      type: "comment",
+      body: `Added ${fresh.length} texted photo${fresh.length === 1 ? "" : "s"} from Messages`,
+    });
+  }
+  revalidatePath("/messages", "layout");
+  revalidatePath(`/work-orders/${wo.id}`);
+  return { ok: `Added to work order #${wo.number}` };
+}

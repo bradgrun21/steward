@@ -10,7 +10,7 @@ import { assetOptions, locationOptions, teamOptions } from "@/lib/queries";
 
 export const metadata = { title: "New work order" };
 
-export default async function NewWorkOrder({ searchParams }: { searchParams: Promise<{ asset?: string }> }) {
+export default async function NewWorkOrder({ searchParams }: { searchParams: Promise<{ asset?: string; title?: string }> }) {
   const { org } = await requireTab("work-orders");
   const [locs, team, assetList, sp, maps] = await Promise.all([
     locationOptions(org.id),
@@ -27,7 +27,7 @@ export default async function NewWorkOrder({ searchParams }: { searchParams: Pro
       <Card className="p-5">
         <ActionForm action={createWorkOrderAction} className="space-y-4">
           <Field label="What needs doing?">
-            <input name="title" required maxLength={200} placeholder="e.g. Leak under the kitchen sink" className={inputClass} />
+            <input name="title" required maxLength={200} defaultValue={sp.title?.slice(0, 200) ?? ""} placeholder="e.g. Leak under the kitchen sink" className={inputClass} />
           </Field>
           <Field label="Details">
             <textarea name="description" rows={4} className={inputClass} />
