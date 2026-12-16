@@ -21,6 +21,10 @@ export type Pin = {
   asset?: boolean;
   /** a shutoff or safety item: this letter code shows instead of the number */
   code?: string;
+  /** equipment: the number painted on the unit, shown instead of the running number */
+  label?: string | null;
+  /** equipment: a small picture for what it is */
+  icon?: string | null;
   href?: string;
 };
 
@@ -96,6 +100,9 @@ export type OpenPin = {
   focusId: string | null;
   /** "#12 Monthly weed pulling" or the recurring task's name */
   parent: string | null;
+  label?: string | null;
+  icon?: string | null;
+  assetId?: string;
 };
 
 /**
@@ -188,6 +195,9 @@ export async function assetPins(orgId: string): Promise<OpenPin[]> {
     vendorName: null,
     focusId: null,
     parent: [a.category, [a.manufacturer, a.model].filter(Boolean).join(" ")].filter(Boolean).join(" · "),
+    label: a.mapLabel,
+    icon: a.mapIcon,
+    assetId: a.id,
   }));
 }
 

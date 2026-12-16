@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { and, eq, ilike, or } from "drizzle-orm";
+import { Fold } from "@/components/fold";
 import { LocationOptions } from "@/components/location-options";
 import { Card, Empty, Field, PageHeader, Tag, buttonClass, inputClass, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
@@ -153,15 +154,14 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
         </Empty>
       ) : (
         <div className="space-y-5">
-          {[...groups].map(([group, items]) => (
-            <section key={group} data-group={group}>
-              {group && (
-                <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">
-                  {group} <span className="font-normal normal-case">· {items.length}</span>
-                </h2>
-              )}
+          {[...groups].map(([group, items]) => {
+            // a type spread over several buildings gets a fold per building
+            const inner = new Map<string, typeof items>();
+            if (sort === "type") for (const a of items) inner.set(building(a.locationId), [...(inner.get(building(a.locationId)) ?? []), a]);
+            const split = inner.size > 1;
+            const list = (rows: typeof items) => (
               <Card className="divide-y divide-slate-100 overflow-hidden">
-                {items.map((a) => (
+                {rows.map((a) => (
                   <Link key={a.id} href={`/assets/${a.id}`} data-asset={a.name} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50">
                     <div className="min-w-0">
                       <p className="truncate font-semibold text-slate-900">{a.name}</p>
@@ -176,8 +176,28 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
                   </Link>
                 ))}
               </Card>
-            </section>
-          ))}
+            );
+            if (!group) return <section key="all">{list(items)}</section>;
+            return (
+              <div key={group} data-group={group}>
+                <Fold id={`assets:${sort}:${group}`} title={group} count={items.length}>
+                  {split ? (
+                    <div className="space-y-3 border-l-2 border-slate-200 pl-3 sm:pl-4">
+                      {[...inner].sort(([x], [y]) => Number(x === "No location set") - Number(y === "No location set") || x.localeCompare(y, undefined, { numeric: true })).map(([b, rows]) => (
+                        <div key={b} data-subgroup={b}>
+                          <Fold id={`assets:${sort}:${group}:${b}`} title={b} count={rows.length} level={2}>
+                            {list(rows)}
+                          </Fold>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    list(items)
+                  )}
+                </Fold>
+              </div>
+            );
+          })}
         </div>
       )}
     </>

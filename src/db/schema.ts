@@ -157,6 +157,9 @@ export const assets = pgTable(
     kind: text("kind"),
     details: jsonb("details").$type<Record<string, string>>().notNull().default({}),
     // where it is: a spot on a site map (lat and lng are no longer used)
+    // how its pin reads on the map: the number painted on the unit, and a picture for what it is
+    mapLabel: text("map_label"),
+    mapIcon: text("map_icon"),
     pinMapId: uuid("pin_map_id").references(() => siteMaps.id, { onDelete: "set null" }),
     pinX: doublePrecision("pin_x"),
     pinY: doublePrecision("pin_y"),

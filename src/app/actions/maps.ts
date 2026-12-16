@@ -1,10 +1,11 @@
 "use server";
 
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
 import { requireSession, requireTab } from "@/lib/auth";
 import { str, type ActionState } from "@/lib/form";
+import { cleanIcon, cleanLabel } from "@/lib/map-look";
 import { parsePin } from "@/lib/maps";
 import { SAFETY_KINDS } from "@/lib/safety";
 import { savePhotos } from "@/lib/uploads";
@@ -116,3 +117,22 @@ export async function setPin(target: "workOrder" | "focus" | "asset", id: string
   return { ok: pin.pinMapId ? "Pin saved" : "Pin removed" };
 }
 
+
+/** Sets the number and picture a piece of equipment shows on the map. */
+export async function setMapLook(assetId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { org } = await requireSession();
+  if (!UUID.test(assetId)) return { error: "Not found." };
+  const db = await getDb();
+  const [asset] = await db.select({ id: assets.id, category: assets.category }).from(assets).where(and(eq(assets.id, assetId), eq(assets.orgId, org.id)));
+  if (!asset) return { error: "That no longer exists." };
+  const typed = String(fd.get("iconOwn") ?? "").trim();
+  const mapIcon = cleanIcon(typed || String(fd.get("icon") ?? ""));
+  if (typed && !mapIcon) return { error: "Use a single emoji for the picture." };
+  await db.update(assets).set({ mapLabel: cleanLabel(String(fd.get("label") ?? "")), mapIcon }).where(eq(assets.id, asset.id));
+  let also = 0;
+  if (fd.get("allOfType") === "1") {
+    also = (await db.update(assets).set({ mapIcon }).where(and(eq(assets.orgId, org.id), eq(assets.category, asset.category), ne(assets.id, asset.id))).returning({ id: assets.id })).length;
+  }
+  revalidatePath("/", "layout");
+  return { ok: also ? `Saved. ${also} other ${asset.category} ${also === 1 ? "item uses" : "items use"} this picture too.` : "Saved" };
+}

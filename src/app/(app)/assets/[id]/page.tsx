@@ -4,6 +4,7 @@ import { and, asc, desc, eq, ilike, or } from "drizzle-orm";
 import QRCode from "qrcode";
 import { setPin } from "@/app/actions/maps";
 import { ActionForm, Submit } from "@/components/action-form";
+import { MapLook } from "@/components/map-look";
 import { PinPicker } from "@/components/pin-picker";
 import { WorkOrderList } from "@/components/work-order-list";
 import { Card, Detail, Empty, PageHeader, Tag, buttonClass, secondaryButtonClass } from "@/components/ui";
@@ -326,6 +327,10 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
                 <Submit variant="secondary" className="w-full">Save pin</Submit>
               </ActionForm>
             )}
+            <div className="mt-4 border-t border-slate-100 pt-4">
+              <h3 className="mb-2 text-sm font-semibold text-slate-900">How it looks on the map</h3>
+              <MapLook asset={asset} />
+            </div>
           </Card>
         )}
         </div>

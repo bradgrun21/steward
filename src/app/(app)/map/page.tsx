@@ -4,6 +4,7 @@ import { addMap, editMap, removeMap, removeMarker } from "@/app/actions/maps";
 import { ActionForm, Submit } from "@/components/action-form";
 import { fileInputClass } from "@/components/documents-card";
 import { MarkerAdd } from "@/components/marker-add";
+import { MapLook } from "@/components/map-look";
 import { PinMap, PinNumber } from "@/components/pin-map";
 import { Card, Empty, Field, PageHeader, Tag, inputClass, secondaryButtonClass } from "@/components/ui";
 import { requireTab } from "@/lib/auth";
@@ -182,7 +183,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
                     <ul className="mt-3 divide-y divide-slate-100 border-t border-slate-100">
                       {pins.map((p) => (
                         <li key={p.key} className="flex items-start gap-3 py-2.5">
-                          <PinNumber n={p.n} waiting={p.waiting} asset={p.asset} />
+                          <PinNumber n={p.n} waiting={p.waiting} asset={p.asset} label={p.label} icon={p.icon} />
                           <div className="min-w-0 flex-1">
                             <Link href={p.href} className="text-sm font-medium text-slate-900 hover:text-brand hover:underline">
                               {p.title}
@@ -193,6 +194,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
                               {p.waiting && <span className="font-semibold text-emerald-800">Reported done, to be checked</span>}
                             </p>
                           </div>
+                          {equipment && p.assetId && <MapLook compact asset={{ id: p.assetId, category: "", mapLabel: p.label ?? null, mapIcon: p.icon ?? null }} />}
                           {p.focusId ? (
                             <ActionForm action={toggleFocus.bind(null, p.focusId)}>
                               <Submit variant="secondary" className="!px-3 !py-1.5" confirm="Checked and done? It comes off the map and the vendor's list.">
