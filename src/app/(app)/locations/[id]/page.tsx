@@ -47,6 +47,11 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
         title={here.name}
         subtitle={parent ? `A room in ${parent.name}` : rooms.length ? `${rooms.length} room${rooms.length === 1 ? "" : "s"}. What's kept on the rooms shows here too.` : undefined}
         back={parent ? { href: `/locations/${parent.id}`, label: parent.name } : { href: "/locations", label: "Locations" }}
+        action={
+          <Link href={`/locations/signs?id=${here.id}${rooms.length ? "&rooms=1" : ""}`} data-signs className={secondaryButtonClass}>
+            {rooms.length ? "Print signs for these rooms" : "Print this room's sign"}
+          </Link>
+        }
       />
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-6 lg:col-span-2">

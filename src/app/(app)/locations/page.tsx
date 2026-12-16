@@ -1,6 +1,6 @@
 import { addLocation, deleteLocation } from "@/app/actions/settings";
 import { ActionForm, Submit } from "@/components/action-form";
-import { Card, Empty, Field, PageHeader, inputClass } from "@/components/ui";
+import { Card, Empty, Field, PageHeader, inputClass, secondaryButtonClass } from "@/components/ui";
 import Link from "next/link";
 import { requireTab } from "@/lib/auth";
 import { noteCounts } from "@/lib/capture-queries";
@@ -16,7 +16,10 @@ export default async function LocationsPage() {
 
   return (
     <>
-      <PageHeader title="Locations" subtitle={`${buildings.length} building${buildings.length === 1 ? "" : "s"} and areas, ${all.length - buildings.length} rooms. Open a room or building to keep its paint colours, lamps and roof access with it.`} />
+      <PageHeader
+        title="Locations"
+        action={<Link href="/locations/signs" data-signs className={secondaryButtonClass}>Print text-in signs</Link>}
+        subtitle={`${buildings.length} building${buildings.length === 1 ? "" : "s"} and areas, ${all.length - buildings.length} rooms. Open a room or building to keep its paint colours, lamps and roof access with it.`} />
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-4 lg:col-span-2">
           {buildings.length === 0 && <Empty title="No locations yet">Add your first building on this page.</Empty>}

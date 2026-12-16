@@ -4,6 +4,7 @@ import type { User, Vendor } from "@/db/schema";
 import { LEGAL } from "./legal";
 import { FOOTER, TEMPLATES, senderName, templateText, type TemplateKey } from "./sms-templates";
 import { chat, findPlace, nameFrom, startsNew } from "./text-intake";
+import { placeRef, readRef } from "./text-signs";
 import { operatorOrgId } from "./operator";
 import { logSms, recordOptOut, toE164 } from "./sms";
 import { savePhotoBuffer } from "./uploads";
@@ -104,7 +105,18 @@ export async function receiveText(params: Record<string, string>, base: string):
   }
   const sender = await whoTexted(number);
   if (!sender) return null;
-  const body = (params.Body ?? "").trim().slice(0, 4000);
+  let body = (params.Body ?? "").trim().slice(0, 4000);
+  // a text started from a room's sign carries that room's code. It says which
+  // room, and for a number that isn't on file, whose building it is.
+  let signPlace: string | null = null;
+  const sign = sender.kind === "vendor" ? null : readRef(body);
+  if (sign) {
+    const match = (await db.select({ id: locations.id, orgId: locations.orgId }).from(locations)).filter((l) => placeRef(l.id) === sign.ref);
+    const place = match.length === 1 ? match[0] : null;
+    if (place && sender.kind === "other") sender.orgId = place.orgId;
+    if (place && place.orgId === sender.orgId) signPlace = place.id;
+    body = sign.rest;
+  }
   const word = body.toLowerCase().replace(/[^a-z]/g, "");
   const photos = await fetchPhotos(sender.orgId, params);
   const phone = number.slice(1);
@@ -168,7 +180,13 @@ export async function receiveText(params: Record<string, string>, base: string):
     .orderBy(desc(workOrders.createdAt))
     .limit(1);
 
-  const small = photos.length ? null : chat(body);
+  // from a sign, only what was typed after "Room: " says whether there's a problem
+  const typed = signPlace ? body.replace(/^[^:]*:\s*/, "") : body;
+  if (signPlace && !typed && !photos.length) {
+    await keep({ handled: true });
+    return reply(sender, phone, "hello", {}, null);
+  }
+  const small = photos.length ? null : chat(typed);
   if (small === "thanks" || (small === "hello" && recent)) {
     await keep({ workOrderId: recent?.id ?? null, handled: Boolean(recent) });
     return null;
@@ -185,7 +203,8 @@ export async function receiveText(params: Record<string, string>, base: string):
     return parent ? `${parent.name} › ${p.name}` : p.name;
   };
 
-  const fresh = body ? startsNew(body) : null;
+  // a text from a sign is its own problem, like one that starts with NEW
+  const fresh = signPlace ? typed : body ? startsNew(body) : null;
   if (recent && fresh === null) {
     const say = { number: String(recent.number) };
     // still to find out where it is: no place set, and they haven't already answered in their own words
@@ -255,7 +274,7 @@ export async function receiveText(params: Record<string, string>, base: string):
     source: "text",
     createdById: user?.id ?? null,
     ...(user ? {} : { reporterName: known, reporterContact: contactText }),
-    locationId: text ? (findPlace(text, places)?.id ?? null) : null,
+    locationId: signPlace ?? (text ? (findPlace(text, places)?.id ?? null) : null),
     photos,
     base,
   });
