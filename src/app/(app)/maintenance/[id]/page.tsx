@@ -52,6 +52,13 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
     <>
       <PageHeader title={task.title} back={{ href: "/upkeep", label: "Upkeep" }} />
       <Card className="p-5">
+        {task.photo && (
+          <a href={`/files/${task.photo}`} target="_blank" rel="noreferrer" data-task-sticker className="mb-4 flex items-center gap-3 text-sm font-medium text-brand hover:underline">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={`/files/${task.photo}`} alt="" className="h-16 w-16 rounded-lg border border-slate-200 object-cover" />
+            The sticker or certificate this was set up from
+          </a>
+        )}
         <TaskForm trades={tradesFor(org)} vendors={vendors} task={task} locations={locations} assets={assets} team={team} today={today} />
       </Card>
       <div className="mt-6">

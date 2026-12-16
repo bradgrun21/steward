@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, or } from "drizzle-orm";
 import QRCode from "qrcode";
 import { setPin } from "@/app/actions/maps";
 import { ActionForm, Submit } from "@/components/action-form";
@@ -12,6 +12,7 @@ import { getAsset } from "@/lib/asset-lookup";
 import { requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { schedule } from "@/lib/capital";
+import { captureKind, dueState, monthsAfter } from "@/lib/capture";
 import { daysBetween, describeInterval, formatDate, todayIn } from "@/lib/dates";
 import { listMaps } from "@/lib/maps";
 import { dollars } from "@/lib/money";
@@ -27,12 +28,14 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
   const db = await getDb();
   const today = todayIn(org.timezone);
   const url = `${await baseUrl()}/a/${asset.code}`;
+  const stats = await db.select({ id: schema.thermostats.id, name: schema.thermostats.name, locationId: schema.thermostats.locationId }).from(schema.thermostats).where(and(eq(schema.thermostats.assetId, asset.id), eq(schema.thermostats.orgId, org.id)));
   const [history, tasks, locs, qr, maps] = await Promise.all([
     listWorkOrders(org.id, { where: eq(workOrders.assetId, asset.id), limit: 50 }),
     db
       .select()
       .from(pmTasks)
-      .where(and(eq(pmTasks.assetId, asset.id), eq(pmTasks.orgId, org.id)))
+      // an extinguisher is also covered by the tasks that service every extinguisher
+      .where(and(eq(pmTasks.orgId, org.id), asset.kind === "extinguisher" ? or(eq(pmTasks.assetId, asset.id), ilike(pmTasks.title, "Fire extinguisher%")) : eq(pmTasks.assetId, asset.id)))
       .orderBy(asc(pmTasks.nextDueDate)),
     locationOptions(org.id),
     QRCode.toDataURL(url, { margin: 1, width: 320 }),
@@ -70,6 +73,8 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
 
   const ageYears = asset.installDate ? daysBetween(asset.installDate, today) / 365.25 : null;
   const remaining = ageYears !== null && asset.expectedLifeYears ? asset.expectedLifeYears - ageYears : null;
+  const kind = captureKind(asset.kind);
+  const tagDue = asset.details.lastInspected ? monthsAfter(asset.details.lastInspected, 12) : null;
   const inWarranty = asset.warrantyExpires ? asset.warrantyExpires >= today : null;
 
   return (
@@ -79,6 +84,7 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
         title={asset.name}
         subtitle={
           <span className="flex flex-wrap items-center gap-2">
+            {kind && <Tag>{kind.name}</Tag>}
             <Tag>{asset.category}</Tag>
             {asset.status === "retired" && <Tag>Retired</Tag>}
             {location && <span>{location}</span>}
@@ -98,7 +104,52 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
               // eslint-disable-next-line @next/next/no-img-element
               <img src={`/files/${asset.photo}`} alt={asset.name} className="mb-4 max-h-64 w-full rounded-lg object-cover" />
             )}
-            <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+            {kind && (
+              <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3" data-kind-details>
+                {kind.fields
+                  .filter((f) => !f.long)
+                  .map((f) => (
+                    <Detail key={f.key} label={f.label}>
+                      {f.date && asset.details[f.key] ? formatDate(asset.details[f.key]) : asset.details[f.key]}
+                    </Detail>
+                  ))}
+                {kind.id === "extinguisher" && (
+                  <Detail label="Service due">
+                    {tagDue && (
+                      <span className={dueState(tagDue, today) === "overdue" ? "font-medium text-red-700" : dueState(tagDue, today) === "soon" ? "font-medium text-amber-700" : ""}>
+                        {formatDate(tagDue)}
+                        {dueState(tagDue, today) === "overdue" && " (overdue)"}
+                      </span>
+                    )}
+                  </Detail>
+                )}
+                {kind.fields
+                  .filter((f) => f.long && asset.details[f.key])
+                  .map((f) => (
+                    <div key={f.key} className="col-span-2 sm:col-span-3">
+                      <Detail label={f.label}>
+                        <span className="whitespace-pre-wrap">{asset.details[f.key]}</span>
+                      </Detail>
+                    </div>
+                  ))}
+              </dl>
+            )}
+            <dl className={kind ? "hidden" : "grid grid-cols-2 gap-4 sm:grid-cols-3"}>
+              {stats.length > 0 && (
+                <Detail label={stats.length === 1 ? "Thermostat" : "Thermostats"}>
+                  <span data-asset-thermostats>
+                    {stats.map((t, i) => (
+                      <span key={t.id}>
+                        {i > 0 && ", "}
+                        <Link href="/thermostats" className="font-medium text-brand hover:underline">
+                          {t.name}
+                        </Link>
+                        {t.locationId && locs.find((l) => l.id === t.locationId) && <span className="text-slate-500"> ({locs.find((l) => l.id === t.locationId)!.label})</span>}
+                      </span>
+                    ))}
+                  </span>
+                </Detail>
+              )}
               <Detail label="Manufacturer">{asset.manufacturer}</Detail>
               <Detail label="Model">{asset.model}</Detail>
               <Detail label="Serial number">{asset.serialNumber}</Detail>
@@ -155,8 +206,8 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
               </Card>
             ) : (
               <Empty title="Nothing scheduled">
-                <Link href={`/maintenance/new?asset=${asset.id}`} className="font-medium text-brand hover:underline">
-                  Add a recurring task for this asset
+                <Link href={kind?.id === "extinguisher" ? "/maintenance/new?template=extinguisher-annual" : `/maintenance/new?asset=${asset.id}`} className="font-medium text-brand hover:underline">
+                  {kind?.id === "extinguisher" ? "Set up the yearly service for every extinguisher" : "Add a recurring task for this asset"}
                 </Link>
               </Empty>
             )}

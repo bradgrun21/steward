@@ -2,7 +2,9 @@ import { saveAsset } from "@/app/actions/assets";
 import type { Asset } from "@/db/schema";
 import { ASSET_CATEGORIES } from "@/lib/constants";
 import type { LocationOption } from "@/lib/queries";
+import { captureKind } from "@/lib/capture";
 import { ActionForm, Submit } from "./action-form";
+import { KindFields } from "./capture-form";
 import { LifeField } from "./life-field";
 import { PhotoInput } from "./photo-input";
 import { Field, inputClass } from "./ui";
@@ -10,6 +12,7 @@ import { LocationOptions } from "./location-options";
 
 export function AssetForm({ asset, locations, trades = ASSET_CATEGORIES }: { asset?: Asset; locations: LocationOption[]; trades?: string[] }) {
   const categories = asset && !trades.includes(asset.category) ? [asset.category, ...trades] : trades;
+  const kind = captureKind(asset?.kind);
   return (
     <ActionForm action={saveAsset.bind(null, asset?.id ?? null)} className="space-y-4">
       <Field label="Name">
@@ -29,6 +32,9 @@ export function AssetForm({ asset, locations, trades = ASSET_CATEGORIES }: { ass
             <LocationOptions locations={locations} />
           </select>
         </Field>
+        {kind && <KindFields kind={kind} details={asset?.details ?? {}} />}
+        {!kind && (
+          <>
         <Field label="Manufacturer">
           <input name="manufacturer" maxLength={120} defaultValue={asset?.manufacturer ?? ""} className={inputClass} />
         </Field>
@@ -51,6 +57,8 @@ export function AssetForm({ asset, locations, trades = ASSET_CATEGORIES }: { ass
         <Field label="Replacement cost ($)" hint="A rough figure is fine. It feeds the replacement forecast.">
           <input name="replacementCost" inputMode="numeric" defaultValue={asset?.replacementCost ?? ""} className={inputClass} />
         </Field>
+          </>
+        )}
         {asset && (
           <Field label="Status">
             <select name="status" defaultValue={asset.status} className={inputClass}>
@@ -60,7 +68,7 @@ export function AssetForm({ asset, locations, trades = ASSET_CATEGORIES }: { ass
           </Field>
         )}
       </div>
-      <Field label="Notes" hint="Filter sizes, shutoff locations, who services it.">
+      <Field label="Notes" hint={kind ? undefined : "Filter sizes, shutoff locations, who services it."}>
         <textarea name="notes" rows={3} defaultValue={asset?.notes ?? ""} className={inputClass} />
       </Field>
       <PhotoInput name="photo" multiple={false} label={asset?.photo ? "Replace photo" : "Add a photo"} />

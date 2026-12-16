@@ -106,6 +106,7 @@ export default async function UpkeepPage({ searchParams }: { searchParams: Promi
         subtitle="Recurring tasks and required inspections. Each opens a work order shortly before it is due."
         action={
           <>
+            {seeCode && <Link href="/maintenance/new?from=sticker" data-from-sticker className={secondaryButtonClass}>From a sticker photo</Link>}
             {seeCode && <Link href="/maintenance/new?compliance=1" className={seeRoutine ? secondaryButtonClass : buttonClass}>Add inspection</Link>}
             {seeRoutine && <Link href="/maintenance/new" className={buttonClass}>Add task</Link>}
           </>

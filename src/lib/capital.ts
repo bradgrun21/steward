@@ -1,4 +1,4 @@
-import { and, eq, isNotNull } from "drizzle-orm";
+import { isNull, and, eq, isNotNull } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { locationOptions } from "./queries";
 
@@ -59,7 +59,8 @@ export async function capitalPlan(orgId: string, today: string): Promise<Capital
   const db = await getDb();
   const year = Number(today.slice(0, 4));
   const [units, locs, billedJobs, single, shared] = await Promise.all([
-    db.select().from(assets).where(and(eq(assets.orgId, orgId), eq(assets.status, "active"))),
+    // extinguishers and shutoffs are kept with equipment but aren't capital items
+    db.select().from(assets).where(and(eq(assets.orgId, orgId), eq(assets.status, "active"), isNull(assets.kind))),
     locationOptions(orgId),
     db
       .select({ id: workOrders.id, assetId: workOrders.assetId, amount: workOrders.invoiceAmount, cents: workOrders.invoiceCents, date: workOrders.invoiceDate, completedAt: workOrders.completedAt, createdAt: workOrders.createdAt })

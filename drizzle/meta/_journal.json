@@ -183,6 +183,13 @@
       "when": 1797368697056,
       "tag": "0025_invoice_email",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797373046074,
+      "tag": "0026_field_capture",
+      "breakpoints": true
     }
   ]
 }

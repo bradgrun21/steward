@@ -24,7 +24,8 @@ import { emailConfigured } from "@/lib/notify";
 import { smsConfigured } from "@/lib/sms";
 import { priceHistory } from "@/lib/pricing";
 import { REMINDER_OPTIONS } from "@/lib/reminders";
-import { locationOptions, teamOptions } from "@/lib/queries";
+import { assetOptions, locationOptions, teamOptions } from "@/lib/queries";
+import { LocationOptions } from "@/components/location-options";
 
 const { workOrders, workOrderEvents, users, assets, vendors, documents, pmTasks, focusItems } = schema;
 
@@ -98,6 +99,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
   const pinnedOn = maps.find((m) => m.id === wo.pinMapId);
   const pending = wo.approvalStatus === "pending" && active;
   const location = locs.find((l) => l.id === wo.locationId)?.label;
+  const units = await assetOptions(org.id);
 
   return (
     <>
@@ -193,10 +195,37 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
           <DocumentsCard wo={wo} docs={docs} lines={invoiceLines} allUnits={allUnits} needsReport={!!task?.requiresDocument && active} today={todayIn(org.timezone)} />
           <Card className="p-5">
             <ActionForm
-              key={`${wo.status}|${wo.priority}|${wo.assignedToId}|${wo.dueDate}|${wo.category}|${wo.reminderDays}`}
+              key={`${wo.status}|${wo.priority}|${wo.assignedToId}|${wo.dueDate}|${wo.category}|${wo.reminderDays}|${wo.title}|${wo.description}|${wo.assetId}|${wo.locationId}`}
               action={updateWorkOrder.bind(null, wo.id)}
               className="space-y-4"
             >
+              <div data-wo-about className="space-y-4">
+                <Field label="Title">
+                  <input name="title" required maxLength={200} defaultValue={wo.title} className={inputClass} />
+                </Field>
+                <Field label="Details">
+                  <textarea name="description" rows={3} maxLength={5000} defaultValue={wo.description ?? ""} className={inputClass} />
+                </Field>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Unit" hint="The equipment this job is for. Its history and costs show on the unit's page.">
+                    <select name="assetId" defaultValue={wo.assetId ?? ""} className={inputClass}>
+                      <option value="">None</option>
+                      {asset && !units.some((u) => u.id === asset.id) && <option value={asset.id}>{asset.name} (retired)</option>}
+                      {units.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Location" hint="Left blank, it takes the unit's location.">
+                    <select name="locationId" defaultValue={wo.locationId ?? ""} className={inputClass}>
+                      <option value="">Not set</option>
+                      <LocationOptions locations={locs} />
+                    </select>
+                  </Field>
+                </div>
+              </div>
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               <Field label="Status">
                 <select name="status" defaultValue={wo.status} className={inputClass}>

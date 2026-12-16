@@ -10,6 +10,8 @@ import { requireTab } from "@/lib/auth";
 import { assetPins, listMarkers, openPins, placedMaps, unpinnedAssets } from "@/lib/maps";
 import { locationOptions } from "@/lib/queries";
 import { safetyKind } from "@/lib/safety";
+import { captureKind, pinCode, summary } from "@/lib/capture";
+import { capturePins } from "@/lib/capture-queries";
 
 export const metadata = { title: "Map" };
 
@@ -25,6 +27,8 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
     locationOptions(org.id),
   ]);
   const buildings = places.filter((p) => !p.parentId);
+  // extinguishers and shutoffs (kept as assets) and roof access (kept on a location) that have been pinned
+  const captured = safety ? (await capturePins(org.id)).filter((c) => captureKind(c.kind)) : [];
   const unpinned = equipment ? await unpinnedAssets(org.id) : [];
   const vendors = [...new Map(all.filter((p) => p.vendorId).map((p) => [p.vendorId!, p.vendorName ?? "Vendor"])).entries()].sort((a, b) =>
     a[1].localeCompare(b[1]),
@@ -114,6 +118,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
             {maps.map((m, i) => {
               const pins = numbered.filter((p) => p.mapId === m.id);
               const marks = markers.filter((k) => k.mapId === m.id);
+              const more = captured.filter((c) => c.mapId === m.id);
               const title = [m.name, m.floor].filter(Boolean).join(" · ");
               const heading = m.building !== (maps[i - 1]?.building ?? null) || i === 0 ? (m.building ?? (maps.some((x) => x.building) ? "Whole site" : null)) : null;
               return (
@@ -125,9 +130,27 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
                       <PinMap
                         src={`/files/${m.image}`}
                         name={title}
-                        pins={marks.map((k, n) => ({ n: n + 1, x: k.x, y: k.y, code: safetyKind(k.kind).code, title: [safetyKind(k.kind).name, k.label].filter(Boolean).join(": ") }))}
+                        pins={[
+                          ...marks.map((k, n) => ({ n: n + 1, x: k.x, y: k.y, code: safetyKind(k.kind).code, title: [safetyKind(k.kind).name, k.label].filter(Boolean).join(": ") })),
+                          ...more.map((c, n) => ({ n: marks.length + n + 1, x: c.x, y: c.y, code: pinCode(captureKind(c.kind)!, c.details), title: c.title, href: c.href })),
+                        ]}
                       />
-                      {marks.length === 0 ? (
+                      {more.length > 0 && (
+                        <ul className="mt-3 divide-y divide-slate-100 border-t border-slate-100" data-map-captured>
+                          {more.map((c) => (
+                            <li key={c.id} className="flex items-start gap-3 py-2.5">
+                              <PinNumber n={0} code={pinCode(captureKind(c.kind)!, c.details)} />
+                              <div className="min-w-0 flex-1">
+                                <Link href={c.href} className="text-sm font-medium text-slate-900 hover:text-brand hover:underline">
+                                  {c.title}
+                                </Link>
+                                <p className="mt-0.5 text-xs text-slate-500">{[captureKind(c.kind)!.name, summary(captureKind(c.kind)!, c.details)].filter(Boolean).join(" · ")}</p>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {marks.length === 0 && more.length > 0 ? null : marks.length === 0 ? (
                         <p className="mt-3 text-sm text-slate-500">Nothing is marked on this map yet.</p>
                       ) : (
                         <ul className="mt-3 divide-y divide-slate-100 border-t border-slate-100">

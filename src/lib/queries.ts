@@ -36,7 +36,7 @@ export async function teamOptions(orgId: string) {
 export async function assetOptions(orgId: string) {
   const db = await getDb();
   return db
-    .select({ id: assets.id, name: assets.name, locationId: assets.locationId })
+    .select({ id: assets.id, name: assets.name, locationId: assets.locationId, category: assets.category })
     .from(assets)
     .where(and(eq(assets.orgId, orgId), eq(assets.status, "active")))
     .orderBy(asc(assets.name));

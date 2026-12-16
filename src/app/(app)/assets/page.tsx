@@ -4,6 +4,7 @@ import { LocationOptions } from "@/components/location-options";
 import { Card, Empty, Field, PageHeader, Tag, buttonClass, inputClass, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { requireTab } from "@/lib/auth";
+import { CAPTURE_KINDS, captureKind, summary } from "@/lib/capture";
 import { locationOptions } from "@/lib/queries";
 
 export const metadata = { title: "Assets" };
@@ -19,7 +20,7 @@ const SORTS = [
 ] as const;
 type Sort = (typeof SORTS)[number]["key"];
 
-export default async function AssetsPage({ searchParams }: { searchParams: Promise<{ q?: string; type?: string; at?: string; sort?: string; show?: string }> }) {
+export default async function AssetsPage({ searchParams }: { searchParams: Promise<{ q?: string; type?: string; at?: string; sort?: string; show?: string; kind?: string }> }) {
   const { org, hidden } = await requireTab("assets");
   const sp = await searchParams;
   const q = (sp.q ?? "").trim().slice(0, 100);
@@ -49,7 +50,10 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
   const types = [...new Set(all.map((a) => a.category))].sort();
   const type = sp.type && types.includes(sp.type) ? sp.type : "";
   const retired = sp.show === "retired";
-  const rows = all.filter((a) => (!matched || matched.has(a.id)) && (!type || a.category === type) && inPlace(a.locationId) && (retired ? a.status === "retired" : sp.show === "all" || a.status === "active"));
+  // extinguishers and shutoffs are assets too, with a quick way to see only them
+  const quick = CAPTURE_KINDS.filter((k) => k.home === "asset");
+  const kind = quick.find((k) => k.id === sp.kind)?.id ?? "";
+  const rows = all.filter((a) => (!matched || matched.has(a.id)) && (!type || a.category === type) && (!kind || a.kind === kind) && inPlace(a.locationId) && (retired ? a.status === "retired" : sp.show === "all" || a.status === "active"));
   const place = (id: string | null) => (id ? (loc.get(id)?.label ?? "") : "");
   const building = (id: string | null) => {
     const l = id ? loc.get(id) : undefined;
@@ -70,7 +74,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
   const groupOf = sort === "type" ? (a: (typeof rows)[number]) => a.category : sort === "location" ? (a: (typeof rows)[number]) => building(a.locationId) : () => "";
   const groups = new Map<string, typeof rows>();
   for (const a of rows) groups.set(groupOf(a), [...(groups.get(groupOf(a)) ?? []), a]);
-  const filtered = !!(q || type || at || sp.show || sp.sort);
+  const filtered = !!(q || type || at || kind || sp.show || sp.sort);
   const hiddenCount = all.filter((a) => a.status === "retired").length;
 
   return (
@@ -89,7 +93,23 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
           </>
         }
       />
+      <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm" data-quick-kinds>
+        {quick.map((k) => {
+          const n = all.filter((a) => a.kind === k.id && a.status === "active").length;
+          return (
+            <span key={k.id} className="flex items-center gap-2">
+              <Link href={kind === k.id ? "/assets" : `/assets?kind=${k.id}`} data-kind-chip={k.id} className={`font-medium hover:underline ${kind === k.id ? "text-slate-900 underline" : "text-brand"}`}>
+                {k.plural} ({n})
+              </Link>
+              <Link href={`/assets/quick?kind=${k.id}${at ? `&at=${at}` : ""}`} data-quick-add={k.id} className="rounded-md border border-slate-300 px-2 py-0.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                Add from a photo
+              </Link>
+            </span>
+          );
+        })}
+      </div>
       <form key={JSON.stringify(sp)} className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_auto] lg:items-end" role="search" data-asset-filters>
+        {kind && <input type="hidden" name="kind" value={kind} />}
         <Field label="Search">
           <input name="q" defaultValue={q} placeholder="Name, model, serial or label code" className={inputClass} />
         </Field>
@@ -146,7 +166,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
                     <div className="min-w-0">
                       <p className="truncate font-semibold text-slate-900">{a.name}</p>
                       <p className="truncate text-sm text-slate-500">
-                        {[sort === "type" ? null : a.category, place(a.locationId) || null, [a.manufacturer, a.model].filter(Boolean).join(" ")].filter(Boolean).join(" · ") || "No location set"}
+                        {[sort === "type" ? null : a.category, place(a.locationId) || null, captureKind(a.kind) ? summary(captureKind(a.kind)!, a.details) : [a.manufacturer, a.model].filter(Boolean).join(" ")].filter(Boolean).join(" · ") || "No location set"}
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
 import { addContact, removeContact } from "@/app/actions/vendor-contacts";
@@ -11,7 +12,7 @@ import { getDb, schema } from "@/db";
 import { isUuid } from "@/lib/asset-lookup";
 import { requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
-import { todayIn } from "@/lib/dates";
+import { describeInterval, formatDate, todayIn } from "@/lib/dates";
 import { emailConfigured } from "@/lib/notify";
 import { ensureListToken, loadVisit, visitLink } from "@/lib/visit";
 import { locationOptions } from "@/lib/queries";
@@ -20,7 +21,7 @@ import { tradesFor } from "@/lib/constants";
 
 export const metadata = { title: "Vendor" };
 
-const { vendors, vendorContacts, workOrders } = schema;
+const { vendors, vendorContacts, workOrders, pmTasks, assets } = schema;
 
 export default async function VendorPage({ params }: { params: Promise<{ id: string }> }) {
   const { org } = await requireTab("vendors");
@@ -40,6 +41,13 @@ export default async function VendorPage({ params }: { params: Promise<{ id: str
     ensureListToken(vendor),
     baseUrl(),
   ]);
+  // the recurring work and required inspections this vendor does, with the equipment each is for
+  const recurring = await db
+    .select({ t: pmTasks, asset: assets.name })
+    .from(pmTasks)
+    .leftJoin(assets, eq(assets.id, pmTasks.assetId))
+    .where(and(eq(pmTasks.vendorId, vendor.id), eq(pmTasks.orgId, org.id), eq(pmTasks.active, true)))
+    .orderBy(asc(pmTasks.nextDueDate));
   const link = visitLink(base, token);
   const pinned = visit.maps.reduce((n, m) => n + m.pins.length, 0);
   return (
@@ -111,6 +119,24 @@ export default async function VendorPage({ params }: { params: Promise<{ id: str
           <p className="mt-2 text-xs text-slate-500">Email isn&apos;t set up yet, so copy the link and text or email it yourself.</p>
         )}
       </Card>
+      {recurring.length > 0 && (
+        <section className="mt-6" data-vendor-tasks>
+          <h2 className="mb-2 font-semibold text-slate-900">Recurring work and inspections</h2>
+          <Card className="divide-y divide-slate-100">
+            {recurring.map(({ t, asset }) => (
+              <Link key={t.id} href={`/maintenance/${t.id}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50">
+                <span className="min-w-0">
+                  <span className="block truncate font-medium text-slate-900">{t.title}</span>
+                  <span className="block truncate text-sm text-slate-500">{[t.compliance ? "Required inspection" : null, asset].filter(Boolean).join(" · ")}</span>
+                </span>
+                <span className="shrink-0 text-sm text-slate-500">
+                  {describeInterval(t.intervalValue, t.intervalUnit)} · next {formatDate(t.nextDueDate)}
+                </span>
+              </Link>
+            ))}
+          </Card>
+        </section>
+      )}
       {history.length > 0 && (
         <section className="mt-6">
           <h2 className="mb-2 font-semibold text-slate-900">Jobs sent to this vendor</h2>

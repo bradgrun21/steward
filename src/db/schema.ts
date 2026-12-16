@@ -150,6 +150,10 @@ export const assets = pgTable(
     status: text("status", { enum: ["active", "retired"] }).notNull().default("active"),
     notes: text("notes"),
     photo: text("photo"),
+    // set for the simple safety items kept alongside equipment ("extinguisher",
+    // "shutoff"); `details` holds that kind's own answers (see lib/capture)
+    kind: text("kind"),
+    details: jsonb("details").$type<Record<string, string>>().notNull().default({}),
     // where it is: a spot on a site map (lat and lng are no longer used)
     pinMapId: uuid("pin_map_id").references(() => siteMaps.id, { onDelete: "set null" }),
     pinX: doublePrecision("pin_x"),
@@ -280,6 +284,8 @@ export const pmTasks = pgTable(
     nextDueDate: date("next_due_date").notNull(),
     // open the work order this many days before it is due
     leadDays: integer("lead_days").notNull().default(7),
+    // a photo of the inspection sticker or certificate this was set up from
+    photo: text("photo"),
     active: boolean("active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -509,6 +515,12 @@ export const thermostats = pgTable(
     offlineSince: timestamp("offline_since", { withTimezone: true }),
     deviationSince: timestamp("deviation_since", { withTimezone: true }),
     monitored: boolean("monitored").notNull().default(true),
+    // one a person added by hand (not read from a thermostat account): it has a
+    // label, a room and its AC unit, but no live readings
+    manual: boolean("manual").notNull().default(false),
+    locationId: uuid("location_id").references(() => locations.id, { onDelete: "set null" }),
+    photo: text("photo"),
+    notes: text("notes"),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -771,6 +783,34 @@ export const inboundFiles = pgTable(
   (t) => [uniqueIndex("inbound_files_attachment_idx").on(t.emailId, t.attachmentId), index("inbound_files_org_idx").on(t.orgId, t.status)],
 );
 
+// Things worth knowing about a room or building that aren't equipment: paint
+// colours, lamp types, how to get on the roof. `kind` says which, and `details`
+// holds that kind's own answers (see lib/capture).
+export const locationNotes = pgTable(
+  "location_notes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    locationId: uuid("location_id")
+      .notNull()
+      .references(() => locations.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    title: text("title").notNull(),
+    details: jsonb("details").$type<Record<string, string>>().notNull().default({}),
+    notes: text("notes"),
+    photos: jsonb("photos").$type<string[]>().notNull().default([]),
+    pinMapId: uuid("pin_map_id").references(() => siteMaps.id, { onDelete: "set null" }),
+    pinX: doublePrecision("pin_x"),
+    pinY: doublePrecision("pin_y"),
+    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("location_notes_location_idx").on(t.locationId), index("location_notes_org_idx").on(t.orgId)],
+);
+
+export type LocationNote = typeof locationNotes.$inferSelect;
 export type InboundFile = typeof inboundFiles.$inferSelect;
 export type FocusItem = typeof focusItems.$inferSelect;
 export type PriceItem = typeof priceItems.$inferSelect;

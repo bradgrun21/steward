@@ -10,6 +10,7 @@ import { int, oneOf, optional, str, type ActionState } from "@/lib/form";
 import { parsePin } from "@/lib/maps";
 import { ownedId } from "@/lib/queries";
 import { newAssetCode } from "@/lib/asset-code";
+import { captureKind, cleanDetails } from "@/lib/capture";
 import { typicalLife } from "@/lib/typical-life";
 import { readPhoto, savePhotos } from "@/lib/uploads";
 
@@ -34,8 +35,13 @@ export async function saveAsset(id: string | null, _prev: ActionState, fd: FormD
   const scanPhoto = str(fd, "scanPhoto", 60);
   if (!photo && scanPhoto && (await readPhoto(org.id, scanPhoto))) photo = scanPhoto;
   const pin = await parsePin(org.id, fd);
+  const db = await getDb();
+  // an extinguisher or shutoff keeps its own few details
+  const [had] = id ? await db.select({ kind: assets.kind }).from(assets).where(and(eq(assets.id, id), eq(assets.orgId, org.id))) : [];
+  const kind = captureKind(had?.kind);
   const values = {
     name,
+    ...(kind ? { details: cleanDetails(kind, Object.fromEntries(kind.fields.map((f) => [f.key, fd.get(`d_${f.key}`)]))) } : {}),
     category: str(fd, "category", 60) || "Other",
     locationId: await ownedId(locations, org.id, str(fd, "locationId")),
     manufacturer: optional(fd, "manufacturer", 120),
@@ -51,7 +57,6 @@ export async function saveAsset(id: string | null, _prev: ActionState, fd: FormD
     ...(photo ? { photo } : {}),
     ...(pin ?? {}),
   };
-  const db = await getDb();
   let assetId = id;
   if (id) {
     const updated = await db
@@ -75,7 +80,7 @@ export async function saveAsset(id: string | null, _prev: ActionState, fd: FormD
 export async function fillTypicalLife(_prev: ActionState): Promise<ActionState> {
   const { org } = await requireTab("assets", "capital");
   const db = await getDb();
-  const blank = await db.select().from(assets).where(and(eq(assets.orgId, org.id), eq(assets.status, "active"), isNull(assets.expectedLifeYears)));
+  const blank = await db.select().from(assets).where(and(eq(assets.orgId, org.id), eq(assets.status, "active"), isNull(assets.expectedLifeYears), isNull(assets.kind)));
   let filled = 0;
   for (const a of blank) {
     const guess = typicalLife(a);
