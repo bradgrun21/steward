@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { getDb, schema } from "@/db";
 import { newAssetCode } from "@/lib/asset-code";
 import { requireTab } from "@/lib/auth";
-import { assetCategory, captureKind, cleanDetails, monthsAfter } from "@/lib/capture";
+import { assetCategory, captureKind, cleanDetails, monthsAfter, vendorNamed } from "@/lib/capture";
 import { COMPLIANCE_TEMPLATES } from "@/lib/compliance-templates";
 import { isValidDate, todayIn } from "@/lib/dates";
 import { optional, rateLimited, str, type ActionState } from "@/lib/form";
@@ -14,9 +14,9 @@ import { parsePin } from "@/lib/maps";
 import { aiConfigured } from "@/lib/nameplate";
 import { ownedId } from "@/lib/queries";
 import { readTag } from "@/lib/tag-reader";
-import { readPhoto, savePhotos } from "@/lib/uploads";
+import { readPhoto, savePhotos, uploadedPhotos } from "@/lib/uploads";
 
-const { locationNotes, locations, assets, pmTasks } = schema;
+const { locationNotes, locations, assets, pmTasks, vendors } = schema;
 const UUID = /^[0-9a-f-]{36}$/;
 const PHOTO = /^[0-9a-f-]{36}\.(jpg|png|webp)$/;
 
@@ -101,7 +101,7 @@ export async function saveLocationNote(id: string | null, _prev: ActionState, fd
   } catch (e) {
     return { error: (e as Error).message };
   }
-  const photos = [...new Set([...keep, ...(PHOTO.test(read) && (await readPhoto(org.id, read)) ? [read] : []), ...added])].slice(0, 6);
+  const photos = [...new Set([...keep, ...(PHOTO.test(read) && (await readPhoto(org.id, read)) ? [read] : []), ...(await uploadedPhotos(org.id, fd)), ...added])].slice(0, 8);
   const pin = kind.pin ? await parsePin(org.id, fd) : null;
   const values = { kind: kind.id, title, locationId, details: answersFrom(kind.id, fd), notes: optional(fd, "notes", 3000), photos, ...(pin ?? {}) };
   if (had) await db.update(locationNotes).set(values).where(eq(locationNotes.id, had.id));
@@ -153,6 +153,7 @@ export async function saveQuickAsset(_prev: ActionState, fd: FormData): Promise<
       locationId,
       notes: optional(fd, "notes", 3000),
       ...(photo ? { photo } : {}),
+      photos: (await uploadedPhotos(org.id, fd)).filter((p) => p !== photo),
       ...(pin ?? {}),
     })
     .returning({ id: assets.id });
@@ -163,8 +164,10 @@ export async function saveQuickAsset(_prev: ActionState, fd: FormData): Promise<
     if (!has) {
       const today = todayIn(org.timezone);
       const due = details.lastInspected ? monthsAfter(details.lastInspected, 12) : monthsAfter(today, 1);
+      const company = vendorNamed(details.servicedBy, await db.select({ id: vendors.id, name: vendors.name }).from(vendors).where(eq(vendors.orgId, org.id)));
       await db.insert(pmTasks).values({
         orgId: org.id,
+        vendorId: company?.id ?? null,
         title: YEARLY.title,
         instructions: YEARLY.instructions,
         authority: YEARLY.authority,

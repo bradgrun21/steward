@@ -150,6 +150,8 @@ export const assets = pgTable(
     status: text("status", { enum: ["active", "retired"] }).notNull().default("active"),
     notes: text("notes"),
     photo: text("photo"),
+    // more photos: a second label, the other side of a tag
+    photos: jsonb("photos").$type<string[]>().notNull().default([]),
     // set for the simple safety items kept alongside equipment ("extinguisher",
     // "shutoff"); `details` holds that kind's own answers (see lib/capture)
     kind: text("kind"),

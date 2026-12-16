@@ -140,3 +140,12 @@ export async function readStored(orgId: string, name: string): Promise<Buffer | 
   if (!/^[0-9a-f-]{36}\.(jpg|png|webp|pdf)$/.test(name) || !/^[0-9a-f-]{36}$/.test(orgId)) return null;
   return fs.readFile(path.join(UPLOAD_DIR, orgId, name)).catch(() => null);
 }
+
+/** The extra photos a form says were already uploaded: only ones that are really this organisation's. */
+export async function uploadedPhotos(orgId: string, fd: FormData, name = "morePhotos"): Promise<string[]> {
+  const out: string[] = [];
+  for (const v of fd.getAll(name).map(String).slice(0, 8)) {
+    if (/^[0-9a-f-]{36}\.(jpg|png|webp)$/.test(v) && !out.includes(v) && (await readPhoto(orgId, v))) out.push(v);
+  }
+  return out;
+}

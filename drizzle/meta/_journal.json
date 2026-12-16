@@ -190,6 +190,13 @@
       "when": 1797373046074,
       "tag": "0026_field_capture",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797435509787,
+      "tag": "0027_asset_photos",
+      "breakpoints": true
     }
   ]
 }

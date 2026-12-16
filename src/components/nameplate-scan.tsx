@@ -9,6 +9,7 @@ import type { LocationOption } from "@/lib/queries";
 import { ActionForm, Submit } from "./action-form";
 import { shrink } from "./photo-input";
 import { PinPicker } from "./pin-picker";
+import { ScanMore, type MoreRead } from "./scan-more";
 import { Field, buttonClass, inputClass, secondaryButtonClass } from "./ui";
 import { LocationOptions } from "./location-options";
 
@@ -128,6 +129,18 @@ export function NameplateScan({ locations, maps, lastLocation, ai, trades = ASSE
           <Field label="Notes">
             <textarea name="notes" rows={4} defaultValue={f?.notes ?? ""} className={inputClass} />
           </Field>
+          <ScanMore
+            label="Scan another plate or label"
+            hint="Some units have a second plate, or the serial number on a separate sticker. Scan each one and the blanks are filled in."
+            read={async (file): Promise<MoreRead> => {
+              const fd = new FormData();
+              fd.set("photo", file);
+              const r = await readPlate(fd);
+              if ("error" in r) return r;
+              const { category: _category, ...values } = r.fields ?? { category: "" };
+              return { photo: r.photo, unsure: r.unsure, message: r.message, values };
+            }}
+          />
           {maps.length > 0 && <PinPicker maps={maps} />}
           <div className="flex flex-wrap gap-3">
             <button type="submit" name="next" value="scan" className={buttonClass}>Save and scan the next one</button>

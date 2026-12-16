@@ -9,6 +9,7 @@ import { ActionForm, Submit } from "./action-form";
 import { LocationOptions } from "./location-options";
 import { PhotoInput, shrink } from "./photo-input";
 import { PinPicker } from "./pin-picker";
+import { ScanMore, type MoreRead } from "./scan-more";
 import { Field, buttonClass, inputClass, secondaryButtonClass } from "./ui";
 
 export type Read = Extract<TagRead, { photo: string }>;
@@ -194,6 +195,19 @@ export function CaptureForm({
               ))}
             </div>
           </fieldset>
+        )}
+        {read && kind.reads && (
+          <ScanMore
+            hint={kind.id === "extinguisher" ? "The inspection tag and the label on the cylinder each say different things. Scan both." : "More than one label? Scan each one and the blanks are filled in."}
+            read={async (file): Promise<MoreRead> => {
+              const fd = new FormData();
+              fd.set("kind", kind.id);
+              fd.set("photo", file);
+              const r = await readLabel(fd);
+              if ("error" in r) return r;
+              return { photo: r.photo, unsure: r.unsure, message: r.message, values: { title: r.title, ...Object.fromEntries(Object.entries(r.details).map(([k, v]) => [`d_${k}`, v])) } };
+            }}
+          />
         )}
         {(!asset || !read) && <PhotoInput name="photos" multiple={!asset} label={asset ? "Add a photo" : read || item?.photos.length ? "Add more photos" : "Add photos"} />}
         {kind.pin && maps.length > 0 && <PinPicker maps={maps} initial={item} open={!!item?.pinMapId} />}

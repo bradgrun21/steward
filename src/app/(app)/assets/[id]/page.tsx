@@ -12,7 +12,7 @@ import { getAsset } from "@/lib/asset-lookup";
 import { requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { schedule } from "@/lib/capital";
-import { captureKind, dueState, monthsAfter } from "@/lib/capture";
+import { captureKind, dueState, monthsAfter, vendorNamed } from "@/lib/capture";
 import { daysBetween, describeInterval, formatDate, todayIn } from "@/lib/dates";
 import { listMaps } from "@/lib/maps";
 import { dollars } from "@/lib/money";
@@ -22,7 +22,7 @@ import { listWorkOrders } from "@/lib/work-order-list";
 const { workOrders, pmTasks, invoiceLines, vendors } = schema;
 
 export default async function AssetPage({ params }: { params: Promise<{ id: string }> }) {
-  const { org } = await requireTab("assets");
+  const { org, hidden } = await requireTab("assets");
   const asset = await getAsset(org.id, (await params).id);
   if (!asset) notFound();
   const db = await getDb();
@@ -74,6 +74,8 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
   const ageYears = asset.installDate ? daysBetween(asset.installDate, today) / 365.25 : null;
   const remaining = ageYears !== null && asset.expectedLifeYears ? asset.expectedLifeYears - ageYears : null;
   const kind = captureKind(asset.kind);
+  const company = asset.details.servicedBy;
+  const companyVendor = company && !hidden.includes("vendors") ? vendorNamed(company, await db.select({ id: vendors.id, name: vendors.name }).from(vendors).where(eq(vendors.orgId, org.id))) : null;
   const tagDue = asset.details.lastInspected ? monthsAfter(asset.details.lastInspected, 12) : null;
   const inWarranty = asset.warrantyExpires ? asset.warrantyExpires >= today : null;
 
@@ -104,13 +106,44 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
               // eslint-disable-next-line @next/next/no-img-element
               <img src={`/files/${asset.photo}`} alt={asset.name} className="mb-4 max-h-64 w-full rounded-lg object-cover" />
             )}
+            {asset.photos.length > 0 && (
+              <div className="mb-4 flex flex-wrap gap-2" data-more-photos>
+                {asset.photos.map((p) => (
+                  <a key={p} href={`/files/${p}`} target="_blank" rel="noreferrer">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={`/files/${p}`} alt={`Another photo of ${asset.name}`} className="h-20 w-20 rounded-lg border border-slate-200 object-cover" />
+                  </a>
+                ))}
+              </div>
+            )}
             {kind && (
               <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3" data-kind-details>
                 {kind.fields
                   .filter((f) => !f.long)
                   .map((f) => (
                     <Detail key={f.key} label={f.label}>
-                      {f.date && asset.details[f.key] ? formatDate(asset.details[f.key]) : asset.details[f.key]}
+                      {f.key === "servicedBy" && company ? (
+                        <span data-service-company>
+                          {companyVendor ? (
+                            <Link href={`/vendors/${companyVendor.id}`} className="font-medium text-brand hover:underline">
+                              {company}
+                            </Link>
+                          ) : (
+                            <>
+                              {company}
+                              {!hidden.includes("vendors") && (
+                                <Link href={`/vendors/new?name=${encodeURIComponent(company)}${asset.details.companyPhone ? `&phone=${encodeURIComponent(asset.details.companyPhone)}` : ""}`} className="block text-xs font-medium text-brand hover:underline">
+                                  Add as a vendor
+                                </Link>
+                              )}
+                            </>
+                          )}
+                        </span>
+                      ) : f.date && asset.details[f.key] ? (
+                        formatDate(asset.details[f.key])
+                      ) : (
+                        asset.details[f.key]
+                      )}
                     </Detail>
                   ))}
                 {kind.id === "extinguisher" && (
