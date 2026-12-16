@@ -771,6 +771,28 @@ export const smsContacts = pgTable(
   (t) => [uniqueIndex("sms_contacts_phone_idx").on(t.orgId, t.phone)],
 );
 
+// An invoice that has been uploaded and read but not recorded yet. Kept here
+// (not just on the screen) so closing the page never loses the checking done so far.
+export const billDrafts = pgTable(
+  "bill_drafts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    storedName: text("stored_name").notNull(),
+    filename: text("filename").notNull(),
+    // set when the file came in by email
+    inboundId: uuid("inbound_id"),
+    message: text("message"),
+    // the line as it stands, edits included
+    row: jsonb("row").$type<Record<string, unknown>>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("bill_drafts_org_idx").on(t.orgId)],
+);
+
 // A PDF or picture that arrived by email and is waiting to be checked as an invoice.
 export const inboundFiles = pgTable(
   "inbound_files",

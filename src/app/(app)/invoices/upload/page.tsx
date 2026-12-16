@@ -1,4 +1,5 @@
 import { and, asc, eq } from "drizzle-orm";
+import type { BillRow } from "@/app/actions/invoice-upload";
 import { InvoiceBulk } from "@/components/invoice-bulk";
 import { PageHeader } from "@/components/ui";
 import { getDb, schema } from "@/db";
@@ -26,6 +27,7 @@ export default async function UploadInvoices() {
     billTargets(org.id),
     db.select({ name: schema.vendors.name }).from(schema.vendors).where(eq(schema.vendors.orgId, org.id)).orderBy(asc(schema.vendors.name)),
   ]);
+  const drafts = await db.select().from(schema.billDrafts).where(eq(schema.billDrafts.orgId, org.id)).orderBy(asc(schema.billDrafts.createdAt)).limit(300);
   const address = await billsAddress(org);
   const emailed = address ? await waitingFiles(org.id) : [];
   const locs = new Map((await locationOptions(org.id)).map((l) => [l.id, l]));
@@ -37,7 +39,7 @@ export default async function UploadInvoices() {
     <>
       <PageHeader
         title="Upload invoices"
-        subtitle="Add a stack of bills at once. Check each line, then save. The file is kept with the work order."
+        subtitle="Add a stack of bills at once. Each one is kept as soon as it uploads, so you can leave and come back to finish checking them."
         back={{ href: "/invoices", label: "Invoices" }}
       />
       {address && (
@@ -54,7 +56,7 @@ export default async function UploadInvoices() {
           </Card>
         </div>
       )}
-      <InvoiceBulk emailed={emailed.map((f) => ({ id: f.id, filename: f.filename, from: f.fromEmail, subject: f.subject, received: formatDateTime(f.createdAt, org.timezone) }))} trades={tradesFor(org)} targets={targets} vendors={vendors.map((v) => v.name)} assets={units} ai={aiConfigured()} />
+      <InvoiceBulk drafts={drafts.map((d) => ({ id: d.id, storedName: d.storedName, filename: d.filename, message: d.message, inboundId: d.inboundId, row: d.row as unknown as BillRow }))} emailed={emailed.map((f) => ({ id: f.id, filename: f.filename, from: f.fromEmail, subject: f.subject, received: formatDateTime(f.createdAt, org.timezone) }))} trades={tradesFor(org)} targets={targets} vendors={vendors.map((v) => v.name)} assets={units} ai={aiConfigured()} />
     </>
   );
 }

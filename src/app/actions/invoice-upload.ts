@@ -13,7 +13,7 @@ import { dollars } from "@/lib/money";
 import { aiConfigured } from "@/lib/nameplate";
 import { documentExists, readDocument, removeStored, saveDocument } from "@/lib/uploads";
 
-const { organizations, workOrders, workOrderEvents, vendors, documents, invoiceLines, invoiceLineAssets, assets, inboundFiles } = schema;
+const { organizations, workOrders, workOrderEvents, vendors, documents, invoiceLines, invoiceLineAssets, assets, inboundFiles, billDrafts } = schema;
 
 const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
@@ -82,7 +82,7 @@ const money = (n: number | null) => (n !== null && Number.isFinite(n) && Math.ab
 
 export type BillFile =
   | { error: string }
-  | { storedName: string; filename: string; message: string | null; rows: BillRow[] };
+  | { storedName: string; filename: string; message: string | null; rows: (BillRow & { draftId?: string })[] };
 
 const BLANK: BillRow = { vendor: "", invoiceNumber: "", date: "", amount: "", description: "", trade: "", items: [], vendorPhone: "", vendorEmail: "", vendorAddress: "", attachTo: "", duplicate: null, unsure: [] };
 
@@ -97,7 +97,7 @@ export async function readBills(fd: FormData): Promise<BillFile> {
     return { error: (e as Error).message };
   }
   if (!file) return { error: "That file was empty." };
-  return readStoredBill(org.id, { storedName: file.storedName, filename: file.filename });
+  return keepDrafts(org.id, null, await readStoredBill(org.id, { storedName: file.storedName, filename: file.filename }));
 }
 
 /** Reads a file that came in by email, ready to check like an uploaded one. */
@@ -108,7 +108,45 @@ export async function readInbound(id: string): Promise<BillFile> {
   const db = await getDb();
   const [f] = await db.select().from(inboundFiles).where(and(eq(inboundFiles.id, id), eq(inboundFiles.orgId, org.id), eq(inboundFiles.status, "new")));
   if (!f) return { error: "That file is no longer waiting." };
-  return readStoredBill(org.id, { storedName: f.storedName, filename: f.filename });
+  return keepDrafts(org.id, f.id, await readStoredBill(org.id, { storedName: f.storedName, filename: f.filename }));
+}
+
+/** Saves each line that was read, so it is still there if the page is closed before it's recorded. */
+async function keepDrafts(orgId: string, inboundId: string | null, read: BillFile): Promise<BillFile> {
+  if ("error" in read) return read;
+  const db = await getDb();
+  const made = await db
+    .insert(billDrafts)
+    .values(read.rows.map((row) => ({ orgId, storedName: read.storedName, filename: read.filename, inboundId, message: read.message, row })))
+    .returning({ id: billDrafts.id });
+  return { ...read, rows: read.rows.map((r, i) => ({ ...r, draftId: made[i]?.id })) };
+}
+
+const UUID = /^[0-9a-f-]{36}$/;
+
+/** Keeps the edits made to a line that hasn't been recorded yet. */
+export async function updateDraft(id: string, row: BillRow): Promise<void> {
+  const { org } = await requireAdmin();
+  if (!UUID.test(id) || JSON.stringify(row).length > 200_000) return;
+  const db = await getDb();
+  await db.update(billDrafts).set({ row, updatedAt: new Date() }).where(and(eq(billDrafts.id, id), eq(billDrafts.orgId, org.id)));
+}
+
+/** Throws a waiting line away; the file goes too once no other line or record uses it. */
+export async function dropDraft(id: string): Promise<void> {
+  const { org } = await requireAdmin();
+  if (!UUID.test(id)) return;
+  const db = await getDb();
+  const [gone] = await db.delete(billDrafts).where(and(eq(billDrafts.id, id), eq(billDrafts.orgId, org.id))).returning();
+  if (!gone || gone.inboundId) return;
+  const [other] = await db.select({ id: billDrafts.id }).from(billDrafts).where(and(eq(billDrafts.orgId, org.id), eq(billDrafts.storedName, gone.storedName))).limit(1);
+  if (!other) await discardBillFile(gone.storedName);
+}
+
+async function draftDone(orgId: string, id: string) {
+  if (!UUID.test(id)) return;
+  const db = await getDb();
+  await db.delete(billDrafts).where(and(eq(billDrafts.id, id), eq(billDrafts.orgId, orgId)));
 }
 
 /** Throws away a file that came in by email. */
@@ -233,6 +271,7 @@ export async function saveBill(fd: FormData): Promise<BillSaved> {
       await tx.insert(workOrderEvents).values({ orgId: org.id, workOrderId: wo.id, userId: user.id, type: "comment", body: `Recorded an invoice for ${dollars(exact)} (${filename})` });
     });
     await db.update(inboundFiles).set({ status: "used" }).where(and(eq(inboundFiles.orgId, org.id), eq(inboundFiles.storedName, storedName)));
+    await draftDone(org.id, str(fd, "draftId"));
     revalidatePath("/", "layout");
     return { id: wo.id, number: wo.number };
   }
@@ -291,6 +330,7 @@ export async function saveBill(fd: FormData): Promise<BillSaved> {
     return wo;
   });
   await db.update(inboundFiles).set({ status: "used" }).where(and(eq(inboundFiles.orgId, org.id), eq(inboundFiles.storedName, storedName)));
+  await draftDone(org.id, str(fd, "draftId"));
   revalidatePath("/", "layout");
   return made;
 }

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { discardBillFile, discardInbound, readBills, readInbound, saveBill, type BillRow } from "@/app/actions/invoice-upload";
+import { discardBillFile, discardInbound, dropDraft, readBills, readInbound, saveBill, updateDraft, type BillRow } from "@/app/actions/invoice-upload";
 import { ASSET_CATEGORIES } from "@/lib/constants";
 import type { BillTarget } from "@/lib/invoices";
 import { shrink } from "./photo-input";
@@ -21,7 +21,13 @@ type Line = BillRow & {
   saved?: { id: string; number: number };
   /** set when the file came in by email rather than being chosen here */
   inboundId?: string;
+  /** where this line is kept until it's recorded */
+  draftId?: string;
 };
+export type Draft = { id: string; storedName: string; filename: string; message: string | null; inboundId: string | null; row: BillRow };
+
+const ROW_KEYS = ["vendor", "invoiceNumber", "date", "amount", "description", "trade", "items", "vendorPhone", "vendorEmail", "vendorAddress", "attachTo", "duplicate", "unsure"] as const;
+const rowOf = (l: Line): BillRow => Object.fromEntries(ROW_KEYS.map((k) => [k, l[k]])) as unknown as BillRow;
 export type Emailed = { id: string; filename: string; from: string | null; subject: string | null; received: string };
 type Waiting = { key: number; filename: string; error: string | null };
 
@@ -40,7 +46,10 @@ export function InvoiceBulk({
   ai,
   trades = ASSET_CATEGORIES,
   emailed = [],
+  drafts = [],
 }: {
+  /** lines read on an earlier visit and not recorded yet */
+  drafts?: Draft[];
   targets: BillTarget[];
   vendors: string[];
   assets: Unit[];
@@ -50,18 +59,46 @@ export function InvoiceBulk({
   emailed?: Emailed[];
 }) {
   const input = useRef<HTMLInputElement>(null);
-  const [lines, setLines] = useState<Line[]>([]);
+  const [lines, setLines] = useState<Line[]>(() =>
+    drafts.map((d) => ({ ...d.row, key: nextKey++, storedName: d.storedName, filename: d.filename, view: `/invoices/draft/${d.id}`, message: d.message, state: "ready" as const, error: null, inboundId: d.inboundId ?? undefined, draftId: d.id })),
+  );
+  // every edit is kept as it's made, so nothing is lost if the page closes
+  const kept = useRef(new Map<string, string>());
+  const [keeping, setKeeping] = useState(false);
+  useEffect(() => {
+    const changed = lines.filter((l) => l.draftId && l.state === "ready").filter((l) => {
+      const now = JSON.stringify(rowOf(l));
+      if (!kept.current.has(l.draftId!)) {
+        kept.current.set(l.draftId!, now);
+        return false;
+      }
+      return kept.current.get(l.draftId!) !== now;
+    });
+    if (!changed.length) return;
+    setKeeping(true);
+    const timer = setTimeout(async () => {
+      for (const l of changed) {
+        try {
+          await updateDraft(l.draftId!, rowOf(l));
+          kept.current.set(l.draftId!, JSON.stringify(rowOf(l)));
+        } catch {}
+      }
+      setKeeping(false);
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [lines]);
   const [waiting, setWaiting] = useState<Waiting[]>([]);
   const [busy, setBusy] = useState(false);
   const [inBooks, setInBooks] = useState(false);
   const queue = useRef<{ key: number; file?: File; emailed?: Emailed }[]>([]);
   // emailed files that are being checked, saved or thrown away in this visit
-  const [taken, setTaken] = useState<string[]>([]);
+  const [taken, setTaken] = useState<string[]>(() => drafts.flatMap((d) => (d.inboundId ? [d.inboundId] : [])));
   const inbox = emailed.filter((e) => !taken.includes(e.id));
   const running = useRef(false);
 
-  // leaving with unsaved lines would lose the typing
-  const unsaved = lines.some((l) => l.state !== "saved") || waiting.some((w) => !w.error);
+  // lines are kept as they're edited; only a file still being read, or an edit
+  // made in the last second, could be lost by leaving
+  const unsaved = keeping || waiting.some((w) => !w.error);
   useEffect(() => {
     if (!unsaved) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -132,6 +169,7 @@ export function InvoiceBulk({
     const fd = new FormData();
     for (const k of ["storedName", "filename", "vendor", "invoiceNumber", "date", "amount", "description", "trade", "attachTo", "vendorPhone", "vendorEmail", "vendorAddress"] as const) fd.set(k, line[k]);
     fd.set("items", JSON.stringify(line.items));
+    if (line.draftId) fd.set("draftId", line.draftId);
     if (inBooks) fd.set("inBooks", "1");
     try {
       const result = await saveBill(fd);
@@ -154,7 +192,9 @@ export function InvoiceBulk({
     // an emailed file goes back to the waiting list instead of being deleted
     if (line.inboundId) {
       if (!others) setTaken((t) => t.filter((id) => id !== line.inboundId));
-    } else if (!others) void discardBillFile(line.storedName);
+      if (line.draftId) void dropDraft(line.draftId);
+    } else if (line.draftId) void dropDraft(line.draftId);
+    else if (!others) void discardBillFile(line.storedName);
   }
 
   const ready = lines.filter((l) => l.state === "ready").length;
@@ -333,7 +373,7 @@ export function InvoiceBulk({
         <div className="sticky bottom-20 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-lg sm:bottom-4">
           <div className="text-sm text-slate-600">
             <p role="status">
-              {saved} saved, {ready} to check{reading ? `, ${reading} still being read` : ""}.
+              {saved} saved, {ready} to check{reading ? `, ${reading} still being read` : ""}. <span data-kept>{keeping ? "Keeping your changes…" : "Your changes are kept, so you can leave and finish later."}</span>
             </p>
             <label className="mt-1 flex items-center gap-2">
               <input type="checkbox" checked={inBooks} onChange={(e) => setInBooks(e.target.checked)} className="h-4 w-4 rounded border-slate-300" />
