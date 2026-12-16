@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chat, nameFrom, startsNew } from "./text-intake";
+import { chat, findPlace, nameFrom, startsNew } from "./text-intake";
 
 test("greetings and sign-offs aren't problems", () => {
   for (const hi of ["Hi", "hello!", "Hey there", "Good morning", "test", "?", "👋"]) assert.equal(chat(hi), "hello", hi);
@@ -26,4 +26,24 @@ test("NEW starts a different problem", () => {
   assert.equal(startsNew("new: light out"), "light out");
   assert.equal(startsNew("New"), null);
   assert.equal(startsNew("Newspaper rack fell over"), null);
+});
+
+test("finding the place in a text", () => {
+  const places = [
+    { id: "w", name: "Worship Center", parentId: null },
+    { id: "c", name: "Children's Building", parentId: null },
+    { id: "wk", name: "Kitchen", parentId: "w" },
+    { id: "ck", name: "Kitchen", parentId: "c" },
+    { id: "n", name: "Nursery", parentId: "c" },
+    { id: "h", name: "Hall", parentId: "w" },
+    { id: "fh", name: "Fellowship Hall", parentId: "w" },
+  ];
+  const at = (t: string) => findPlace(t, places)?.id ?? null;
+  assert.equal(at("AC is out in the nursery"), "n");
+  assert.equal(at("Leak in the childrens building"), "c");
+  assert.equal(at("kitchen sink leaking"), null); // two kitchens
+  assert.equal(at("kitchen sink leaking in the worship center"), "wk");
+  assert.equal(at("Lights out in fellowship hall"), "fh");
+  assert.equal(at("toilet overflowing"), null);
+  assert.equal(at("Nursery, Children's Building"), "n");
 });

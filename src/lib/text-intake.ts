@@ -37,3 +37,29 @@ export function startsNew(body: string): string | null {
   const m = body.trim().match(/^new[\s:,.-]+(\S[\s\S]*)$/i);
   return m ? m[1].trim() : null;
 }
+
+export type Place = { id: string; name: string; parentId: string | null };
+
+const words = (s: string) => ` ${s.toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, " ").trim()} `;
+
+/**
+ * The room or building a text is talking about, or null when it names none or
+ * could mean more than one. A room wins over its building; two rooms with the
+ * same name are told apart by the building, if the text names it.
+ */
+export function findPlace(text: string, places: Place[]): Place | null {
+  const hay = words(text);
+  const hits = places.filter((p) => words(p.name).trim().length >= 3 && hay.includes(words(p.name)));
+  if (!hits.length) return null;
+  const buildings = hits.filter((p) => !p.parentId);
+  let rooms = hits.filter((p) => p.parentId);
+  // a room name that sits inside a longer room name that also matched ("Hall" in "Fellowship Hall") loses
+  rooms = rooms.filter((r) => !rooms.some((o) => o !== r && words(o.name).length > words(r.name).length && words(o.name).includes(words(r.name))));
+  if (rooms.length > 1) {
+    const inNamed = rooms.filter((r) => buildings.some((b) => b.id === r.parentId));
+    if (inNamed.length === 1) return inNamed[0];
+    return buildings.length === 1 ? buildings[0] : null;
+  }
+  if (rooms.length === 1) return rooms[0];
+  return buildings.length === 1 ? buildings[0] : null;
+}

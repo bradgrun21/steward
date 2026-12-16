@@ -3,7 +3,7 @@ import { getDb, schema } from "@/db";
 import type { User, Vendor } from "@/db/schema";
 import { LEGAL } from "./legal";
 import { FOOTER, TEMPLATES, senderName, templateText, type TemplateKey } from "./sms-templates";
-import { chat, nameFrom, startsNew } from "./text-intake";
+import { chat, findPlace, nameFrom, startsNew } from "./text-intake";
 import { operatorOrgId } from "./operator";
 import { logSms, recordOptOut, toE164 } from "./sms";
 import { savePhotoBuffer } from "./uploads";
@@ -19,7 +19,9 @@ import { createWorkOrder } from "./work-orders";
 //    contact. A greeting on its own ("Hi") opens nothing.
 // Every message and photo is kept, whoever it is from.
 
-const { users, vendors, smsMessages, smsSignups, workOrders, workOrderEvents } = schema;
+const { users, vendors, smsMessages, smsSignups, workOrders, workOrderEvents, locations } = schema;
+// how the answer to "which building and room?" is noted when it matches nothing listed
+const WHERE_NOTE = "Where, by text: ";
 
 const STOP_WORDS = new Set(["stop", "stopall", "unsubscribe", "cancel", "end", "quit", "revoke", "optout"]);
 const KEYWORDS = new Set([...STOP_WORDS, "start", "unstop", "yes", "help", "info"]);
@@ -176,9 +178,31 @@ export async function receiveText(params: Record<string, string>, base: string):
     return reply(sender, phone, "hello", {}, null);
   }
 
+  const places = await db.select({ id: locations.id, name: locations.name, parentId: locations.parentId }).from(locations).where(eq(locations.orgId, orgId));
+  const label = (id: string) => {
+    const p = places.find((x) => x.id === id)!;
+    const parent = p.parentId ? places.find((x) => x.id === p.parentId) : null;
+    return parent ? `${parent.name} › ${p.name}` : p.name;
+  };
+
   const fresh = body ? startsNew(body) : null;
   if (recent && fresh === null) {
     const say = { number: String(recent.number) };
+    // still to find out where it is: no place set, and they haven't already answered in their own words
+    const needsPlace =
+      places.length > 0 &&
+      !recent.locationId &&
+      !(await db.select({ body: workOrderEvents.body }).from(workOrderEvents).where(eq(workOrderEvents.workOrderId, recent.id))).some((e) => e.body?.startsWith(WHERE_NOTE));
+    const place = needsPlace && body ? findPlace(body, places) : null;
+    if (place) {
+      await db
+        .update(workOrders)
+        .set({ locationId: place.id, photos: [...recent.photos, ...photos] })
+        .where(eq(workOrders.id, recent.id));
+      await db.insert(workOrderEvents).values({ orgId, workOrderId: recent.id, userId: user?.id ?? null, type: "comment", body: `Location set to ${label(place.id)} by text: "${body.slice(0, 300)}"` });
+      await keep({ workOrderId: recent.id, handled: true });
+      return reply(sender, phone, "gotPlace", { ...say, place: label(place.id) }, recent.id);
+    }
     // someone we asked for a name, answering with it
     const name = !known && !photos.length ? nameFrom(body) : null;
     if (name) {
@@ -186,7 +210,17 @@ export async function receiveText(params: Record<string, string>, base: string):
       await db.update(workOrders).set({ reporterName: name }).where(eq(workOrders.id, recent.id));
       await db.insert(workOrderEvents).values({ orgId, workOrderId: recent.id, userId: null, type: "comment", body: `Reported by ${name}, who was saved as a contact` });
       await keep({ workOrderId: recent.id, handled: true });
-      return reply(sender, phone, "gotName", { ...say, name: name.split(" ")[0] }, recent.id);
+      return reply(sender, phone, needsPlace ? "gotNameAskPlace" : "gotName", { ...say, name: name.split(" ")[0] }, recent.id);
+    }
+    if (needsPlace && known && body) {
+      // their answer to "which building and room?" in their own words
+      await db
+        .update(workOrders)
+        .set({ photos: [...recent.photos, ...photos], description: [recent.description, `Where: ${body}`].filter(Boolean).join("\n\n") })
+        .where(eq(workOrders.id, recent.id));
+      await db.insert(workOrderEvents).values({ orgId, workOrderId: recent.id, userId: user?.id ?? null, type: "comment", body: `${WHERE_NOTE}"${body.slice(0, 500)}"` });
+      await keep({ workOrderId: recent.id, handled: true });
+      return reply(sender, phone, "gotPlace", { ...say, place: body.replace(/[.!?]+$/, "").slice(0, 60) }, recent.id);
     }
     await db
       .update(workOrders)
@@ -221,12 +255,14 @@ export async function receiveText(params: Record<string, string>, base: string):
     source: "text",
     createdById: user?.id ?? null,
     ...(user ? {} : { reporterName: known, reporterContact: contactText }),
+    locationId: text ? (findPlace(text, places)?.id ?? null) : null,
     photos,
     base,
   });
   await keep({ workOrderId: wo.id, handled: true });
   const values = { number: String(wo.number), title: title.replace(/[.!?…]+$/, "") };
   if (!known) return reply(sender, phone, "askName", values, wo.id);
+  if (places.length > 0 && !wo.locationId) return reply(sender, phone, "openedAskPlace", values, wo.id);
   return reply(sender, phone, wo.approvalStatus === "pending" ? "openedWaiting" : "opened", values, wo.id);
 }
 

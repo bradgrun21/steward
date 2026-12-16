@@ -4,7 +4,7 @@
 
 export const FOOTER = "Reply STOP to opt out, HELP for help.";
 
-export type TemplateKey = "dispatch" | "reminder" | "opened" | "openedWaiting" | "photos" | "added" | "hello" | "askName" | "gotName" | "addedAskName";
+export type TemplateKey = "dispatch" | "reminder" | "opened" | "openedWaiting" | "photos" | "added" | "hello" | "askName" | "gotName" | "addedAskName" | "openedAskPlace" | "gotNameAskPlace" | "gotPlace";
 
 export type Template = {
   key: TemplateKey;
@@ -121,6 +121,36 @@ export const TEMPLATES: Template[] = [
     when: "The reply when they send more details before giving a name.",
     text: "Added to work order #{number}. What is your first and last name?",
     fields: [number],
+    required: ["number"],
+    footer: false,
+  },
+  {
+    key: "openedAskPlace",
+    label: "Work order opened, asking where",
+    to: "Anyone who texts in",
+    when: "The reply when the text doesn't name a building or room you have listed.",
+    text: "Work order #{number} opened: {title}. Which building and room is it in?",
+    fields: [number, { name: "title", means: "what they texted", sample: "Leak under the sink" }],
+    required: ["number"],
+    footer: false,
+  },
+  {
+    key: "gotNameAskPlace",
+    label: "Name saved, asking where",
+    to: "People not in your contacts",
+    when: "The reply once they give their name, when the building or room still isn't known.",
+    text: "Thanks, {name}. Which building and room is work order #{number} in?",
+    fields: [{ name: "name", means: "their first name", sample: "Maria" }, number],
+    required: ["number"],
+    footer: false,
+  },
+  {
+    key: "gotPlace",
+    label: "Location saved",
+    to: "Anyone who texts in",
+    when: "The reply once they say where it is.",
+    text: "Got it: {place}. Send a photo and any other details now and they will be added to work order #{number}.",
+    fields: [{ name: "place", means: "the building or room, when it matches one you have listed", sample: "Worship Center › Kitchen" }, number],
     required: ["number"],
     footer: false,
   },
