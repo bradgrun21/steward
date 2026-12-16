@@ -102,3 +102,16 @@ export async function fillTypicalLife(_prev: ActionState): Promise<ActionState> 
   revalidatePath("/assets");
   return { ok: filled ? `Filled in ${filled} unit${filled === 1 ? "" : "s"}. Check any that look off.` : "Nothing to fill in." };
 }
+
+/** Changes just the name, straight from the Assets list. */
+export async function renameAsset(id: string, name: string): Promise<{ ok: true; name: string } | { error: string }> {
+  const { org } = await requireTab("assets");
+  const clean = name.trim().replace(/\s+/g, " ").slice(0, 200);
+  if (!clean) return { error: "Give it a name." };
+  if (!/^[0-9a-f-]{36}$/.test(id)) return { error: "Not found." };
+  const db = await getDb();
+  const changed = await db.update(assets).set({ name: clean }).where(and(eq(assets.id, id), eq(assets.orgId, org.id))).returning({ id: assets.id });
+  if (!changed.length) return { error: "That asset no longer exists." };
+  revalidatePath("/", "layout");
+  return { ok: true, name: clean };
+}
