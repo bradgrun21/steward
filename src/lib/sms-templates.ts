@@ -4,12 +4,12 @@
 
 export const FOOTER = "Reply STOP to opt out, HELP for help.";
 
-export type TemplateKey = "dispatch" | "reminder" | "opened" | "openedWaiting" | "photos";
+export type TemplateKey = "dispatch" | "reminder" | "opened" | "openedWaiting" | "photos" | "added" | "hello" | "askName" | "gotName" | "addedAskName" | "openedAskPlace" | "gotNameAskPlace" | "gotPlace";
 
 export type Template = {
   key: TemplateKey;
   label: string;
-  to: "Vendors" | "Staff";
+  to: "Vendors" | "Staff" | "Anyone who texts in" | "People not in your contacts";
   when: string;
   text: string;
   /** the blanks Steward fills in, with what each stands for and a sample */
@@ -49,7 +49,7 @@ export const TEMPLATES: Template[] = [
     label: "Work order opened",
     to: "Staff",
     when: "The reply when a staff member texts in a problem.",
-    text: "Work order #{number} opened: {title}. Send photos now to add them.",
+    text: "Work order #{number} opened: {title}. Send a photo and any other details now to add them.",
     fields: [number, { name: "title", means: "what they texted", sample: "Leak under the kitchen sink" }],
     required: ["number"],
     footer: false,
@@ -59,7 +59,7 @@ export const TEMPLATES: Template[] = [
     label: "Work order opened, waiting for approval",
     to: "Staff",
     when: "The same reply when work orders need an admin's approval first.",
-    text: "Work order #{number} opened: {title}. It is waiting for approval. Send photos now to add them.",
+    text: "Work order #{number} opened: {title}. It is waiting for approval. Send a photo and any other details now to add them.",
     fields: [number, { name: "title", means: "what they texted", sample: "Leak under the kitchen sink" }],
     required: ["number"],
     footer: false,
@@ -68,9 +68,89 @@ export const TEMPLATES: Template[] = [
     key: "photos",
     label: "Photos added",
     to: "Staff",
-    when: "The reply when a staff member sends photos right after texting in a problem.",
+    when: "The reply when someone sends photos right after texting in a problem.",
     text: "{photos} added to work order #{number}.",
     fields: [{ name: "photos", means: "\"Photo\" or \"3 photos\"", sample: "2 photos" }, number],
+    required: ["number"],
+    footer: false,
+  },
+  {
+    key: "added",
+    label: "Details added",
+    to: "Anyone who texts in",
+    when: "The reply when someone texts more details right after texting in a problem.",
+    text: "Added to work order #{number}. For a different problem, start your text with NEW.",
+    fields: [number],
+    required: ["number"],
+    footer: false,
+  },
+  {
+    key: "hello",
+    label: "Reply to a greeting",
+    to: "Anyone who texts in",
+    when: "The reply to \"Hi\" or \"Hello\". No work order is opened.",
+    text: "Hi! To report a maintenance problem, text what is wrong and where, with a photo if you can.",
+    fields: [],
+    required: [],
+    footer: false,
+  },
+  {
+    key: "askName",
+    label: "Work order opened, asking for a name",
+    to: "People not in your contacts",
+    when: "The reply when a number you don't have a name for texts in a problem.",
+    text: "Work order #{number} opened: {title}. What is your first and last name?",
+    fields: [number, { name: "title", means: "what they texted", sample: "Leak under the kitchen sink" }],
+    required: ["number"],
+    footer: true,
+  },
+  {
+    key: "gotName",
+    label: "Name saved",
+    to: "People not in your contacts",
+    when: "The reply once they give their name. They are saved as a contact.",
+    text: "Thanks, {name}. Send a photo and any other details now and they will be added to work order #{number}.",
+    fields: [{ name: "name", means: "their first name", sample: "Maria" }, number],
+    required: ["number"],
+    footer: false,
+  },
+  {
+    key: "addedAskName",
+    label: "Details added, asking for a name again",
+    to: "People not in your contacts",
+    when: "The reply when they send more details before giving a name.",
+    text: "Added to work order #{number}. What is your first and last name?",
+    fields: [number],
+    required: ["number"],
+    footer: false,
+  },
+  {
+    key: "openedAskPlace",
+    label: "Work order opened, asking where",
+    to: "Anyone who texts in",
+    when: "The reply when the text doesn't name a building or room you have listed.",
+    text: "Work order #{number} opened: {title}. Which building and room is it in?",
+    fields: [number, { name: "title", means: "what they texted", sample: "Leak under the sink" }],
+    required: ["number"],
+    footer: false,
+  },
+  {
+    key: "gotNameAskPlace",
+    label: "Name saved, asking where",
+    to: "People not in your contacts",
+    when: "The reply once they give their name, when the building or room still isn't known.",
+    text: "Thanks, {name}. Which building and room is work order #{number} in?",
+    fields: [{ name: "name", means: "their first name", sample: "Maria" }, number],
+    required: ["number"],
+    footer: false,
+  },
+  {
+    key: "gotPlace",
+    label: "Location saved",
+    to: "Anyone who texts in",
+    when: "The reply once they say where it is.",
+    text: "Got it: {place}. Send a photo and any other details now and they will be added to work order #{number}.",
+    fields: [{ name: "place", means: "the building or room, when it matches one you have listed", sample: "Worship Center › Kitchen" }, number],
     required: ["number"],
     footer: false,
   },

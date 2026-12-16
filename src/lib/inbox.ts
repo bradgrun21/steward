@@ -2,26 +2,32 @@ import { and, desc, eq, gt, inArray, isNotNull } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { User, Vendor } from "@/db/schema";
 import { LEGAL } from "./legal";
-import { senderName, templateText, type TemplateKey } from "./sms-templates";
+import { FOOTER, TEMPLATES, senderName, templateText, type TemplateKey } from "./sms-templates";
+import { chat, findPlace, nameFrom, startsNew } from "./text-intake";
 import { operatorOrgId } from "./operator";
 import { logSms, recordOptOut, toE164 } from "./sms";
 import { savePhotoBuffer } from "./uploads";
 import { createWorkOrder } from "./work-orders";
 
 // What happens when someone texts the Steward number.
-//  - A staff member who agreed to texts: their message opens a work order,
-//    which goes through approval like any other. Photos sent right after are
-//    added to it.
 //  - A vendor: the reply is kept with the job they were last texted about.
-//  - Anyone else: kept on the Messages screen of the organisation that runs
-//    the site.
+//  - Anyone else, staff or not: a text describing a problem opens a work
+//    order straight away, so nothing is lost, and goes through approval like
+//    any other. The reply asks for a photo and more details, and whatever they
+//    send in the next few minutes is added to that work order. A number with
+//    no name on file is asked for a first and last name, which is saved as a
+//    contact. A greeting on its own ("Hi") opens nothing.
 // Every message and photo is kept, whoever it is from.
 
-const { users, vendors, smsMessages, smsSignups, workOrders, workOrderEvents } = schema;
+const { users, vendors, smsMessages, smsSignups, workOrders, workOrderEvents, locations } = schema;
+// how the answer to "which building and room?" is noted when it matches nothing listed
+const WHERE_NOTE = "Where, by text: ";
 
 const STOP_WORDS = new Set(["stop", "stopall", "unsubscribe", "cancel", "end", "quit", "revoke", "optout"]);
 const KEYWORDS = new Set([...STOP_WORDS, "start", "unstop", "yes", "help", "info"]);
-const ADD_PHOTOS_MINUTES = 15;
+const ADD_MINUTES = 20;
+// someone not on file can't flood the list
+const STRANGER_DAILY_LIMIT = 5;
 
 export type Sender =
   | { kind: "staff"; orgId: string; user: User }
@@ -125,41 +131,6 @@ export async function receiveText(params: Record<string, string>, base: string):
     return null;
   }
 
-  if (sender.kind === "staff") {
-    const { user } = sender;
-    const since = new Date(Date.now() - ADD_PHOTOS_MINUTES * 60 * 1000);
-    if (!body && photos.length) {
-      // photos on their own belong to the work order this person just texted in
-      const [recent] = await db
-        .select()
-        .from(workOrders)
-        .where(and(eq(workOrders.orgId, user.orgId), eq(workOrders.createdById, user.id), eq(workOrders.source, "text"), gt(workOrders.createdAt, since)))
-        .orderBy(desc(workOrders.createdAt))
-        .limit(1);
-      if (recent) {
-        await db.update(workOrders).set({ photos: [...recent.photos, ...photos] }).where(eq(workOrders.id, recent.id));
-        await db.insert(workOrderEvents).values({
-          orgId: user.orgId,
-          workOrderId: recent.id,
-          userId: user.id,
-          type: "comment",
-          body: `Added ${photos.length} photo${photos.length === 1 ? "" : "s"} by text`,
-        });
-        await keep({ workOrderId: recent.id, handled: true });
-        return reply(sender, "photos", { photos: photos.length === 1 ? "Photo" : `${photos.length} photos`, number: String(recent.number) }, recent.id);
-      }
-    }
-    if (!body && !photos.length) {
-      await keep();
-      return null;
-    }
-    const { title, description } = body ? titleOf(body) : { title: "Photo sent by text (no description)", description: null };
-    const wo = await createWorkOrder({ orgId: user.orgId, title, description, source: "text", createdById: user.id, photos, base });
-    await keep({ workOrderId: wo.id, handled: true });
-    const values = { number: String(wo.number), title: title.replace(/[.!?…]+$/, "") };
-    return reply(sender, wo.approvalStatus === "pending" ? "openedWaiting" : "opened", values, wo.id);
-  }
-
   if (sender.kind === "vendor") {
     // tie the reply to the job this vendor was last texted about
     const [last] = await db
@@ -177,25 +148,133 @@ export async function receiveText(params: Record<string, string>, base: string):
     return null;
   }
 
-  await keep();
-  return null;
+  const orgId = sender.orgId;
+  const user = sender.kind === "staff" ? sender.user : null;
+  // how a number with no login is written on its work orders
+  const contactText = prettyPhone(phone);
+  const known = user ? user.name : ((await contacts(orgId)).get(phone)?.name ?? null);
+  if (!body && !photos.length) {
+    await keep();
+    return null;
+  }
+
+  // the work order this person texted in a few minutes ago, if any
+  const since = new Date(Date.now() - ADD_MINUTES * 60 * 1000);
+  const mine = user ? eq(workOrders.createdById, user.id) : eq(workOrders.reporterContact, contactText);
+  const [recent] = await db
+    .select()
+    .from(workOrders)
+    .where(and(eq(workOrders.orgId, orgId), mine, eq(workOrders.source, "text"), gt(workOrders.createdAt, since)))
+    .orderBy(desc(workOrders.createdAt))
+    .limit(1);
+
+  const small = photos.length ? null : chat(body);
+  if (small === "thanks" || (small === "hello" && recent)) {
+    await keep({ workOrderId: recent?.id ?? null, handled: Boolean(recent) });
+    return null;
+  }
+  if (small === "hello") {
+    await keep({ handled: true });
+    return reply(sender, phone, "hello", {}, null);
+  }
+
+  const places = await db.select({ id: locations.id, name: locations.name, parentId: locations.parentId }).from(locations).where(eq(locations.orgId, orgId));
+  const label = (id: string) => {
+    const p = places.find((x) => x.id === id)!;
+    const parent = p.parentId ? places.find((x) => x.id === p.parentId) : null;
+    return parent ? `${parent.name} › ${p.name}` : p.name;
+  };
+
+  const fresh = body ? startsNew(body) : null;
+  if (recent && fresh === null) {
+    const say = { number: String(recent.number) };
+    // still to find out where it is: no place set, and they haven't already answered in their own words
+    const needsPlace =
+      places.length > 0 &&
+      !recent.locationId &&
+      !(await db.select({ body: workOrderEvents.body }).from(workOrderEvents).where(eq(workOrderEvents.workOrderId, recent.id))).some((e) => e.body?.startsWith(WHERE_NOTE));
+    const place = needsPlace && body ? findPlace(body, places) : null;
+    if (place) {
+      await db
+        .update(workOrders)
+        .set({ locationId: place.id, photos: [...recent.photos, ...photos] })
+        .where(eq(workOrders.id, recent.id));
+      await db.insert(workOrderEvents).values({ orgId, workOrderId: recent.id, userId: user?.id ?? null, type: "comment", body: `Location set to ${label(place.id)} by text: "${body.slice(0, 300)}"` });
+      await keep({ workOrderId: recent.id, handled: true });
+      return reply(sender, phone, "gotPlace", { ...say, place: label(place.id) }, recent.id);
+    }
+    // someone we asked for a name, answering with it
+    const name = !known && !photos.length ? nameFrom(body) : null;
+    if (name) {
+      await db.insert(schema.smsContacts).values({ orgId, phone, name }).onConflictDoNothing();
+      await db.update(workOrders).set({ reporterName: name }).where(eq(workOrders.id, recent.id));
+      await db.insert(workOrderEvents).values({ orgId, workOrderId: recent.id, userId: null, type: "comment", body: `Reported by ${name}, who was saved as a contact` });
+      await keep({ workOrderId: recent.id, handled: true });
+      return reply(sender, phone, needsPlace ? "gotNameAskPlace" : "gotName", { ...say, name: name.split(" ")[0] }, recent.id);
+    }
+    if (needsPlace && known && body) {
+      // their answer to "which building and room?" in their own words
+      await db
+        .update(workOrders)
+        .set({ photos: [...recent.photos, ...photos], description: [recent.description, `Where: ${body}`].filter(Boolean).join("\n\n") })
+        .where(eq(workOrders.id, recent.id));
+      await db.insert(workOrderEvents).values({ orgId, workOrderId: recent.id, userId: user?.id ?? null, type: "comment", body: `${WHERE_NOTE}"${body.slice(0, 500)}"` });
+      await keep({ workOrderId: recent.id, handled: true });
+      return reply(sender, phone, "gotPlace", { ...say, place: body.replace(/[.!?]+$/, "").slice(0, 60) }, recent.id);
+    }
+    await db
+      .update(workOrders)
+      .set({ photos: [...recent.photos, ...photos], ...(body ? { description: [recent.description, body].filter(Boolean).join("\n\n") } : {}) })
+      .where(eq(workOrders.id, recent.id));
+    const what = [body ? `"${body.slice(0, 500)}"` : null, photos.length ? `${photos.length} photo${photos.length === 1 ? "" : "s"}` : null].filter(Boolean).join(" with ");
+    await db.insert(workOrderEvents).values({ orgId, workOrderId: recent.id, userId: user?.id ?? null, type: "comment", body: `Added by text: ${what}` });
+    await keep({ workOrderId: recent.id, handled: true });
+    if (!known) {
+      // still no name: ask again, but only a couple of times
+      const asked = await db.select({ id: smsMessages.id }).from(smsMessages).where(and(eq(smsMessages.workOrderId, recent.id), eq(smsMessages.direction, "out")));
+      if (asked.length < 3) return reply(sender, phone, "addedAskName", say, recent.id);
+    }
+    if (!body) return reply(sender, phone, "photos", { ...say, photos: photos.length === 1 ? "Photo" : `${photos.length} photos` }, recent.id);
+    return reply(sender, phone, "added", say, recent.id);
+  }
+
+  if (!user) {
+    const day = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const today = await db.select({ id: workOrders.id }).from(workOrders).where(and(eq(workOrders.orgId, orgId), mine, eq(workOrders.source, "text"), gt(workOrders.createdAt, day)));
+    if (today.length >= STRANGER_DAILY_LIMIT) {
+      await keep(); // left unread on the Messages screen for a person to look at
+      return null;
+    }
+  }
+  const text = fresh ?? body;
+  const { title, description } = text ? titleOf(text) : { title: "Photo sent by text (no description)", description: null };
+  const wo = await createWorkOrder({
+    orgId,
+    title,
+    description,
+    source: "text",
+    createdById: user?.id ?? null,
+    ...(user ? {} : { reporterName: known, reporterContact: contactText }),
+    locationId: text ? (findPlace(text, places)?.id ?? null) : null,
+    photos,
+    base,
+  });
+  await keep({ workOrderId: wo.id, handled: true });
+  const values = { number: String(wo.number), title: title.replace(/[.!?…]+$/, "") };
+  if (!known) return reply(sender, phone, "askName", values, wo.id);
+  if (places.length > 0 && !wo.locationId) return reply(sender, phone, "openedAskPlace", values, wo.id);
+  return reply(sender, phone, wo.approvalStatus === "pending" ? "openedWaiting" : "opened", values, wo.id);
 }
 
-async function reply(sender: Sender, key: TemplateKey, values: Record<string, string | null>, workOrderId: string | null): Promise<string> {
+async function reply(sender: Sender, phone: string, key: TemplateKey, values: Record<string, string | null>, workOrderId: string | null): Promise<string> {
   const db = await getDb();
   const [org] = await db
     .select({ smsName: schema.organizations.smsName, smsTemplates: schema.organizations.smsTemplates })
     .from(schema.organizations)
     .where(eq(schema.organizations.id, sender.orgId));
-  const body = `${senderName(org, LEGAL.brand)}: ${templateText(org, key, values)}`;
-  await logSms({
-    orgId: sender.orgId,
-    direction: "out",
-    phone: sender.kind === "staff" ? toE164(sender.user.phone)!.slice(1) : "",
-    body,
-    userId: sender.kind === "staff" ? sender.user.id : null,
-    workOrderId,
-  });
+  const footer = TEMPLATES.find((t) => t.key === key)?.footer ? ` ${FOOTER}` : "";
+  const body = `${senderName(org, LEGAL.brand)}: ${templateText(org, key, values)}${footer}`;
+  await logSms({ orgId: sender.orgId, direction: "out", phone, body, userId: sender.kind === "staff" ? sender.user.id : null, workOrderId });
   return body;
 }
 

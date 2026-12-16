@@ -281,7 +281,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                   </Link>
                 )}
               </Detail>
-              {wo.source === "public" && (
+              {(wo.source === "public" || (wo.source === "text" && (wo.reporterName || wo.reporterContact))) && (
                 <Detail label="Reported by">
                   {wo.reporterName || "Not given"}
                   {wo.reporterContact && <span className="block text-slate-600">{wo.reporterContact}</span>}
