@@ -3,7 +3,10 @@ import { getDb, schema } from "@/db";
 import { ACTIVE_STATUSES } from "./constants";
 import { locationOptions } from "./queries";
 
-const { workOrders, users, assets, vendors } = schema;
+const { workOrders, users, assets, vendors, focusItems } = schema;
+
+/** true for a request that has been put on a recurring visit and is waiting for it */
+export const onVisit = sql`exists (select 1 from ${focusItems} where ${focusItems.sourceWorkOrderId} = ${workOrders.id} and ${focusItems.done} = false)`;
 
 export const priorityRank = sql`case ${workOrders.priority} when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end`;
 
@@ -11,12 +14,14 @@ export type WorkOrderRow = Awaited<ReturnType<typeof listWorkOrders>>[number];
 
 export async function listWorkOrders(
   orgId: string,
-  opts: { view?: "active" | "mine" | "approval" | "done" | "all"; userId?: string; q?: string; where?: SQL; limit?: number } = {},
+  opts: { view?: "active" | "mine" | "approval" | "visit" | "done" | "all"; userId?: string; q?: string; where?: SQL; limit?: number } = {},
 ) {
   const db = await getDb();
   const conds: (SQL | undefined)[] = [eq(workOrders.orgId, orgId), opts.where];
   const view = opts.view ?? "all";
-  if (view === "active") conds.push(inArray(workOrders.status, ACTIVE_STATUSES));
+  // requests riding along on a visit are out of the way until that visit
+  if (view === "active") conds.push(inArray(workOrders.status, ACTIVE_STATUSES), sql`not ${onVisit}`);
+  if (view === "visit") conds.push(inArray(workOrders.status, ACTIVE_STATUSES), onVisit);
   if (view === "mine" && opts.userId)
     conds.push(inArray(workOrders.status, ACTIVE_STATUSES), eq(workOrders.assignedToId, opts.userId));
   if (view === "approval") conds.push(inArray(workOrders.status, ACTIVE_STATUSES), eq(workOrders.approvalStatus, "pending"));
@@ -33,7 +38,7 @@ export async function listWorkOrders(
     );
   }
   const rows = await db
-    .select({ wo: workOrders, assignee: users.name, asset: assets.name, vendor: vendors.name })
+    .select({ wo: workOrders, assignee: users.name, asset: assets.name, vendor: vendors.name, visit: sql<boolean>`${onVisit}` })
     .from(workOrders)
     .leftJoin(users, eq(users.id, workOrders.assignedToId))
     .leftJoin(assets, eq(assets.id, workOrders.assetId))

@@ -12,6 +12,8 @@ import { ApprovalCard, PriceGuide } from "@/components/approval-card";
 import { DispatchCard } from "@/components/dispatch-card";
 import { DocumentsCard } from "@/components/documents-card";
 import { FocusCard } from "@/components/focus-card";
+import { VisitCard } from "@/components/visit-card";
+import { visitFor } from "@/lib/visit-requests";
 import { PinMap } from "@/components/pin-map";
 import { PinPicker } from "@/components/pin-picker";
 import { requireTab } from "@/lib/auth";
@@ -98,6 +100,12 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
       : undefined;
   const pinnedOn = maps.find((m) => m.id === wo.pinMapId);
   const pending = wo.approvalStatus === "pending" && active;
+  const [waitingOn, visitTasks] = await Promise.all([
+    visitFor(wo.id),
+    active && !wo.pmTaskId
+      ? db.select({ id: pmTasks.id, title: pmTasks.title, nextDueDate: pmTasks.nextDueDate }).from(pmTasks).where(and(eq(pmTasks.orgId, org.id), eq(pmTasks.active, true))).orderBy(asc(pmTasks.title))
+      : Promise.resolve([]),
+  ]);
   const location = locs.find((l) => l.id === wo.locationId)?.label;
   const units = await assetOptions(org.id);
 
@@ -138,6 +146,10 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               </div>
             )}
           </Card>
+
+          {(waitingOn || (active && !wo.pmTaskId)) && (
+            <VisitCard workOrderId={wo.id} tasks={visitTasks} waiting={waitingOn ? { task: waitingOn.task, done: waitingOn.focus.done } : null} />
+          )}
 
           {(active || focus.length > 0) && (
             <FocusCard

@@ -10,6 +10,7 @@ import { optional, type ActionState } from "@/lib/form";
 import { parsePin } from "@/lib/maps";
 import { sendReminder } from "@/lib/reminders";
 import { savePhotos } from "@/lib/uploads";
+import { focusRemoved, focusToggled, sendToVisit } from "@/lib/visit-requests";
 
 const { focusItems, pmTasks, workOrders, vendors } = schema;
 
@@ -54,19 +55,21 @@ export async function addFocus(target: "task" | "workOrder", id: string, _prev: 
 }
 
 export async function toggleFocus(id: string, _prev: ActionState): Promise<ActionState> {
-  const { org } = await requireSession();
+  const { org, user } = await requireSession();
   const db = await getDb();
   const [item] = await db.select().from(focusItems).where(and(eq(focusItems.id, id), eq(focusItems.orgId, org.id)));
   if (!item) return { error: "That item no longer exists." };
   await db.update(focusItems).set({ done: !item.done }).where(eq(focusItems.id, item.id));
+  await focusToggled(item, !item.done, user.id);
   revalidatePath("/", "layout");
   return undefined;
 }
 
 export async function removeFocus(id: string, _prev: ActionState): Promise<ActionState> {
-  const { org } = await requireSession();
+  const { org, user } = await requireSession();
   const db = await getDb();
-  await db.delete(focusItems).where(and(eq(focusItems.id, id), eq(focusItems.orgId, org.id)));
+  const [gone] = await db.delete(focusItems).where(and(eq(focusItems.id, id), eq(focusItems.orgId, org.id))).returning();
+  if (gone && !gone.done) await focusRemoved(gone, user.id);
   revalidatePath("/", "layout");
   return undefined;
 }
@@ -84,4 +87,27 @@ export async function remindNow(workOrderId: string, _prev: ActionState): Promis
   const sent = await sendReminder(org, row.wo, row.vendor, await baseUrl(), user.id);
   revalidatePath("/", "layout");
   return sent ? { ok: `Sent to ${row.vendor.name}` } : { error: "It couldn't be sent. Copy the vendor link and send it yourself." };
+}
+
+/** Puts one or more work orders on a recurring task's next visit. */
+export async function addToVisit(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { org, user } = await requireSession();
+  const taskId = String(fd.get("taskId") ?? "");
+  if (!UUID.test(taskId)) return { error: "Pick which recurring visit to add to." };
+  const ids = [...new Set(fd.getAll("wo").map(String).filter((v) => UUID.test(v)))].slice(0, 100);
+  const result = await sendToVisit(org.id, user.id, taskId, ids);
+  if ("error" in result) return result;
+  revalidatePath("/", "layout");
+  return { ok: `${result.added === 1 ? "Added" : `${result.added} added`} to the next “${result.task}” visit` };
+}
+
+/** Takes a work order back off the visit it was waiting on. */
+export async function takeBackFromVisit(workOrderId: string, _prev: ActionState): Promise<ActionState> {
+  const { org, user } = await requireSession();
+  if (!UUID.test(workOrderId)) return { error: "Not found." };
+  const db = await getDb();
+  const gone = await db.delete(focusItems).where(and(eq(focusItems.sourceWorkOrderId, workOrderId), eq(focusItems.orgId, org.id), eq(focusItems.done, false))).returning();
+  for (const g of gone) await focusRemoved(g, user.id);
+  revalidatePath("/", "layout");
+  return gone.length ? { ok: "Taken off the visit" } : { error: "It isn't waiting on a visit." };
 }

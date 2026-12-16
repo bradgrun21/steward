@@ -672,6 +672,9 @@ export const focusItems = pgTable(
       .references(() => organizations.id, { onDelete: "cascade" }),
     pmTaskId: uuid("pm_task_id").references(() => pmTasks.id, { onDelete: "cascade" }),
     workOrderId: uuid("work_order_id").references(() => workOrders.id, { onDelete: "cascade" }),
+    // the request this came from, when a work order was put on a recurring
+    // visit instead of being handled on its own; it closes when this is checked off
+    sourceWorkOrderId: uuid("source_work_order_id").references(() => workOrders.id, { onDelete: "set null" }),
     note: text("note"),
     photos: jsonb("photos").$type<string[]>().notNull().default([]),
     // done = checked by our own team. The vendor can only say they did it.
@@ -683,7 +686,7 @@ export const focusItems = pgTable(
     createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("focus_items_task_idx").on(t.pmTaskId), index("focus_items_wo_idx").on(t.workOrderId)],
+  (t) => [index("focus_items_task_idx").on(t.pmTaskId), index("focus_items_wo_idx").on(t.workOrderId), index("focus_items_source_idx").on(t.sourceWorkOrderId)],
 );
 
 // ---- price book ----

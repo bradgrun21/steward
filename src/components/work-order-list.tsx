@@ -7,7 +7,7 @@ import { Card, PriorityBadge, StatusBadge, Tag } from "./ui";
 export function WorkOrderList({ rows, today }: { rows: WorkOrderRow[]; today: string }) {
   return (
     <Card className="divide-y divide-slate-100 overflow-hidden">
-      {rows.map(({ wo, assignee, asset, vendor, location }) => {
+      {rows.map(({ wo, assignee, asset, vendor, location, visit }) => {
         const active = ACTIVE_STATUSES.includes(wo.status);
         const overdue = active && wo.dueDate !== null && wo.dueDate < today;
         return (
@@ -43,6 +43,7 @@ export function WorkOrderList({ rows, today }: { rows: WorkOrderRow[]; today: st
                 {active && wo.vendorStatus === "completed" && <Tag>Ready for review</Tag>}
                 {active && wo.vendorStatus === "declined" && <Tag>Vendor declined</Tag>}
                 {active && wo.vendorStatus === "sent" && <Tag>Waiting for vendor</Tag>}
+                {active && visit && <Tag>On a visit</Tag>}
               </div>
             </div>
           </Link>

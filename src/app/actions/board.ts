@@ -9,6 +9,7 @@ import { COLUMNS, columnOf, type ColumnKey } from "@/lib/board";
 import { isValidDate } from "@/lib/dates";
 import { maybeAutoDispatch } from "@/lib/dispatch";
 import { ownedId } from "@/lib/queries";
+import { requestClosed } from "@/lib/visit-requests";
 import { advanceSchedule, closeBlocker, rollFocusItems } from "@/lib/work-orders";
 
 const { workOrders, workOrderEvents, users } = schema;
@@ -62,6 +63,7 @@ export async function moveCard(
     await log("Status changed to Done");
     if (wo.pmTaskId) await advanceSchedule(org, wo.pmTaskId);
     await rollFocusItems(org.id, wo.id, user.id);
+    await requestClosed(wo.id, "done");
     return finish();
   }
 

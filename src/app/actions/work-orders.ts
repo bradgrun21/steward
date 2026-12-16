@@ -13,6 +13,7 @@ import { parsePin } from "@/lib/maps";
 import { ownedId } from "@/lib/queries";
 import { parseReminder } from "@/lib/reminders";
 import { savePhotos } from "@/lib/uploads";
+import { requestClosed } from "@/lib/visit-requests";
 import { advanceSchedule, closeBlocker, createWorkOrder, rollFocusItems } from "@/lib/work-orders";
 
 const { workOrders, workOrderEvents, assets, locations, users } = schema;
@@ -153,7 +154,10 @@ export async function updateWorkOrder(id: string, _prev: ActionState, fd: FormDa
   }
   if (finishing && wo.pmTaskId) await advanceSchedule(org, wo.pmTaskId);
   let moved = 0;
-  if ((status === "done" || status === "cancelled") && status !== wo.status) moved = await rollFocusItems(org.id, wo.id, user.id);
+  if ((status === "done" || status === "cancelled") && status !== wo.status) {
+    moved = await rollFocusItems(org.id, wo.id, user.id);
+    await requestClosed(wo.id, status);
+  }
   revalidatePath("/", "layout");
   return { ok: moved ? `Saved. ${moved} unchecked focus item${moved === 1 ? "" : "s"} moved to the next visit.` : "Saved" };
 }

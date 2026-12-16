@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { addFocus, removeFocus, toggleFocus } from "@/app/actions/focus";
 import { setPin } from "@/app/actions/maps";
 import type { FocusItem } from "@/db/schema";
@@ -16,8 +17,11 @@ export function FocusCard({
   timezone,
   hint,
   maps = [],
+  sources = {},
   children,
 }: {
+  /** by focus item id: the work order a line came from */
+  sources?: Record<string, { id: string; number: number; reporterName: string | null }>;
   target: "task" | "workOrder";
   id: string;
   items: FocusItem[];
@@ -62,6 +66,15 @@ export function FocusCard({
                     Added {formatDateTime(f.createdAt, timezone)}
                     {f.pinMapId && " · On the map"}
                   </p>
+                  {sources[f.id] && (
+                    <p className="mt-1 text-xs text-slate-500" data-focus-source>
+                      From{" "}
+                      <Link href={`/work-orders/${sources[f.id].id}`} className="font-medium text-brand hover:underline">
+                        work order #{sources[f.id].number}
+                      </Link>
+                      {sources[f.id].reporterName && `, asked by ${sources[f.id].reporterName}`}. Checking this off closes it.
+                    </p>
+                  )}
                   {f.vendorDoneAt && !f.done && (
                     <p className="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
                       Vendor says done {formatDateTime(f.vendorDoneAt, timezone)}. Tick the box once you&apos;ve checked it.
@@ -75,7 +88,7 @@ export function FocusCard({
                   )}
                 </div>
                 <ActionForm action={removeFocus.bind(null, f.id)}>
-                  <Submit variant="link-danger" confirm="Remove this focus item?">Remove</Submit>
+                  <Submit variant="link-danger" confirm={sources[f.id] ? "Take this off the visit? The work order goes back to open." : "Remove this focus item?"}>Remove</Submit>
                 </ActionForm>
               </div>
             </li>

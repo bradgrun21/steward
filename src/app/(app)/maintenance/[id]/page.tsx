@@ -48,6 +48,15 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
   ]);
   // what's waiting for the next visit, plus anything on the visit that's open now
   const current = focus.filter((f) => !f.workOrderId || f.workOrderId === open?.id);
+  const fromIds = current.map((f) => f.sourceWorkOrderId).filter((v): v is string => !!v);
+  const fromRows = fromIds.length
+    ? await db.select({ id: workOrders.id, number: workOrders.number, reporterName: workOrders.reporterName }).from(workOrders).where(inArray(workOrders.id, fromIds))
+    : [];
+  const sources = Object.fromEntries(current.flatMap((f) => {
+    const w = fromRows.find((r) => r.id === f.sourceWorkOrderId);
+    return w ? [[f.id, w]] : [];
+  }));
+  const requests = current.filter((f) => sources[f.id] && !f.done).length;
   return (
     <>
       <PageHeader title={task.title} back={{ href: "/upkeep", label: "Upkeep" }} />
@@ -68,8 +77,11 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
           items={current}
           timezone={org.timezone}
           maps={maps}
+          sources={sources}
           hint={
-            open
+            requests
+              ? `${requests} ${requests === 1 ? "request is" : "requests are"} waiting for this visit. Check each off once it's done and its work order closes.`
+              : open
               ? `Work order #${open.number} is open for this round, so anything you add goes on it and the vendor sees it right away.`
               : "Add things to pay attention to as you notice them. They go on the next work order and to the vendor with the reminder."
           }
