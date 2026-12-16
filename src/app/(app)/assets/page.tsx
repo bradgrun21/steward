@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { and, eq, ilike, or } from "drizzle-orm";
+import { AssetRow } from "@/components/asset-row";
 import { Fold } from "@/components/fold";
 import { LocationOptions } from "@/components/location-options";
 import { Card, Empty, Field, PageHeader, Tag, buttonClass, inputClass, secondaryButtonClass } from "@/components/ui";
@@ -162,18 +163,18 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
             const list = (rows: typeof items) => (
               <Card className="divide-y divide-slate-100 overflow-hidden">
                 {rows.map((a) => (
-                  <Link key={a.id} href={`/assets/${a.id}`} data-asset={a.name} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50">
-                    <div className="min-w-0">
-                      <p className="truncate font-semibold text-slate-900">{a.name}</p>
-                      <p className="truncate text-sm text-slate-500">
-                        {[sort === "type" ? null : a.category, place(a.locationId) || null, captureKind(a.kind) ? summary(captureKind(a.kind)!, a.details) : [a.manufacturer, a.model].filter(Boolean).join(" ")].filter(Boolean).join(" · ") || "No location set"}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      {a.status === "retired" && <Tag>Retired</Tag>}
-                      <span className="font-mono text-xs text-slate-400">{a.code}</span>
-                    </div>
-                  </Link>
+                  <AssetRow
+                    key={a.id}
+                    id={a.id}
+                    name={a.name}
+                    sub={[sort === "type" ? null : a.category, place(a.locationId) || null, captureKind(a.kind) ? summary(captureKind(a.kind)!, a.details) : [a.manufacturer, a.model].filter(Boolean).join(" ")].filter(Boolean).join(" · ") || "No location set"}
+                    right={
+                      <>
+                        {a.status === "retired" && <Tag>Retired</Tag>}
+                        <span className="font-mono text-xs text-slate-400">{a.code}</span>
+                      </>
+                    }
+                  />
                 ))}
               </Card>
             );
