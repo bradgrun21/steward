@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ComponentProps } from "react";
-import { captureKind, stickerLines } from "@/lib/capture";
+import { captureKind, stickerLines, vendorNamed } from "@/lib/capture";
 import { PhotoStart, ReadResult, type Read } from "./capture-form";
 import { TaskForm } from "./task-form";
 
@@ -29,8 +29,7 @@ export function StickerTask({ ai, ...form }: { ai: boolean } & Omit<ComponentPro
   const [typing, setTyping] = useState(false);
   if (!read && !typing) return <PhotoStart kind={kind} ai={ai} onRead={setRead} onSkip={() => setTyping(true)} />;
   const d = read?.details ?? {};
-  const by = plain(d.issuedBy ?? "");
-  const vendor = by.length >= 4 ? form.vendors?.find((v) => plain(v.name).length >= 4 && (by.includes(plain(v.name)) || plain(v.name).includes(by))) : undefined;
+  const vendor = vendorNamed(d.issuedBy, form.vendors ?? []);
   const what = d.what && d.what !== "Other" ? d.what : "";
   // the equipment it was done on, when exactly one asset's name mentions it
   const matches = what ? form.assets.filter((a) => plain(a.name).includes(plain(what))) : [];
@@ -51,7 +50,14 @@ export function StickerTask({ ai, ...form }: { ai: boolean } & Omit<ComponentPro
           This one says it expired on {sayDate(read.dueDate)}. Next due is set to today so it shows as due now.
         </p>
       )}
-      {d.issuedBy && !vendor && <p className="text-sm text-slate-600">Inspected by {d.issuedBy}. They aren&apos;t in your vendors yet, so no vendor is chosen.</p>}
+      {d.issuedBy && !vendor && (
+        <p className="text-sm text-slate-600">
+          Inspected by {d.issuedBy}. They aren&apos;t in your vendors yet, so no vendor is chosen.{" "}
+          <a href={`/vendors/new?name=${encodeURIComponent(d.issuedBy)}${d.companyPhone ? `&phone=${encodeURIComponent(d.companyPhone)}` : ""}`} target="_blank" rel="noreferrer" className="font-medium text-brand hover:underline">
+            Add them as a vendor
+          </a>
+        </p>
+      )}
       <TaskForm key={read?.photo ?? "typed"} {...form} preset={preset} photo={read?.photo} presetAssetId={form.presetAssetId ?? (matches.length === 1 ? matches[0].id : undefined)} />
       {read && (
         <button type="button" onClick={() => setRead(null)} className="text-sm font-medium text-brand hover:underline">

@@ -12,7 +12,7 @@ import { ownedId } from "@/lib/queries";
 import { newAssetCode } from "@/lib/asset-code";
 import { captureKind, cleanDetails } from "@/lib/capture";
 import { typicalLife } from "@/lib/typical-life";
-import { readPhoto, savePhotos } from "@/lib/uploads";
+import { readPhoto, savePhotos, uploadedPhotos } from "@/lib/uploads";
 
 const { assets, locations } = schema;
 
@@ -37,10 +37,20 @@ export async function saveAsset(id: string | null, _prev: ActionState, fd: FormD
   const pin = await parsePin(org.id, fd);
   const db = await getDb();
   // an extinguisher or shutoff keeps its own few details
-  const [had] = id ? await db.select({ kind: assets.kind }).from(assets).where(and(eq(assets.id, id), eq(assets.orgId, org.id))) : [];
+  const [had] = id ? await db.select({ kind: assets.kind, photos: assets.photos }).from(assets).where(and(eq(assets.id, id), eq(assets.orgId, org.id))) : [];
   const kind = captureKind(had?.kind);
+  // more photos: kept from before, scanned along with the first, or added on the edit form
+  let extra: string[];
+  try {
+    extra = await savePhotos(org.id, fd.getAll("extraPhotos"), 6);
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+  const kept = fd.getAll("keepPhoto").map(String).filter((p) => had?.photos.includes(p));
+  const photos = [...new Set([...(fd.has("photosShown") ? kept : (had?.photos ?? [])), ...(await uploadedPhotos(org.id, fd)), ...extra])].filter((p) => p !== photo).slice(0, 8);
   const values = {
     name,
+    photos,
     ...(kind ? { details: cleanDetails(kind, Object.fromEntries(kind.fields.map((f) => [f.key, fd.get(`d_${f.key}`)]))) } : {}),
     category: str(fd, "category", 60) || "Other",
     locationId: await ownedId(locations, org.id, str(fd, "locationId")),

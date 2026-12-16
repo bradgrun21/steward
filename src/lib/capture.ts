@@ -42,7 +42,10 @@ export const CAPTURE_KINDS: readonly CaptureKind[] = [
       { key: "type", label: "Type", hint: "e.g. ABC dry chemical, CO2, K class" },
       { key: "size", label: "Size", hint: "e.g. 5 lb" },
       { key: "tagNumber", label: "Tag or serial number" },
-      { key: "servicedBy", label: "Serviced by" },
+      { key: "servicedBy", label: "Service company", hint: "The company named on the tag." },
+      { key: "companyPhone", label: "Company phone" },
+      { key: "technician", label: "Technician", hint: "Who signed or initialled the tag." },
+      { key: "license", label: "License or certificate number", hint: "The company's or technician's, as printed on the tag." },
     ],
   },
   {
@@ -58,7 +61,10 @@ export const CAPTURE_KINDS: readonly CaptureKind[] = [
     pin: false,
     fields: [
       { key: "what", label: "What was inspected", options: ["Elevator", "Boiler", "Backflow preventer", "Fire alarm", "Sprinkler system", "Kitchen hood", "Fire suppression", "Emergency lighting", "Generator", "Other"] },
-      { key: "issuedBy", label: "Inspected or issued by" },
+      { key: "issuedBy", label: "Inspected or issued by", hint: "The company or agency named on it." },
+      { key: "companyPhone", label: "Their phone" },
+      { key: "inspector", label: "Inspector", hint: "The person who signed it." },
+      { key: "license", label: "Inspector or company license number" },
       { key: "number", label: "Certificate or permit number" },
       { key: "result", label: "Result", hint: "e.g. Passed, Passed with notes" },
     ],
@@ -209,9 +215,20 @@ export function assetCategory(kind: CaptureKind, details: Record<string, string>
 export function stickerLines(details: Record<string, string>, lastDate: string, formatDate: (d: string) => string): string {
   return [
     lastDate ? `Last inspected ${formatDate(lastDate)}${details.issuedBy ? ` by ${details.issuedBy}` : ""}.` : details.issuedBy ? `Inspected by ${details.issuedBy}.` : null,
+    details.inspector ? `Inspector: ${details.inspector}${details.license ? `, license ${details.license}` : ""}.` : details.license ? `License number: ${details.license}.` : null,
+    details.companyPhone ? `Phone: ${details.companyPhone}.` : null,
     details.number ? `Certificate or permit number: ${details.number}.` : null,
     details.result ? `Result: ${details.result}.` : null,
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** The vendor a company name on a tag most likely is: one name contains the other. */
+export function vendorNamed<V extends { name: string }>(company: string | null | undefined, vendors: V[]): V | null {
+  const c = plain(company ?? "");
+  if (c.length < 4) return null;
+  return vendors.find((v) => plain(v.name).length >= 4 && (c.includes(plain(v.name)) || plain(v.name).includes(c))) ?? null;
 }

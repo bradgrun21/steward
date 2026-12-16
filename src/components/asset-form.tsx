@@ -72,6 +72,22 @@ export function AssetForm({ asset, locations, trades = ASSET_CATEGORIES }: { ass
         <textarea name="notes" rows={3} defaultValue={asset?.notes ?? ""} className={inputClass} />
       </Field>
       <PhotoInput name="photo" multiple={false} label={asset?.photo ? "Replace photo" : "Add a photo"} />
+      {asset && asset.photos.length > 0 && (
+        <fieldset>
+          <legend className="text-sm font-medium text-slate-700">More photos (untick one to remove it)</legend>
+          <input type="hidden" name="photosShown" value="1" />
+          <div className="mt-2 flex flex-wrap gap-3">
+            {asset.photos.map((p) => (
+              <label key={p} className="relative block">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={`/files/${p}`} alt="" className="h-24 w-24 rounded-lg border border-slate-200 object-cover" />
+                <input type="checkbox" name="keepPhoto" value={p} defaultChecked className="absolute left-1.5 top-1.5 h-5 w-5 rounded border-slate-300" aria-label="Keep this photo" />
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {asset && <PhotoInput name="extraPhotos" label="Add more photos" />}
       <div>
         <Submit>{asset ? "Save changes" : "Add asset"}</Submit>
       </div>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CAPTURE_KINDS, assetCategory, captureKind, cleanDetails, dueState, monthsAfter, pinCode, stickerLines, summary } from "./capture";
+import { CAPTURE_KINDS, assetCategory, captureKind, cleanDetails, dueState, monthsAfter, pinCode, stickerLines, summary, vendorNamed } from "./capture";
 
 test("a year after, with month ends handled", () => {
   assert.equal(monthsAfter("2026-03-15", 12), "2027-03-15");
@@ -38,4 +38,13 @@ test("every kind has a name, questions and distinct keys", () => {
   assert.deepEqual(cleanDetails(captureKind("extinguisher")!, { lastInspected: "November 2025", type: "ABC" }), { type: "ABC" });
   assert.deepEqual(cleanDetails(captureKind("extinguisher")!, { lastInspected: "2025-11-01" }), { lastInspected: "2025-11-01" });
   assert.equal(stickerLines({ issuedBy: "Valley Elevator", number: "EL-1" }, "2026-01-10", (d) => d), "Last inspected 2026-01-10 by Valley Elevator.\nCertificate or permit number: EL-1.");
+});
+
+test("matching the company on a tag to a vendor", () => {
+  const vendors = [{ name: "Valley Fire Protection" }, { name: "ABC" }];
+  assert.equal(vendorNamed("Valley Fire Protection, Inc.", vendors)?.name, "Valley Fire Protection");
+  assert.equal(vendorNamed("VALLEY FIRE", vendors)?.name, "Valley Fire Protection");
+  assert.equal(vendorNamed("Rio Sprinkler", vendors), null);
+  assert.equal(vendorNamed("ABC", vendors), null);
+  assert.equal(stickerLines({ inspector: "J. Garza", license: "ECR-1234", companyPhone: "956-555-0100" }, "", (d) => d), "Inspector: J. Garza, license ECR-1234.\nPhone: 956-555-0100.");
 });
