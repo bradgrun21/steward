@@ -15,16 +15,35 @@ type Entry = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
  * Every photo is kept. `read` uploads the photo and returns what it says, keyed
  * by the form's field names.
  */
-export function ScanMore({ read, label = "Scan another label", hint }: { read: (file: File) => Promise<MoreRead>; label?: string; hint?: string }) {
+export function ScanMore({
+  read,
+  label = "Scan another label",
+  hint,
+  waiting = 0,
+  takeWaiting,
+}: {
+  read: (file: File) => Promise<MoreRead>;
+  label?: string;
+  hint?: string;
+  /** photos already chosen and waiting their turn, when this form is one of a batch */
+  waiting?: number;
+  takeWaiting?: () => File | undefined;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const upload = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [photos, setPhotos] = useState<string[]>([]);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   const [unsure, setUnsure] = useState<string[]>([]);
 
-  async function onPhoto() {
-    const file = input.current?.files?.[0];
+  async function onPick(from: HTMLInputElement | null) {
+    const files = Array.from(from?.files ?? []).slice(0, 6);
+    if (from) from.value = "";
+    for (const file of files) await add(file);
+  }
+
+  async function add(file: File | undefined) {
     const form = box.current?.closest("form");
     if (!file || !form) return;
     setBusy(true);
@@ -58,12 +77,12 @@ export function ScanMore({ read, label = "Scan another label", hint }: { read: (
       setNote({ text: "The photo didn't upload. Check your signal and try again.", bad: true });
     }
     setBusy(false);
-    if (input.current) input.current.value = "";
   }
 
   return (
     <div ref={box} data-scan-more className="space-y-2 rounded-lg border border-dashed border-slate-300 p-3">
-      <input ref={input} type="file" accept="image/*" capture="environment" onChange={onPhoto} className="sr-only" aria-label="Another photo" />
+      <input ref={input} type="file" accept="image/*" capture="environment" onChange={() => onPick(input.current)} className="sr-only" aria-label="Another photo" />
+      <input ref={upload} type="file" accept="image/*" multiple onChange={() => onPick(upload.current)} className="sr-only" aria-label="Upload another photo" />
       {photos.map((p) => (
         <input key={p} type="hidden" name="morePhotos" value={p} />
       ))}
@@ -71,6 +90,14 @@ export function ScanMore({ read, label = "Scan another label", hint }: { read: (
         <button type="button" disabled={busy} onClick={() => input.current?.click()} className={secondaryButtonClass}>
           {busy ? "Reading…" : label}
         </button>
+        <button type="button" disabled={busy} data-scan-more-upload onClick={() => upload.current?.click()} className="text-sm font-medium text-brand hover:underline disabled:opacity-50">
+          Upload a saved photo
+        </button>
+        {waiting > 0 && takeWaiting && (
+          <button type="button" disabled={busy} data-scan-more-next onClick={() => add(takeWaiting())} className="text-sm font-medium text-brand hover:underline disabled:opacity-50">
+            The next photo is this unit too
+          </button>
+        )}
         {photos.map((p) => (
           <a key={p} href={`/files/${p}`} target="_blank" rel="noreferrer">
             {/* eslint-disable-next-line @next/next/no-img-element */}

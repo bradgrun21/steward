@@ -28,12 +28,14 @@ export type NoteItem = {
 /** The first step of anything added from a photo: take it, and have the label read when it can be. */
 export function PhotoStart({ kind, ai, onRead, onSkip }: { kind: CaptureKind; ai: boolean; onRead: (r: Read) => void; onSkip: () => void }) {
   const input = useRef<HTMLInputElement>(null);
+  const upload = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reading = kind.reads && ai;
 
-  async function onPhoto() {
-    const file = input.current?.files?.[0];
+  async function onPhoto(from: HTMLInputElement | null) {
+    const file = from?.files?.[0];
+    if (from) from.value = "";
     if (!file) return;
     setBusy(true);
     setError(null);
@@ -49,21 +51,26 @@ export function PhotoStart({ kind, ai, onRead, onSkip }: { kind: CaptureKind; ai
       setError("The photo didn't upload. Check your signal and try again.");
     }
     setBusy(false);
-    if (input.current) input.current.value = "";
   }
 
   return (
     <div className="text-center" data-photo-start>
-      <input ref={input} type="file" accept="image/*" capture="environment" onChange={onPhoto} className="sr-only" aria-label="Photo" />
+      <input ref={input} type="file" accept="image/*" capture="environment" onChange={() => onPhoto(input.current)} className="sr-only" aria-label="Photo" />
+      <input ref={upload} type="file" accept="image/*" onChange={() => onPhoto(upload.current)} className="sr-only" aria-label="Upload a photo" />
       <button type="button" disabled={busy} onClick={() => input.current?.click()} className={`${buttonClass} w-full !py-4 !text-base sm:w-auto sm:!px-10`}>
         {busy ? (reading ? "Reading the photo…" : "Uploading…") : `Take a photo of ${kind.photoHint}`}
       </button>
       <p className="mt-2 text-sm text-slate-500">
         {reading ? "Get close, hold the phone straight on, and avoid glare. The details are filled in for you to check." : kind.reads ? "The photo is kept; you type the details in." : "The photo shows the next person exactly where it is."}
       </p>
-      <button type="button" data-no-photo onClick={onSkip} className="mt-3 text-sm font-medium text-brand hover:underline">
-        Continue without a photo
-      </button>
+      <div className="mt-3 flex flex-wrap justify-center gap-x-5 gap-y-2">
+        <button type="button" disabled={busy} data-upload-photo onClick={() => upload.current?.click()} className="text-sm font-medium text-brand hover:underline disabled:opacity-50">
+          Upload a photo you already took
+        </button>
+        <button type="button" data-no-photo onClick={onSkip} className="text-sm font-medium text-brand hover:underline">
+          Continue without a photo
+        </button>
+      </div>
       {error && (
         <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-left text-sm font-medium text-red-800">
           {error}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { saveAsset } from "@/app/actions/assets";
 import { readPlate, type ScanResult } from "@/app/actions/scan";
 import { ASSET_CATEGORIES } from "@/lib/constants";
@@ -15,19 +15,48 @@ import { LocationOptions } from "./location-options";
 
 type Read = Extract<ScanResult, { photo: string }>;
 
+// Photos chosen in one go and still waiting their turn. Kept outside the
+// component because the form starts fresh after each save.
+let waiting: File[] = [];
+
 /**
  * Add equipment from a photo of its nameplate: take the picture, the details
  * are read off it, check them against the photo, save, move to the next unit.
  */
 export function NameplateScan({ locations, maps, lastLocation, ai, trades = ASSET_CATEGORIES }: { locations: LocationOption[]; maps: MapChoice[]; lastLocation: string; ai: boolean; trades?: string[] }) {
   const input = useRef<HTMLInputElement>(null);
+  const upload = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [read, setRead] = useState<Read | null>(null);
+  const [left, setLeft] = useState(0);
 
-  async function onPhoto() {
-    const file = input.current?.files?.[0];
-    if (!file) return;
+  // after a save, carry straight on with the next uploaded photo
+  useEffect(() => {
+    if (waiting.length) void start(waiting.shift());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function takeWaiting() {
+    const file = waiting.shift();
+    setLeft(waiting.length);
+    return file;
+  }
+
+  function onPick(from: HTMLInputElement | null) {
+    const files = Array.from(from?.files ?? []).filter((f) => f.type.startsWith("image/")).slice(0, 40);
+    if (from) from.value = "";
+    if (!files.length) return;
+    waiting = files.slice(1);
+    void start(files[0]);
+  }
+
+  async function start(file: File | undefined) {
+    setLeft(waiting.length);
+    if (!file) {
+      setRead(null);
+      return;
+    }
     setBusy(true);
     setError(null);
     setRead(null);
@@ -42,23 +71,36 @@ export function NameplateScan({ locations, maps, lastLocation, ai, trades = ASSE
       setError("The photo didn't upload. Check your signal and try again.");
     }
     setBusy(false);
-    if (input.current) input.current.value = "";
   }
 
   const f = read?.fields;
 
   return (
     <div className="space-y-4">
-      <input ref={input} type="file" accept="image/*" capture="environment" onChange={onPhoto} className="sr-only" aria-label="Nameplate photo" />
+      <input ref={input} type="file" accept="image/*" capture="environment" onChange={() => onPick(input.current)} className="sr-only" aria-label="Nameplate photo" />
+      <input ref={upload} type="file" accept="image/*" multiple onChange={() => onPick(upload.current)} className="sr-only" aria-label="Upload nameplate photos" />
       {!read && (
         <div className="text-center">
           <button type="button" disabled={busy} onClick={() => input.current?.click()} className={`${buttonClass} w-full !py-4 !text-base sm:w-auto sm:!px-10`}>
             {busy ? (ai ? "Reading the nameplate…" : "Uploading…") : "Take a photo of the nameplate"}
           </button>
+          <button type="button" disabled={busy} data-upload-plates onClick={() => upload.current?.click()} className={`${secondaryButtonClass} mt-3 w-full sm:ml-3 sm:mt-0 sm:w-auto`}>
+            Upload photos you already took
+          </button>
+          <p className="mt-2 text-sm text-slate-500">
+            Choose as many as you like and go through them one at a time.
+          </p>
           <p className="mt-2 text-sm text-slate-500">
             Get close, hold the phone straight on, and avoid glare. {ai ? "The make, model, serial number and age are filled in for you to check." : "The photo is kept with the asset; you type the details in."}
           </p>
         </div>
+      )}
+      {!read && !busy && left > 0 && (
+        <p className="text-center">
+          <button type="button" data-next-waiting onClick={() => start(waiting.shift())} className={secondaryButtonClass}>
+            Go on to the next photo ({left} waiting)
+          </button>
+        </p>
       )}
       {error && (
         <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
@@ -69,6 +111,11 @@ export function NameplateScan({ locations, maps, lastLocation, ai, trades = ASSE
       {read && (
         <ActionForm action={saveAsset.bind(null, null)} className="space-y-4">
           <input type="hidden" name="scanPhoto" value={read.photo} />
+          {left > 0 && (
+            <p role="status" data-waiting className="rounded-lg bg-slate-100 px-3 py-2 text-sm font-medium text-slate-700">
+              {left} more {left === 1 ? "photo" : "photos"} waiting. Save this one and the next opens by itself.
+            </p>
+          )}
           <a href={`/files/${read.photo}`} target="_blank" rel="noreferrer" className="block">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={`/files/${read.photo}`} alt="The nameplate photo" className="max-h-80 w-full rounded-lg border border-slate-200 bg-slate-100 object-contain" />
@@ -140,12 +187,18 @@ export function NameplateScan({ locations, maps, lastLocation, ai, trades = ASSE
               const { category: _category, ...values } = r.fields ?? { category: "" };
               return { photo: r.photo, unsure: r.unsure, message: r.message, values };
             }}
+            waiting={left}
+            takeWaiting={takeWaiting}
           />
           {maps.length > 0 && <PinPicker maps={maps} />}
           <div className="flex flex-wrap gap-3">
             <button type="submit" name="next" value="scan" className={buttonClass}>Save and scan the next one</button>
             <Submit variant="secondary">Save and open it</Submit>
-            <button type="button" onClick={() => setRead(null)} className={`${secondaryButtonClass} !border-transparent !shadow-none`}>Retake photo</button>
+            {left > 0 ? (
+              <button type="button" data-skip-photo onClick={() => start(waiting.shift())} className={`${secondaryButtonClass} !border-transparent !shadow-none`}>Skip this photo</button>
+            ) : (
+              <button type="button" onClick={() => setRead(null)} className={`${secondaryButtonClass} !border-transparent !shadow-none`}>Retake photo</button>
+            )}
           </div>
         </ActionForm>
       )}
