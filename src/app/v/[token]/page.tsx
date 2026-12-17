@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
-import { vendorAccept, vendorComplete, vendorDecline } from "@/app/actions/vendor-portal";
+import { vendorAccept, vendorAddTech, vendorComplete, vendorDecline } from "@/app/actions/vendor-portal";
+import { showPhone } from "@/lib/brief-rules";
+import { techsFor } from "@/lib/job-techs";
 import { ActionForm, Submit } from "@/components/action-form";
 import { fileInputClass } from "@/components/documents-card";
 import { PhotoInput } from "@/components/photo-input";
@@ -21,6 +23,7 @@ export default async function VendorJobPage({ params }: { params: Promise<{ toke
   const closed = wo.status === "done" || wo.status === "cancelled";
   const today = todayIn(org.timezone);
   const listToken = await ensureListToken(vendor);
+  const techs = await techsFor(wo.id);
 
   return (
     <main className="mx-auto w-full max-w-lg px-4 py-8">
@@ -119,6 +122,46 @@ export default async function VendorJobPage({ params }: { params: Promise<{ toke
             </ActionForm>
           </Card>
         </>
+      )}
+
+      {!closed && wo.vendorStatus === "accepted" && (
+        <Card className="mt-5 p-5">
+          <div id="who" data-who>
+            <h2 className="font-semibold">Who else needs this to do the job?</h2>
+            <p className="mt-1 text-sm text-slate-600">
+              Add the technician who will be there. We&apos;ll send them the job details and ask them for pictures when the work is done.
+              Their link can&apos;t reschedule or close the job.
+            </p>
+            {techs.length > 0 && (
+              <ul className="mt-3 divide-y divide-slate-100 border-y border-slate-100 text-sm">
+                {techs.map((t) => (
+                  <li key={t.id} className="py-2" data-tech={t.name}>
+                    <span className="font-medium text-slate-900">{t.name}</span>
+                    <span className="text-slate-600"> · {[t.phone ? showPhone(t.phone.slice(1)) : null, t.email].filter(Boolean).join(" · ")} · has the details</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <ActionForm action={vendorAddTech.bind(null, token)} className="mt-3 space-y-3">
+              <Field label="Name">
+                <input name="name" maxLength={80} required autoComplete="off" className={inputClass} />
+              </Field>
+              <div className="grid gap-3 sm:grid-cols-2 [&>*]:min-w-0">
+                <Field label="Mobile number">
+                  <input name="phone" type="tel" inputMode="tel" autoComplete="off" placeholder="(956) 555-0100" className={inputClass} />
+                </Field>
+                <Field label="Email (optional)">
+                  <input name="email" type="email" autoComplete="off" className={inputClass} />
+                </Field>
+              </div>
+              <label className="flex items-start gap-2 text-sm text-slate-700">
+                <input type="checkbox" name="agreed" className="mt-0.5 h-4 w-4 rounded border-slate-300" />
+                <span>They agreed to get a text about this job. Message and data rates may apply; they can reply STOP at any time.</span>
+              </label>
+              <Submit variant="secondary" className="w-full">Send them the job</Submit>
+            </ActionForm>
+          </div>
+        </Card>
       )}
 
       {!closed && wo.vendorStatus === "accepted" && (

@@ -35,6 +35,9 @@ export async function reminderMessage(org: Organization, wo: WorkOrder, base: st
           .join("\n")}`
       : null,
     wo.vendorToken && base ? `Details and photos:\n${vendorLink(base, wo.vendorToken)}` : null,
+    wo.vendorToken && base
+      ? "Who else needs this to do the job? Open the link above and add the technician who will be there, with their mobile number or email. We'll send them the details and ask for pictures when the work is done."
+      : null,
     listToken && base ? `Your full list with the map:\n${visitLink(base, listToken)}` : null,
   ];
   return { subject: `Reminder from ${org.name}: ${wo.title}`, text: lines.filter(Boolean).join("\n\n"), focusCount: items.length };

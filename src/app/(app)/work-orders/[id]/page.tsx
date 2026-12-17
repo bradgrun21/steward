@@ -10,6 +10,8 @@ import { Card, Detail, Field, PageHeader, PriorityBadge, StatusBadge, inputClass
 import { getDb, schema } from "@/db";
 import { ApprovalCard, PriceGuide } from "@/components/approval-card";
 import { DispatchCard } from "@/components/dispatch-card";
+import { prettyPhone } from "@/lib/inbox";
+import { techsFor } from "@/lib/job-techs";
 import { DocumentsCard } from "@/components/documents-card";
 import { FocusCard } from "@/components/focus-card";
 import { reporterToText } from "@/lib/done-text";
@@ -102,6 +104,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
       : undefined;
   const pinnedOn = maps.find((m) => m.id === wo.pinMapId);
   const pending = wo.approvalStatus === "pending" && active;
+  const techs = await techsFor(wo.id);
   const [waitingOn, visitTasks] = await Promise.all([
     visitFor(wo.id),
     active && !wo.pmTaskId
@@ -187,6 +190,23 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
             <ApprovalCard org={org} wo={wo} history={history} options={vendorOptions} admin={user.role === "admin"} />
           ) : (
             <DispatchCard org={org} wo={wo} vendor={vendor} options={vendorOptions} base={base} emailOn={emailConfigured()} textOn={smsConfigured()} />
+          )}
+          {techs.length > 0 && (
+            <Card className="p-5">
+              <div data-techs>
+                <h2 className="font-semibold text-slate-900">Technician on this job</h2>
+                <ul className="mt-2 space-y-1 text-sm text-slate-700">
+                  {techs.map((t) => (
+                    <li key={t.id}>
+                      <span className="font-medium text-slate-900">{t.name}</span>
+                      {t.phone && <> · <a href={`tel:+${t.phone}`} className="text-brand hover:underline">{prettyPhone(t.phone)}</a></>}
+                      {t.email && <> · {t.email}</>}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-xs text-slate-500">Listed by the vendor. They were sent the details and asked for pictures when the work is done.</p>
+              </div>
+            </Card>
           )}
           {!pending && active && wo.invoiceAmount === null && history && (
             <Card className="p-5">

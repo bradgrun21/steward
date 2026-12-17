@@ -4,12 +4,12 @@
 
 export const FOOTER = "Reply STOP to opt out, HELP for help.";
 
-export type TemplateKey = "dispatch" | "reminder" | "opened" | "openedWaiting" | "photos" | "added" | "hello" | "askName" | "gotName" | "addedAskName" | "openedAskPlace" | "gotNameAskPlace" | "gotPlace" | "done";
+export type TemplateKey = "dispatch" | "reminder" | "opened" | "openedWaiting" | "photos" | "added" | "hello" | "askName" | "gotName" | "addedAskName" | "openedAskPlace" | "gotNameAskPlace" | "gotPlace" | "done" | "technician";
 
 export type Template = {
   key: TemplateKey;
   label: string;
-  to: "Vendors" | "Staff" | "Anyone who texts in" | "People not in your contacts";
+  to: "Vendors" | "Technicians" | "Staff" | "Anyone who texts in" | "People not in your contacts";
   when: string;
   text: string;
   /** the blanks Steward fills in, with what each stands for and a sample */
@@ -39,9 +39,25 @@ export const TEMPLATES: Template[] = [
     label: "Reminder",
     to: "Vendors",
     when: "Sent before a scheduled job, or when you press Send reminder.",
-    text: "Reminder, work order #{number} {when}. Details: {link}.",
+    text: "Reminder, work order #{number} {when}. Details, and where to add the technician who needs them: {link}.",
     fields: [number, { name: "when", means: "when it is scheduled", sample: "is scheduled for Tue, Jan 5 at 9:00 AM" }, link],
     required: ["number"],
+    footer: true,
+  },
+  {
+    key: "technician",
+    label: "Job details for the technician",
+    to: "Technicians",
+    when: "Sent when a vendor lists the person who will do the work.",
+    text: "{vendor} listed you for work order #{number}. Where: {place}. When: {when}. Details: {link}. When the work is done, reply to this text with pictures.",
+    fields: [
+      { name: "vendor", means: "the vendor's company name", sample: "Valley Air" },
+      number,
+      { name: "place", means: "the building or room", sample: "Worship Center" },
+      { name: "when", means: "when it is scheduled", sample: "Jan 5, 2027 at 9:00 AM" },
+      link,
+    ],
+    required: ["number", "link"],
     footer: true,
   },
   {

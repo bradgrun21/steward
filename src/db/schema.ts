@@ -903,6 +903,31 @@ export type MapMarker = typeof mapMarkers.$inferSelect;
 export type SiteMap = typeof siteMaps.$inferSelect;
 export type Invite = typeof invites.$inferSelect;
 
+// The people a vendor says need a job's details: the technician who will be on
+// site. Each gets their own link, which shows the job and takes photos but
+// cannot accept, reschedule or close it.
+export const jobTechs = pgTable(
+  "job_techs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    workOrderId: uuid("work_order_id")
+      .notNull()
+      .references(() => workOrders.id, { onDelete: "cascade" }),
+    vendorId: uuid("vendor_id").references(() => vendors.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    phone: text("phone"), // digits only, with the country code
+    email: text("email"),
+    token: text("token").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("job_techs_wo_idx").on(t.workOrderId), index("job_techs_phone_idx").on(t.phone), uniqueIndex("job_techs_token_idx").on(t.token)],
+);
+
+export type JobTech = typeof jobTechs.$inferSelect;
+
 // Every text message sent or received, kept so the Messages screen can show
 // each conversation. `phone` is digits with the country code ("19565550100").
 export const smsMessages = pgTable(

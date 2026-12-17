@@ -246,6 +246,13 @@
       "when": 1797509195083,
       "tag": "0034_brief",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797510136359,
+      "tag": "0035_job_techs",
+      "breakpoints": true
     }
   ]
 }

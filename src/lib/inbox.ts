@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull } from "drizzle-orm";
 import { getDb, schema } from "@/db";
+import { techByPhone } from "./job-techs";
 import type { User, Vendor } from "@/db/schema";
 import { LEGAL } from "./legal";
 import { FOOTER, TEMPLATES, senderName, templateText, type TemplateKey } from "./sms-templates";
@@ -118,6 +119,9 @@ export async function receiveText(params: Record<string, string>, base: string):
   }
   const sender = await whoTexted(number);
   if (!sender) return null;
+  // a technician a vendor listed on a job: what they text back belongs to that job
+  const tech = sender.kind === "other" ? await techByPhone(number.slice(1)) : null;
+  if (tech) sender.orgId = tech.wo.orgId;
   let body = (params.Body ?? "").trim().slice(0, 4000);
   // a text started from a room's sign carries that room's code. It says which
   // room, and for a number that isn't on file, whose building it is.
@@ -154,6 +158,19 @@ export async function receiveText(params: Record<string, string>, base: string):
   if (KEYWORDS.has(word) && !photos.length) {
     await keep();
     return null;
+  }
+
+  if (tech) {
+    await keep({ workOrderId: tech.wo.id });
+    if (!body && !photos.length) return null;
+    if (photos.length) await db.update(workOrders).set({ photos: [...tech.wo.photos, ...photos] }).where(eq(workOrders.id, tech.wo.id));
+    const what = [photos.length ? `${photos.length} photo${photos.length === 1 ? "" : "s"}` : null, body ? `"${body.slice(0, 500)}"` : null].filter(Boolean).join(" with ");
+    await db.insert(workOrderEvents).values({ orgId: sender.orgId, workOrderId: tech.wo.id, userId: null, type: "vendor", body: `${tech.tech.name}, the technician, texted ${what}` });
+    if (!photos.length) return null;
+    const [org] = await db.select({ smsName: schema.organizations.smsName, smsTemplates: schema.organizations.smsTemplates }).from(schema.organizations).where(eq(schema.organizations.id, sender.orgId));
+    const thanks = `${senderName(org, LEGAL.brand)}: Thank you. ${photos.length === 1 ? "The picture was" : `${photos.length} pictures were`} added to work order #${tech.wo.number}.`;
+    await logSms({ orgId: sender.orgId, direction: "out", phone, body: thanks, workOrderId: tech.wo.id });
+    return thanks;
   }
 
   if (sender.kind === "vendor") {

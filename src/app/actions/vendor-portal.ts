@@ -9,8 +9,10 @@ import { formatSchedule } from "@/lib/dates";
 import { cents, rateLimited, str, type ActionState } from "@/lib/form";
 import { notifyStaff } from "@/lib/notify";
 import { saveDocument, savePhotos, type StoredFile } from "@/lib/uploads";
+import { MAX_TECHS, loadTechJob, newTechToken, shareWithTech, techsFor } from "@/lib/job-techs";
+import { parseEmails, parsePhones, showPhone } from "@/lib/brief-rules";
 
-const { workOrders, workOrderEvents, vendors, documents } = schema;
+const { workOrders, workOrderEvents, vendors, documents, jobTechs, organizations } = schema;
 
 // These actions are used by vendors, who have no login. The secret token in
 // their link is the only credential, and it is tied to one work order.
@@ -116,4 +118,69 @@ export async function vendorComplete(token: string, _prev: ActionState, fd: Form
   );
   if (amount !== null) await checkBill(row.wo.orgId, row.wo.id);
   return { ok: "Thank you. The facilities team will review and close the job." };
+}
+
+/**
+ * The vendor names someone else who needs the job: the technician who will be
+ * there. That person is sent the details with their own link, and asked for
+ * pictures when the work is done.
+ */
+export async function vendorAddTech(token: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  if (await rateLimited("vendor-tech", 15, 60 * 60 * 1000)) return { error: "Too many attempts. Try again later." };
+  const row = await load(token);
+  if (!row) return CLOSED;
+  const name = str(fd, "name", 80);
+  if (!name) return { error: "Enter their name." };
+  const phoneText = str(fd, "phone", 40);
+  const emailText = str(fd, "email", 200);
+  const { phones, bad } = parsePhones(phoneText);
+  if (bad.length || phones.length > 1) return { error: "Enter one 10-digit US mobile number." };
+  const mail = parseEmails(emailText);
+  if (mail.bad.length || mail.emails.length > 1) return { error: "That email address doesn't look right." };
+  if (!phones.length && !mail.emails.length) return { error: "Enter a mobile number or an email address, so we can send them the details." };
+  // texts only go to people who agreed: the vendor confirms that for their own technician
+  if (phones.length && fd.get("agreed") !== "on") return { error: "Tick the box to confirm they agreed to get a text about this job." };
+  const phone = phones[0] ? `1${phones[0]}` : null;
+  const have = await techsFor(row.wo.id);
+  if (have.length >= MAX_TECHS) return { error: `Up to ${MAX_TECHS} people per job.` };
+  if (have.some((t) => (phone && t.phone === phone) || (mail.emails[0] && t.email === mail.emails[0]))) return { error: "They already have this job." };
+  const db = await getDb();
+  const [org] = await db.select().from(organizations).where(eq(organizations.id, row.wo.orgId));
+  const [tech] = await db
+    .insert(jobTechs)
+    .values({ orgId: row.wo.orgId, workOrderId: row.wo.id, vendorId: row.vendor.id, name, phone, email: mail.emails[0] ?? null, token: newTechToken() })
+    .returning();
+  const sent = await shareWithTech(org, row.wo, row.vendor, tech, await baseUrl());
+  const how = [sent.texted ? "texted" : null, sent.emailed ? "emailed" : null].filter(Boolean).join(" and ");
+  const reach = [phone ? showPhone(phone.slice(1)) : null, tech.email].filter(Boolean).join(", ");
+  await record(
+    row.wo,
+    `${row.vendor.name} listed ${name} (${reach}) as the technician. ${how ? `The job details were ${how} to them, with a request for pictures when the work is done.` : `The details could not be sent${sent.reason ? `: ${sent.reason}` : "."}`}`,
+    "technician listed by vendor",
+  );
+  if (!how) return { error: `${name} was saved, but the details could not be sent${sent.reason ? `: ${sent.reason}` : "."} Please pass them along yourself.` };
+  return { ok: `Sent to ${name}. They have the details and were asked to send pictures when the work is done.` };
+}
+
+/** Photos of the finished work, added by the technician from their own link. */
+export async function techAddPhotos(token: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  if (await rateLimited("tech", 30, 60 * 60 * 1000)) return { error: "Too many attempts. Try again later." };
+  const job = await loadTechJob(token);
+  if (!job) return CLOSED;
+  let photos: string[];
+  try {
+    photos = await savePhotos(job.wo.orgId, fd.getAll("photos"), 8);
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+  const note = str(fd, "note", 1000);
+  if (!photos.length && !note) return { error: "Add at least one picture." };
+  const db = await getDb();
+  await db.update(workOrders).set({ photos: [...job.wo.photos, ...photos] }).where(eq(workOrders.id, job.wo.id));
+  const what = [photos.length ? `${photos.length} photo${photos.length === 1 ? "" : "s"}` : null, note ? `"${note}"` : null].filter(Boolean).join(" with ");
+  const body = `${job.tech.name}${job.vendor ? ` (${job.vendor.name})` : ""} sent ${what}`;
+  await db.insert(workOrderEvents).values({ orgId: job.wo.orgId, workOrderId: job.wo.id, type: "vendor", body });
+  await notifyStaff(job.wo.orgId, job.wo.assignedToId, `#${job.wo.number} pictures from the technician`, `${body}\n\n${await baseUrl()}/work-orders/${job.wo.id}`);
+  revalidatePath(`/t/${token}`);
+  return { ok: "Thank you. The pictures were added to the job." };
 }
