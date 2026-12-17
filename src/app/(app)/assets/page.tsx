@@ -90,8 +90,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
               <Link href="/map?type=asset" data-on-map className={secondaryButtonClass}>View on map</Link>
             )}
             <Link href="/assets/labels" className={secondaryButtonClass}>Print QR labels</Link>
-            <Link href="/assets/new" className={secondaryButtonClass}>Add asset</Link>
-            <Link href="/assets/scan" className={buttonClass}>Scan a nameplate</Link>
+            <Link href={`/assets/new${at ? `?at=${at}` : ""}`} data-add-equipment className={buttonClass}>Add equipment</Link>
           </>
         }
       />
@@ -102,9 +101,6 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
             <span key={k.id} className="flex items-center gap-2">
               <Link href={kind === k.id ? "/assets" : `/assets?kind=${k.id}`} data-kind-chip={k.id} className={`font-medium hover:underline ${kind === k.id ? "text-slate-900 underline" : "text-brand"}`}>
                 {k.plural} ({n})
-              </Link>
-              <Link href={`/assets/quick?kind=${k.id}${at ? `&at=${at}` : ""}`} data-quick-add={k.id} className="rounded-md border border-slate-300 px-2 py-0.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-                Add from a photo
               </Link>
             </span>
           );

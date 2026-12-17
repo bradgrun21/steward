@@ -157,11 +157,10 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
             )}
           </Card>
 
-          {(waitingOn || (active && !wo.pmTaskId)) && (
-            <VisitCard workOrderId={wo.id} tasks={visitTasks} waiting={waitingOn ? { task: waitingOn.task, done: waitingOn.focus.done } : null} />
-          )}
+          {waitingOn && <VisitCard workOrderId={wo.id} tasks={visitTasks} waiting={{ task: waitingOn.task, done: waitingOn.focus.done }} />}
 
-          {(active || focus.length > 0) && (
+          {/* a request waiting on a visit is itself a focus item there, so its own list only shows if it has one */}
+          {((active && !waitingOn) || focus.length > 0) && (
             <FocusCard
               target="workOrder"
               id={wo.id}
@@ -181,6 +180,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                   </Submit>
                 </ActionForm>
               )}
+              {active && !waitingOn && !wo.pmTaskId && <VisitCard workOrderId={wo.id} tasks={visitTasks} waiting={null} />}
             </FocusCard>
           )}
 

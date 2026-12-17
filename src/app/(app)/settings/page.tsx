@@ -1,4 +1,5 @@
 import { and, asc, eq, gt, isNull } from "drizzle-orm";
+import { EXTRAS } from "@/lib/tabs";
 import QRCode from "qrcode";
 import { invite, revokeInvite } from "@/app/actions/access";
 import { addTrade, backupNow, changePassword, removeTrade, saveMyPhone, setMemberActive, updateOrg } from "@/app/actions/settings";
@@ -87,6 +88,19 @@ export default async function SettingsPage() {
                   </span>
                 </span>
               </label>
+              <fieldset data-extras>
+                <legend className="text-sm font-medium text-slate-900">Extra screens</legend>
+                <p className="text-xs text-slate-500">Off until you need them. Switching one off hides the screen; nothing is deleted.</p>
+                {EXTRAS.map((e) => (
+                  <label key={e.key} className="mt-2 flex items-start gap-2 text-sm text-slate-700">
+                    <input type="checkbox" name="extra" value={e.key} defaultChecked={(org.extras ?? []).includes(e.key)} className="mt-0.5 h-4 w-4 rounded border-slate-300" />
+                    <span>
+                      <span className="font-medium">{e.label}</span>
+                      <span className="block text-xs text-slate-500">{e.hint}</span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
               <Field label="Default not-to-exceed ($)" hint="The spending limit placed on each job sent to a vendor.">
                 <input name="defaultNte" inputMode="numeric" defaultValue={org.defaultNte ?? ""} className={inputClass} />
               </Field>

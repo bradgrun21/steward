@@ -1,5 +1,6 @@
 "use server";
 
+import { EXTRAS } from "@/lib/tabs";
 import bcrypt from "bcryptjs";
 import { sendSms, toE164, WELCOME_SMS } from "@/lib/sms";
 import { and, count, eq, ne, sql } from "drizzle-orm";
@@ -55,7 +56,14 @@ export async function updateOrg(_prev: ActionState, fd: FormData): Promise<Actio
   const db = await getDb();
   await db
     .update(organizations)
-    .set({ name, timezone, autoDispatch: fd.get("autoDispatch") === "on", requireApproval: fd.get("requireApproval") === "on", defaultNte: int(fd, "defaultNte") })
+    .set({
+      name,
+      timezone,
+      autoDispatch: fd.get("autoDispatch") === "on",
+      requireApproval: fd.get("requireApproval") === "on",
+      defaultNte: int(fd, "defaultNte"),
+      extras: EXTRAS.map((e) => e.key).filter((k) => fd.getAll("extra").includes(k)),
+    })
     .where(eq(organizations.id, org.id));
   revalidatePath("/", "layout");
   return { ok: "Saved" };

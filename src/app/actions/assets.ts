@@ -83,7 +83,7 @@ export async function saveAsset(id: string | null, _prev: ActionState, fd: FormD
     assetId = row.id;
   }
   revalidatePath("/", "layout");
-  redirect(str(fd, "next") === "scan" ? `/assets/scan?saved=${assetId}` : `/assets/${assetId}`);
+  redirect(str(fd, "next") === "scan" ? `/assets/new?saved=${assetId}` : `/assets/${assetId}`);
 }
 
 /** Gives every unit with no expected life a typical figure for its kind. Units that already have one are left alone. */

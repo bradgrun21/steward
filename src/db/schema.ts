@@ -39,6 +39,8 @@ export const organizations = pgTable("organizations", {
   // the secret part of this organisation's address for forwarding invoices by email
   billsToken: text("bills_token").unique(),
   customTrades: jsonb("custom_trades").$type<string[]>().notNull().default([]),
+  // screens most clients never need (thermostats, utilities), switched on per organisation
+  extras: jsonb("extras").$type<string[]>().notNull().default([]),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

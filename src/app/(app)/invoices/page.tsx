@@ -37,11 +37,8 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
         action={
           user.role === "admin" && (
             <div className="flex flex-wrap gap-2">
-              <Link href="/invoices/upload" className={buttonClass}>
-                Upload invoices
-              </Link>
-              <Link href="/invoices/import" className={secondaryButtonClass}>
-                Import from a spreadsheet
+              <Link href="/invoices/upload" data-add-invoices className={buttonClass}>
+                Add invoices
               </Link>
             </div>
           )

@@ -23,12 +23,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const tabs = navFor({ hidden, siteAdmin });
   const links = [
     { href: "/settings", label: admin ? "Settings and team" : "Settings" },
-    ...(siteAdmin
-      ? [
-          { href: "/setup", label: "Setup walk" },
-          { href: "/clients", label: "Clients" },
-        ]
-      : []),
+    ...(siteAdmin ? [{ href: "/clients", label: "Clients" }] : []),
   ];
   return (
     <div className="min-h-screen">

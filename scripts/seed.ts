@@ -19,7 +19,7 @@ async function main() {
   const today = todayIn(tz);
   const [org] = await db
     .insert(organizations)
-    .values({ name: "Demo Community Church", slug: "demo", timezone: tz, requireApproval: true, defaultNte: 500 })
+    .values({ name: "Demo Community Church", slug: "demo", timezone: tz, requireApproval: true, defaultNte: 500, extras: ["thermostats", "utilities"] })
     .returning();
   const hash = await bcrypt.hash("demo-password", 11);
   const [admin, tech] = await db

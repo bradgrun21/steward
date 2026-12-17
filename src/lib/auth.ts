@@ -6,7 +6,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Organization, User } from "@/db/schema";
 import { appSecret } from "./app-secret";
-import { cleanTabs, type TabKey } from "./tabs";
+import { cleanTabs, extrasOff, type TabKey } from "./tabs";
 
 const COOKIE = "steward_session";
 const MAX_AGE = 60 * 60 * 24 * 30; // 30 days
@@ -47,7 +47,7 @@ export type Session = {
   siteAdmin: boolean;
   /** Set while the site administrator has another client open: their own organisation. */
   home: Organization | null;
-  /** Screens this person may not open. Always empty for admins. */
+  /** Screens this person may not open. For admins, only the extras the organisation hasn't switched on. */
   hidden: TabKey[];
 };
 
@@ -86,11 +86,11 @@ export const getSession = cache(async (): Promise<Session | null> => {
     const user: User = { ...row.user, role: "admin" };
     if (acting && acting !== row.org.id) {
       const [client] = await db.select().from(schema.organizations).where(eq(schema.organizations.id, acting)).limit(1);
-      if (client) return { user: { ...user, orgId: client.id }, org: client, siteAdmin, home: row.org, hidden: [] };
+      if (client) return { user: { ...user, orgId: client.id }, org: client, siteAdmin, home: row.org, hidden: extrasOff(client) };
     }
-    return { user, org: row.org, siteAdmin, home: null, hidden: [] };
+    return { user, org: row.org, siteAdmin, home: null, hidden: extrasOff(row.org) };
   }
-  const hidden = row.user.role === "staff" ? cleanTabs(row.user.hiddenTabs) : [];
+  const hidden = [...new Set([...(row.user.role === "staff" ? cleanTabs(row.user.hiddenTabs) : []), ...extrasOff(row.org)])];
   return { user: row.user, org: row.org, siteAdmin: false, home: null, hidden };
 });
 

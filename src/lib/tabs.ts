@@ -20,6 +20,17 @@ export const TABS = [
 
 export type TabKey = (typeof TABS)[number]["key"];
 
+/** Screens that stay off for an organisation until an admin switches them on in Settings. */
+export const EXTRAS: { key: TabKey; label: string; hint: string }[] = [
+  { key: "thermostats", label: "Thermostats", hint: "Connected thermostats, their readings and alerts." },
+  { key: "utilities", label: "Utilities", hint: "Electric, water and gas bills, with usage tracked over time." },
+];
+
+/** The extra screens this organisation has not switched on. Hidden for everyone, admins included. */
+export function extrasOff(org: { extras?: string[] | null }): TabKey[] {
+  return EXTRAS.map((e) => e.key).filter((k) => !(org.extras ?? []).includes(k));
+}
+
 const KEYS = new Set<string>(TABS.map((t) => t.key));
 
 /** Keeps only real tab names, so a stored list can never hide something unexpected. */

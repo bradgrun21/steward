@@ -79,26 +79,25 @@ export function VisitCard({
     );
   }
   if (!tasks.length) return null;
+  // sits at the foot of the work order's focus items card, not in a card of its own
   return (
-    <div data-visit-add>
-      <Card className="p-5">
-        <h2 className="font-semibold text-slate-900">
-          Add to a recurring visit
-        </h2>
-        <p className="mt-1 text-sm text-slate-500">
-          Doesn&apos;t need its own trip? Put it on a visit that&apos;s already
-          coming. The vendor sees it with the photos, and this closes when
-          it&apos;s checked off.
-        </p>
-        <ActionForm
-          action={addToVisit}
-          className="mt-3 flex flex-wrap items-center gap-3"
-        >
-          <input type="hidden" name="wo" value={workOrderId} />
-          <VisitSelect tasks={tasks} />
-          <Submit variant="secondary">Add to this visit</Submit>
-        </ActionForm>
-      </Card>
+    <div data-visit-add className="mt-4 border-t border-slate-100 pt-3">
+      <h3 className="text-sm font-semibold text-slate-900">
+        Or put the whole request on a recurring visit
+      </h3>
+      <p className="mt-0.5 text-sm text-slate-500">
+        Doesn&apos;t need its own trip? The vendor sees it with the photos on a
+        visit that&apos;s already coming, and this closes when it&apos;s
+        checked off.
+      </p>
+      <ActionForm
+        action={addToVisit}
+        className="mt-2 flex flex-wrap items-center gap-3"
+      >
+        <input type="hidden" name="wo" value={workOrderId} />
+        <VisitSelect tasks={tasks} />
+        <Submit variant="secondary">Add to this visit</Submit>
+      </ActionForm>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { and, asc, eq } from "drizzle-orm";
 import type { BillRow } from "@/app/actions/invoice-upload";
 import { InvoiceBulk } from "@/components/invoice-bulk";
@@ -13,7 +14,7 @@ import { Card } from "@/components/ui";
 import { formatDateTime } from "@/lib/dates";
 import { billsAddress, waitingFiles } from "@/lib/inbound";
 
-export const metadata = { title: "Upload invoices" };
+export const metadata = { title: "Add invoices" };
 
 export default async function UploadInvoices() {
   const { org } = await requireAdmin();
@@ -38,8 +39,8 @@ export default async function UploadInvoices() {
   return (
     <>
       <PageHeader
-        title="Upload invoices"
-        subtitle="Add a stack of bills at once. Each one is kept as soon as it uploads, so you can leave and come back to finish checking them."
+        title="Add invoices"
+        subtitle="Upload a stack of bills, forward them by email, or bring in a spreadsheet of old ones. Each one is kept as soon as it uploads, so you can leave and come back to finish checking them."
         back={{ href: "/invoices", label: "Invoices" }}
       />
       {address && (
@@ -56,6 +57,13 @@ export default async function UploadInvoices() {
           </Card>
         </div>
       )}
+      <p className="mb-4 text-sm text-slate-600" data-import-link>
+        Have past invoices in a spreadsheet?{" "}
+        <Link href="/invoices/import" className="font-semibold text-brand hover:underline">
+          Import them all at once
+        </Link>
+        .
+      </p>
       <InvoiceBulk drafts={drafts.map((d) => ({ id: d.id, storedName: d.storedName, filename: d.filename, message: d.message, inboundId: d.inboundId, row: d.row as unknown as BillRow }))} emailed={emailed.map((f) => ({ id: f.id, filename: f.filename, from: f.fromEmail, subject: f.subject, received: formatDateTime(f.createdAt, org.timezone) }))} trades={tradesFor(org)} targets={targets} vendors={vendors.map((v) => v.name)} assets={units} ai={aiConfigured()} />
     </>
   );
