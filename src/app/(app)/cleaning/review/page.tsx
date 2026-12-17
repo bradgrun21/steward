@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { eq } from "drizzle-orm";
+import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { addCleanRoom, approveCleaning, setCleanRoom } from "@/app/actions/cleaning";
 import { ActionForm, Submit } from "@/components/action-form";
 import { CleaningWeeks } from "@/components/cleaning-weeks";
+import { MapPick } from "@/components/map-pick";
 import { RoomSearch } from "@/components/room-search";
 import { Card, Empty, PageHeader, Tag } from "@/components/ui";
 import { getDb, schema } from "@/db";
@@ -16,7 +17,7 @@ export const metadata = { title: "Review cleaning" };
 
 // Where an admin looks over the rooms Steward suggests for each day, adds or
 // removes rooms, and approves them before anything goes to the vendor.
-export default async function CleaningReviewPage({ searchParams }: { searchParams: Promise<{ week?: string; from?: string; weeks?: string }> }) {
+export default async function CleaningReviewPage({ searchParams }: { searchParams: Promise<{ week?: string; from?: string; weeks?: string; pick?: string }> }) {
   const { org } = await requireAdmin();
   const sp = await searchParams;
   const s = org.cleaning ?? {};
@@ -36,6 +37,15 @@ export default async function CleaningReviewPage({ searchParams }: { searchParam
     Promise.all(days.map((d) => dayPlan(org, d))),
     s.vendorId ? db.select({ name: schema.vendors.name }).from(schema.vendors).where(eq(schema.vendors.id, s.vendorId)) : Promise.resolve([]),
   ]);
+  // the floor plans with outlined rooms, for picking rooms by clicking the map
+  const pick = sp.pick && days.includes(sp.pick) ? sp.pick : null;
+  const [drawn, pictures] = pick
+    ? await Promise.all([
+        db.select({ id: schema.locations.id, name: schema.locations.name, mapId: schema.locations.areaMapId, area: schema.locations.area }).from(schema.locations).where(and(eq(schema.locations.orgId, org.id), isNotNull(schema.locations.areaMapId), isNotNull(schema.locations.area))),
+        db.select().from(schema.siteMaps).where(eq(schema.siteMaps.orgId, org.id)).orderBy(asc(schema.siteMaps.name)),
+      ])
+    : [[], []];
+  const pickHref = (day: string | null) => `${weekHref(monday)}${day ? `${weekHref(monday).includes("?") ? "&" : "?"}pick=${day}` : ""}#d-${day ?? pick}`;
   const waiting = plans.filter((p) => !p.approvedAt).length;
   const total = plans.reduce((n, p) => n + p.rooms.length, 0);
   const willEmail = !!s.weekly && !!vendor && s.weekRemindedFor === monday && s.weekSentFor !== monday;
@@ -103,6 +113,7 @@ export default async function CleaningReviewPage({ searchParams }: { searchParam
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-3">
+                      <Link href={pickHref(pick === p.day ? null : p.day)} scroll={false} data-pick-link className="text-sm font-medium text-brand hover:underline">{pick === p.day ? "Close map" : "Pick on map"}</Link>
                       {p.rooms.length > 0 && <Link href={`/cleaning?day=${p.day}#map`} data-view-map className="text-sm font-medium text-brand hover:underline">View map</Link>}
                       {p.approvedAt ? (
                         <span data-approved><Tag>Approved {formatDateTime(p.approvedAt, org.timezone)}</Tag></span>
@@ -149,6 +160,21 @@ export default async function CleaningReviewPage({ searchParams }: { searchParam
                           </li>
                         ))}
                       </ul>
+                    )}
+                    {pick === p.day && (
+                      <div className="mt-3 border-t border-slate-100 pt-3">
+                        {(() => {
+                          const on = new Set(p.rooms.map((r) => r.id));
+                          const maps = pictures
+                            .map((m) => ({ id: m.id, name: [m.name, m.floor].filter(Boolean).join(" · "), src: `/files/${m.image}`, areas: drawn.filter((r) => r.mapId === m.id).map((r) => ({ id: r.id, name: r.name, dots: r.area!, on: on.has(r.id) })) }))
+                            .filter((m) => m.areas.length);
+                          return maps.length ? (
+                            <MapPick day={p.day} maps={maps} />
+                          ) : (
+                            <p className="text-sm text-slate-600">No rooms are outlined on a map yet. <Link href="/map?type=rooms" className="font-medium text-brand hover:underline">Outline rooms on a floor plan</Link> and they can be picked here.</p>
+                          );
+                        })()}
+                      </div>
                     )}
                     <ActionForm action={addCleanRoom.bind(null, p.day)} key={p.rooms.length} className="mt-3 flex items-center gap-2 border-t border-slate-100 pt-3">
                       <RoomSearch places={free} label={`Add a room on ${dayLabel(p.day)}`} />

@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
 import { requireAdmin, requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
-import { DAYS_AHEAD, NOTICE_HOURS, SEND_HOURS, approveDays, changeCleaning, cleanFeedUrl, dayLabel, ensureDay, loadDay, sealFeed, sendDay, sendWeek, syncCalendar } from "@/lib/cleaning";
+import { DAYS_AHEAD, NOTICE_HOURS, SEND_HOURS, approveDays, changeCleaning, cleanFeedUrl, dayLabel, dayPlan, ensureDay, loadDay, sealFeed, sendDay, sendWeek, syncCalendar } from "@/lib/cleaning";
 import { addDays, isValidDate, todayIn } from "@/lib/dates";
 import { int, rateLimited, str, type ActionState } from "@/lib/form";
 import { parseAliases, plain } from "@/lib/room-match";
@@ -226,3 +226,19 @@ export async function approveCleaning(from: string, count: number, _prev: Action
   return { ok: "Approved, and the week ahead was emailed to the vendor." };
 }
 
+
+/** A click on a room on the map: adds it to the day if it isn't on the list, takes it off if it is. */
+export async function toggleCleanRoomOnMap(day: string, roomId: string): Promise<ActionState> {
+  const { org } = await requireAdmin();
+  if (!editable(day, org.timezone) || !UUID.test(roomId)) return { error: "That day can't be changed." };
+  const db = await getDb();
+  const [room] = await db.select({ id: locations.id }).from(locations).where(and(eq(locations.id, roomId), eq(locations.orgId, org.id)));
+  if (!room) return { error: "That room no longer exists." };
+  const on = (await dayPlan(org, day)).rooms.some((r) => r.id === roomId);
+  const row = await ensureDay(org.id, day);
+  if (on) await db.update(cleaningDays).set({ added: row.added.filter((id) => id !== roomId), removed: row.added.includes(roomId) ? row.removed : [...new Set([...row.removed, roomId])].slice(-300) }).where(eq(cleaningDays.id, row.id));
+  else await db.update(cleaningDays).set({ removed: row.removed.filter((id) => id !== roomId), added: row.removed.includes(roomId) ? row.added : [...new Set([...row.added, roomId])].slice(0, 100) }).where(eq(cleaningDays.id, row.id));
+  revalidatePath("/cleaning", "layout");
+  revalidatePath(`/c/${row.token}`);
+  return {};
+}
