@@ -981,6 +981,14 @@ export type CleaningSettings = {
   syncError?: string | null;
   daySentOn?: string;
   weekSentOn?: string;
+  /** an admin approves each day's rooms before anything goes to the vendor (on unless set false) */
+  review?: boolean;
+  /** the Monday of the week admins were last asked to review, reminded about, and that was sent */
+  weekAskedFor?: string;
+  weekRemindedFor?: string;
+  weekSentFor?: string;
+  /** the day admins were told today's list is waiting */
+  dayHeldOn?: string;
   /** fixes to remember: what an event's location says -> the rooms it means */
   learned?: Record<string, string[]>;
 };
@@ -1024,6 +1032,10 @@ export const cleaningDays = pgTable(
     day: date("day").notNull(),
     token: text("token").notNull(),
     done: jsonb("done").$type<string[]>().notNull().default([]),
+    // what staff changed before it went: rooms added by hand, and suggested rooms taken off
+    added: jsonb("added").$type<string[]>().notNull().default([]),
+    removed: jsonb("removed").$type<string[]>().notNull().default([]),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
     sentAt: timestamp("sent_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

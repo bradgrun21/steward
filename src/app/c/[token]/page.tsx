@@ -21,52 +21,61 @@ export default async function CleaningDayPage({ params }: { params: Promise<{ to
   const done = new Set(row.done);
   const left = plan.rooms.filter((r) => !done.has(r.id)).length;
   const today = todayIn(org.timezone);
+  // each map with its own rooms right under it; rooms not drawn on any map go last, by building
+  const onMap = new Set<string>();
+  const sections: { key: string; title: string; map: (typeof maps)[number] | null; rooms: typeof plan.rooms }[] = maps.map((m) => {
+    const rooms = plan.rooms.filter((r) => !onMap.has(r.id) && m.areas.some((a) => a.id === r.id));
+    for (const r of rooms) onMap.add(r.id);
+    return { key: m.map.id, title: [m.map.name, m.map.floor].filter(Boolean).join(" · "), map: m, rooms };
+  });
+  const rest = plan.rooms.filter((r) => notDrawn.includes(r.id));
+  for (const b of [...new Set(rest.map((r) => r.building ?? ""))]) {
+    sections.push({ key: `b-${b}`, title: `${b || "Other rooms"}${maps.length ? " · not on a map" : ""}`, map: null, rooms: rest.filter((r) => (r.building ?? "") === b) });
+  }
   return (
     <main className="mx-auto w-full max-w-2xl px-4 py-8">
       <p className="text-sm font-medium text-slate-500">{org.name} · Cleaning list</p>
       <h1 className="mt-1 text-2xl font-bold tracking-tight">{dayLabel(row.day, true)}</h1>
       <p className="mt-1 text-sm text-slate-600" data-clean-summary>
         {plan.rooms.length === 0
-          ? "No rooms are on the calendar for this day."
+          ? "No rooms to clean on this day."
           : left === 0
             ? `All ${plan.rooms.length} room${plan.rooms.length === 1 ? "" : "s"} ticked off. Thank you.`
             : `${plan.rooms.length} room${plan.rooms.length === 1 ? "" : "s"} to clean, ${left} left.`}
         {row.day > today && " The calendar can still change; this page always shows the latest."}
       </p>
 
-      {maps.map(({ map, areas }) => (
-        <Card key={map.id} className="mt-5 p-4">
-          <AreaMap
-            src={`/c/${token}/map/${map.image}`}
-            name={[map.name, map.floor].filter(Boolean).join(" · ")}
-            areas={areas.map((a) => ({ ...a, name: done.has(a.id) ? `✓ ${a.name}` : a.name, faint: done.has(a.id) })).sort((a, b) => Number(b.faint) - Number(a.faint))}
-          />
+      {sections.map((sec) => (
+        <Card key={sec.key} className="mt-5 p-4">
+          <div data-clean-section={sec.title}>
+            {sec.map ? (
+              <AreaMap
+                src={`/c/${token}/map/${sec.map.map.image}`}
+                name={sec.title}
+                areas={sec.map.areas.map((a) => ({ ...a, name: done.has(a.id) ? `✓ ${a.name}` : a.name, faint: done.has(a.id) })).sort((a, b) => Number(b.faint) - Number(a.faint))}
+              />
+            ) : (
+              <h2 className="px-1 text-sm font-semibold text-slate-900">{sec.title}</h2>
+            )}
+            <ul className="mt-2 divide-y divide-slate-100 border-t border-slate-100" data-clean-rooms>
+              {sec.rooms.map((r) => (
+                <li key={r.id} data-clean-room={r.name} className="flex items-start gap-3 px-1 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className={`font-semibold ${done.has(r.id) ? "text-slate-400 line-through" : "text-slate-900"}`}>{r.name}</p>
+                    <p className="text-sm text-slate-600">{[sec.map ? null : r.building, r.added ? null : r.freeFrom].filter(Boolean).join(" · ")}</p>
+                    {r.events.length > 0 && <p className="mt-0.5 text-xs text-slate-500">{r.events.map((e) => `${e.title} (${e.when})`).join("; ")}</p>}
+                  </div>
+                  <ActionForm action={toggleCleaned.bind(null, token, r.id)}>
+                    <Submit variant={done.has(r.id) ? "secondary" : "primary"} className="!px-3 !py-2">
+                      {done.has(r.id) ? "Undo" : "Cleaned"}
+                    </Submit>
+                  </ActionForm>
+                </li>
+              ))}
+            </ul>
+          </div>
         </Card>
       ))}
-
-      {plan.rooms.length > 0 && (
-        <Card className="mt-5 p-2">
-          <ul className="divide-y divide-slate-100" data-clean-rooms>
-            {plan.rooms.map((r) => (
-              <li key={r.id} data-clean-room={r.name} className="flex items-start gap-3 px-3 py-3">
-                <div className="min-w-0 flex-1">
-                  <p className={`font-semibold ${done.has(r.id) ? "text-slate-400 line-through" : "text-slate-900"}`}>{r.name}</p>
-                  <p className="text-sm text-slate-600">
-                    {[r.building, r.freeFrom].filter(Boolean).join(" · ")}
-                    {notDrawn.includes(r.id) && maps.length > 0 && " · not on the map"}
-                  </p>
-                  <p className="mt-0.5 text-xs text-slate-500">{r.events.map((e) => `${e.title} (${e.when})`).join("; ")}</p>
-                </div>
-                <ActionForm action={toggleCleaned.bind(null, token, r.id)}>
-                  <Submit variant={done.has(r.id) ? "secondary" : "primary"} className="!px-3 !py-2">
-                    {done.has(r.id) ? "Undo" : "Cleaned"}
-                  </Submit>
-                </ActionForm>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
       <p className="mt-6 text-center text-xs text-slate-400">Questions about this list? Reply to the message it came in.</p>
     </main>
   );

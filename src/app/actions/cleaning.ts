@@ -5,8 +5,8 @@ import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
 import { requireAdmin, requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
-import { SEND_HOURS, changeCleaning, cleanFeedUrl, dayLabel, loadDay, sealFeed, sendDay, sendWeek, syncCalendar } from "@/lib/cleaning";
-import { isValidDate } from "@/lib/dates";
+import { DAYS_AHEAD, SEND_HOURS, approveDays, changeCleaning, cleanFeedUrl, dayLabel, ensureDay, loadDay, sealFeed, sendDay, sendWeek, syncCalendar } from "@/lib/cleaning";
+import { addDays, isValidDate, todayIn } from "@/lib/dates";
 import { int, rateLimited, str, type ActionState } from "@/lib/form";
 import { parseAliases, plain } from "@/lib/room-match";
 
@@ -34,7 +34,7 @@ export async function saveCleaning(_prev: ActionState, fd: FormData): Promise<Ac
   const weekly = fd.get("weekly") === "on";
   if ((auto || weekly) && !v) return { error: "Choose the cleaning vendor to send it to." };
   const hour = int(fd, "hour");
-  const next = await changeCleaning(org.id, (s) => ({ ...s, ...(feed ? { feed, syncedAt: undefined, syncError: null } : {}), vendorId: v?.id ?? null, auto, weekly, hour: SEND_HOURS.find((h) => h === hour) ?? 7 }));
+  const next = await changeCleaning(org.id, (s) => ({ ...s, ...(feed ? { feed, syncedAt: undefined, syncError: null } : {}), vendorId: v?.id ?? null, auto, weekly, review: fd.get("review") === "on", hour: SEND_HOURS.find((h) => h === hour) ?? 7 }));
   revalidatePath("/", "layout");
   if (!feed) return { ok: "Saved" };
   const r = await syncCalendar({ id: org.id, timezone: org.timezone, cleaning: next });
@@ -171,3 +171,56 @@ export async function removeGroup(id: string, _prev: ActionState): Promise<Actio
   revalidatePath("/", "layout");
   return { ok: "Group removed" };
 }
+
+const editable = (day: string, tz: string) => isValidDate(day) && day >= todayIn(tz) && day <= addDays(todayIn(tz), DAYS_AHEAD);
+
+/** An admin adds a room to a day's cleaning that the calendar didn't suggest. */
+export async function addCleanRoom(day: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { org } = await requireAdmin();
+  if (!editable(day, org.timezone)) return { error: "That day can't be changed." };
+  const roomId = str(fd, "room");
+  const db = await getDb();
+  const [room] = UUID.test(roomId) ? await db.select({ id: locations.id, name: locations.name }).from(locations).where(and(eq(locations.id, roomId), eq(locations.orgId, org.id))) : [];
+  if (!room) return { error: "Choose a room to add." };
+  const row = await ensureDay(org.id, day);
+  if (row.added.length >= 100) return { error: "That's a lot of added rooms for one day." };
+  await db.update(cleaningDays).set({ removed: row.removed.filter((id) => id !== room.id), added: [...new Set([...row.added, room.id])] }).where(eq(cleaningDays.id, row.id));
+  revalidatePath("/cleaning", "layout");
+  revalidatePath(`/c/${row.token}`);
+  return { ok: `${room.name} added` };
+}
+
+/** Takes a room off a day's cleaning, or puts a removed one back. */
+export async function setCleanRoom(day: string, roomId: string, keep: boolean, _prev: ActionState): Promise<ActionState> {
+  const { org } = await requireAdmin();
+  if (!editable(day, org.timezone) || !UUID.test(roomId)) return { error: "That day can't be changed." };
+  const db = await getDb();
+  const row = await ensureDay(org.id, day);
+  const removed = keep || row.added.includes(roomId) ? row.removed.filter((id) => id !== roomId) : [...new Set([...row.removed, roomId])].slice(-300);
+  const added = keep ? row.added : row.added.filter((id) => id !== roomId);
+  await db.update(cleaningDays).set({ removed, added }).where(eq(cleaningDays.id, row.id));
+  revalidatePath("/cleaning", "layout");
+  revalidatePath(`/c/${row.token}`);
+  return {};
+}
+
+/** Approves one day, or seven days from `from`. Approving a whole week also emails the week ahead to the vendor when that is switched on. */
+export async function approveCleaning(from: string, count: number, _prev: ActionState): Promise<ActionState> {
+  const { org } = await requireAdmin();
+  const n = count === 1 ? 1 : 7;
+  const days = Array.from({ length: n }, (_, i) => addDays(from, i)).filter((d) => editable(d, org.timezone));
+  if (!isValidDate(from) || !days.length) return { error: "Those days can't be approved." };
+  await approveDays(org.id, days);
+  revalidatePath("/cleaning", "layout");
+  if (n === 1) return { ok: `${dayLabel(days[0])} approved` };
+  const db = await getDb();
+  const [fresh] = await db.select().from(organizations).where(eq(organizations.id, org.id));
+  const s = fresh.cleaning ?? {};
+  // only next week's plan is emailed, and only once
+  if (!s.weekly || !s.vendorId || from <= todayIn(org.timezone) || s.weekSentFor === from) return { ok: "Approved. Each day's list goes to the vendor on its day." };
+  const r = await sendWeek(fresh, await baseUrl(), from);
+  if (!r.emailed) return { error: `Approved, but the week-ahead email didn't go. ${r.problem ?? ""}` };
+  await changeCleaning(org.id, (c) => ({ ...c, weekSentFor: from }));
+  return { ok: "Approved, and the week ahead was emailed to the vendor." };
+}
+

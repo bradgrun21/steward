@@ -11,7 +11,7 @@ import type { CalendarEventRow } from "@/db/schema";
 import { requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { hourLabel } from "@/lib/brief-rules";
-import { DAYS_AHEAD, SEND_HOURS, clock, dayLabel, dayLink, dayPlan, ensureDay, mapsFor } from "@/lib/cleaning";
+import { DAYS_AHEAD, SEND_HOURS, clock, dayLabel, dayLink, dayPlan, ensureDay, mapsFor, nextMonday, reviewOn } from "@/lib/cleaning";
 import { addDays, formatDateTime, isValidDate, todayIn } from "@/lib/dates";
 import { localParts, zonedToUtc } from "@/lib/ics";
 import { emailConfigured } from "@/lib/notify";
@@ -20,7 +20,7 @@ import { smsConfigured } from "@/lib/sms";
 
 export const metadata = { title: "Cleaning" };
 
-const { calendarEvents, vendors, roomGroups } = schema;
+const { calendarEvents, vendors, roomGroups, cleaningDays } = schema;
 
 type Place = { id: string; label: string };
 
@@ -88,6 +88,9 @@ export default async function CleaningPage({ searchParams }: { searchParams: Pro
   const shaded = plan ? await mapsFor(org.id, plan.rooms.map((r) => r.id)) : { maps: [], notDrawn: [] };
   const row = plan && plan.rooms.length ? await ensureDay(org.id, day) : null;
   const done = new Set(row?.done ?? []);
+  const monday = nextMonday(today);
+  const nextRows = connected ? await db.select({ day: cleaningDays.day, approvedAt: cleaningDays.approvedAt }).from(cleaningDays).where(and(eq(cleaningDays.orgId, org.id), gte(cleaningDays.day, monday))) : [];
+  const nextWaiting = Array.from({ length: 7 }, (_, i) => addDays(monday, i)).some((d) => !nextRows.some((r) => r.day === d && r.approvedAt));
   const whenOf = (e: CalendarEventRow) => {
     const a = localParts(e.startsAt, org.timezone);
     return `${dayLabel(a.date)}${e.allDay ? ", all day" : `, ${clock(a.time)} to ${clock(localParts(e.endsAt, org.timezone).time)}`}`;
@@ -114,6 +117,19 @@ export default async function CleaningPage({ searchParams }: { searchParams: Pro
               The calendar couldn&apos;t be read last time: {s.syncError} What&apos;s below is from the last good read.
             </p>
           )}
+          {admin && (
+            <p className={`no-print mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm ${nextWaiting && reviewOn(s) ? "border-amber-200 bg-amber-50 text-amber-950" : "border-slate-200 bg-white text-slate-700"}`} data-review-banner>
+              <span>
+                {!reviewOn(s)
+                  ? "Add or remove rooms for any day before it goes."
+                  : nextWaiting
+                    ? `Next week (${dayLabel(monday)} to ${dayLabel(addDays(monday, 6))}) is waiting for your approval. Nothing goes to the vendor until it is approved.`
+                    : "Next week is approved."}
+                {reviewOn(s) && plan && !plan.approvedAt && day >= today && ` ${day === today ? "Today" : dayLabel(day)} isn't approved yet.`}
+              </span>
+              <Link href={day < monday ? "/cleaning/review?week=this" : "/cleaning/review"} className="font-semibold text-brand hover:underline">Review, add or remove rooms</Link>
+            </p>
+          )}
           <nav aria-label="Day" className="no-print mb-4 flex gap-2 overflow-x-auto pb-1" data-days>
             {week.map((d, i) => {
               const n = plans[i]?.rooms.length ?? 0;
@@ -138,7 +154,7 @@ export default async function CleaningPage({ searchParams }: { searchParams: Pro
               <div>
                 <h2 className="text-lg font-bold text-slate-900">{dayLabel(day, true)}</h2>
                 <p className="text-sm text-slate-600">
-                  {plan!.rooms.length ? `${plan!.rooms.length} room${plan!.rooms.length === 1 ? "" : "s"} to clean` : "No rooms are on the calendar for this day."}
+                  {plan!.rooms.length ? `${plan!.rooms.length} room${plan!.rooms.length === 1 ? "" : "s"} to clean` : "No rooms to clean on this day."}
                   {row && done.size > 0 && ` · ${[...done].filter((id) => plan!.rooms.some((r) => r.id === id)).length} ticked off by the vendor`}
                   {row?.sentAt && ` · sent ${formatDateTime(row.sentAt, org.timezone)}`}
                 </p>
@@ -175,10 +191,10 @@ export default async function CleaningPage({ searchParams }: { searchParams: Pro
                   <li key={r.id} data-room={r.name} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2.5">
                     <div className="min-w-0">
                       <span className="font-semibold text-slate-900">{r.label}</span>
-                      <span className="block text-sm text-slate-600">{r.events.map((e) => `${e.title} (${e.when})`).join("; ")}</span>
+                      <span className="block text-sm text-slate-600">{r.added ? "Added by staff" : r.events.map((e) => `${e.title} (${e.when})`).join("; ")}</span>
                     </div>
                     <span className="flex items-center gap-2 text-sm text-slate-600">
-                      {r.freeFrom}
+                      {!r.added && r.freeFrom}
                       {done.has(r.id) && <Tag>Cleaned</Tag>}
                       {shaded.notDrawn.includes(r.id) && (
                         <Link href="/map?type=rooms" className="no-print font-medium text-amber-800 hover:underline">Not on a map yet</Link>
@@ -269,6 +285,10 @@ export default async function CleaningPage({ searchParams }: { searchParams: Pro
               <label className="flex items-start gap-2 text-sm text-slate-800">
                 <input type="checkbox" name="auto" defaultChecked={!!s.auto} className="mt-0.5 h-4 w-4 rounded border-slate-300" />
                 <span>Send each day&apos;s list on its own. Leave this off to look it over and press Send yourself.</span>
+              </label>
+              <label className="flex items-start gap-2 text-sm text-slate-800">
+                <input type="checkbox" name="review" defaultChecked={reviewOn(s)} className="mt-0.5 h-4 w-4 rounded border-slate-300" />
+                <span>An admin approves the rooms first. Admins get an email on Friday morning to look over next week, and nothing is sent on its own until a day is approved.</span>
               </label>
               <label className="flex items-start gap-2 text-sm text-slate-800">
                 <input type="checkbox" name="weekly" defaultChecked={!!s.weekly} className="mt-0.5 h-4 w-4 rounded border-slate-300" />

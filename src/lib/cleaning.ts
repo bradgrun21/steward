@@ -15,7 +15,7 @@ import { sendSmsDetailed } from "./sms";
 import { FOOTER, senderName } from "./sms-templates";
 import { LEGAL } from "./legal";
 
-const { organizations, locations, calendarEvents, cleaningDays, siteMaps, vendors, roomGroups } = schema;
+const { organizations, locations, calendarEvents, cleaningDays, siteMaps, vendors, roomGroups, users } = schema;
 
 export const DAYS_BACK = 1;
 export const DAYS_AHEAD = 21;
@@ -154,8 +154,17 @@ export async function syncCalendar(org: Pick<Organization, "id" | "timezone" | "
   return { ok: true, events: seen.size, withRooms, toCheck };
 }
 
-export type RoomToClean = { id: string; name: string; building: string | null; label: string; events: { title: string; when: string }[]; freeFrom: string };
-export type DayPlan = { day: string; rooms: RoomToClean[]; toCheck: CalendarEventRow[]; events: CalendarEventRow[] };
+export type RoomToClean = { id: string; name: string; building: string | null; label: string; events: { title: string; when: string }[]; freeFrom: string; added?: boolean };
+export type DayPlan = { day: string; rooms: RoomToClean[]; removed: RoomToClean[]; approvedAt: Date | null; toCheck: CalendarEventRow[]; events: CalendarEventRow[] };
+
+/** Whether an admin has to approve a day's rooms before they go to the vendor. On unless switched off. */
+export const reviewOn = (s: CleaningSettings | null | undefined) => s?.review !== false;
+
+/** The Monday after this day. */
+export function nextMonday(day: string): string {
+  const wd = new Date(`${day}T12:00:00Z`).getUTCDay();
+  return addDays(day, ((8 - wd) % 7) || 7);
+}
 
 function when(e: CalendarEventRow, day: string, tz: string): { text: string; freeFrom: string; sort: string } {
   if (e.allDay) return { text: "All day", freeFrom: "After the day's events", sort: "99:99" };
@@ -174,9 +183,10 @@ export async function dayPlan(org: Pick<Organization, "id" | "timezone">, day: s
   const db = await getDb();
   const lo = zonedToUtc(day, "00:00", org.timezone);
   const hi = zonedToUtc(addDays(day, 1), "00:00", org.timezone);
-  const [events, locs] = await Promise.all([
+  const [events, locs, [row]] = await Promise.all([
     db.select().from(calendarEvents).where(and(eq(calendarEvents.orgId, org.id), lt(calendarEvents.startsAt, hi), gt(calendarEvents.endsAt, lo))).orderBy(asc(calendarEvents.startsAt)),
     db.select({ id: locations.id, name: locations.name, parentId: locations.parentId }).from(locations).where(eq(locations.orgId, org.id)),
+    db.select().from(cleaningDays).where(and(eq(cleaningDays.orgId, org.id), eq(cleaningDays.day, day))),
   ]);
   const byId = new Map(locs.map((l) => [l.id, l]));
   const rooms = new Map<string, RoomToClean & { sort: string }>();
@@ -195,8 +205,21 @@ export async function dayPlan(org: Pick<Organization, "id" | "timezone">, day: s
       rooms.set(id, r);
     }
   }
+  // what staff changed: suggested rooms taken off, and rooms added by hand
+  const off = new Set(row?.removed ?? []);
+  const removed = [...rooms.values()].filter((r) => off.has(r.id));
+  for (const id of off) rooms.delete(id);
+  for (const id of row?.added ?? []) {
+    const l = byId.get(id);
+    if (!l || rooms.has(id)) continue;
+    const building = l.parentId ? (byId.get(l.parentId)?.name ?? null) : null;
+    rooms.set(id, { id, name: l.name, building, label: building ? `${building} › ${l.name}` : l.name, events: [], freeFrom: "Added by staff", sort: "", added: true });
+  }
+  const byLabel = (a: RoomToClean, b: RoomToClean) => a.label.localeCompare(b.label, undefined, { numeric: true });
   return {
     day,
+    removed: removed.sort(byLabel),
+    approvedAt: row?.approvedAt ?? null,
     rooms: [...rooms.values()].sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true })),
     toCheck: events.filter((e) => !e.roomIds.length && !e.fixed),
     events,
@@ -252,7 +275,7 @@ export async function sendDay(org: Organization, day: string, base: string): Pro
   const row = await ensureDay(org.id, day);
   const link = dayLink(base, row.token);
   const n = plan.rooms.length;
-  const summary = n ? `${n} room${n === 1 ? "" : "s"} to clean` : "no rooms on the calendar";
+  const summary = n ? `${n} room${n === 1 ? "" : "s"} to clean` : "no rooms to clean";
   if (v.phone && v.smsConsentAt) {
     const r = await sendSmsDetailed(v.phone, `${senderName(org, LEGAL.brand)}: Cleaning list for ${dayLabel(day)}: ${summary}. Map and list: ${link} ${FOOTER}`, { orgId: org.id, vendorId: v.id });
     if (r.ok) out.texted = true;
@@ -260,13 +283,14 @@ export async function sendDay(org: Organization, day: string, base: string): Pro
   } else if (v.phone) out.problems.push(`${v.name} hasn't agreed to texts yet, so no text was sent.`);
   if (v.email) {
     const lines = [`Cleaning list for ${org.name}, ${dayLabel(day, true)}`, "", n ? `${n} room${n === 1 ? "" : "s"}:` : "No rooms are on the calendar for this day.", ""];
-    for (const r of plan.rooms) lines.push(`- ${r.label}: ${r.events.map((e) => `${e.title} (${e.when})`).join("; ")}. ${r.freeFrom}.`);
+    for (const r of plan.rooms) lines.push(r.events.length ? `- ${r.label}: ${r.events.map((e) => `${e.title} (${e.when})`).join("; ")}. ${r.freeFrom}.` : `- ${r.label}`);
     lines.push("", `Map and list, where you can tick rooms off as you go: ${link}`);
     if (await sendEmail({ to: v.email, subject: `Cleaning list for ${dayLabel(day)}: ${summary}`, text: lines.join("\n") })) out.emailed = true;
     else out.problems.push("The email didn't go (email isn't set up, or it was refused).");
   }
   if (!v.phone && !v.email) out.problems.push(`${v.name} has no mobile number or email address saved.`);
-  if (out.texted || out.emailed) await db.update(cleaningDays).set({ sentAt: new Date() }).where(eq(cleaningDays.id, row.id));
+  // sending a day by hand is the same as approving it
+  if (out.texted || out.emailed) await db.update(cleaningDays).set({ sentAt: new Date(), approvedAt: row.approvedAt ?? new Date() }).where(eq(cleaningDays.id, row.id));
   return out;
 }
 
@@ -276,22 +300,53 @@ export async function sendWeek(org: Organization, base: string, from = addDays(t
   const vendorId = org.cleaning.vendorId;
   const [v] = vendorId ? await db.select().from(vendors).where(and(eq(vendors.id, vendorId), eq(vendors.orgId, org.id))) : [];
   if (!v?.email) return { emailed: false, problem: v ? `${v.name} has no email address saved.` : "Choose the cleaning vendor first." };
-  const lines = [`The week ahead at ${org.name}: rooms to clean, ${dayLabel(from)} to ${dayLabel(addDays(from, 6))}`, "", "This is what the calendar shows today. Each day's link always shows the latest.", ""];
+  const lines = [`The week ahead at ${org.name}: rooms to clean, ${dayLabel(from)} to ${dayLabel(addDays(from, 6))}`, "", "This is the plan as of today. Each day's link always shows the latest.", ""];
   let total = 0;
   for (let i = 0; i < 7; i++) {
     const day = addDays(from, i);
     const plan = await dayPlan(org, day);
     const row = await ensureDay(org.id, day);
     total += plan.rooms.length;
-    lines.push(`${dayLabel(day, true)}: ${plan.rooms.length ? `${plan.rooms.length} room${plan.rooms.length === 1 ? "" : "s"}` : "nothing on the calendar"}`);
-    for (const r of plan.rooms) lines.push(`  - ${r.label} (${r.freeFrom.toLowerCase()})`);
+    lines.push(`${dayLabel(day, true)}: ${plan.rooms.length ? `${plan.rooms.length} room${plan.rooms.length === 1 ? "" : "s"}` : "nothing to clean"}`);
+    for (const r of plan.rooms) lines.push(`  - ${r.label}${r.added ? "" : ` (${r.freeFrom.toLowerCase()})`}`);
     lines.push(`  ${dayLink(base, row.token)}`, "");
   }
   const emailed = await sendEmail({ to: v.email, subject: `Week ahead: ${total} room cleaning${total === 1 ? "" : "s"} at ${org.name}`, text: lines.join("\n") });
   return { emailed, problem: emailed ? null : "The email didn't go (email isn't set up, or it was refused)." };
 }
 
-/** Run every ten minutes: re-reads calendars hourly and sends the day's list and the Sunday week-ahead when due. */
+/** Marks days as looked over by an admin. */
+export async function approveDays(orgId: string, days: string[]): Promise<void> {
+  const db = await getDb();
+  for (const day of days) {
+    const row = await ensureDay(orgId, day);
+    if (!row.approvedAt) await db.update(cleaningDays).set({ approvedAt: new Date() }).where(eq(cleaningDays.id, row.id));
+  }
+}
+
+async function approvedAll(orgId: string, days: string[]): Promise<boolean> {
+  const db = await getDb();
+  const rows = await db.select({ day: cleaningDays.day, approvedAt: cleaningDays.approvedAt }).from(cleaningDays).where(and(eq(cleaningDays.orgId, orgId), inArray(cleaningDays.day, days)));
+  return days.every((d) => rows.some((r) => r.day === d && r.approvedAt));
+}
+
+/** Tells the organisation's admins there is a cleaning list waiting for them. */
+async function askAdmins(org: Organization, subject: string, lines: string[]): Promise<void> {
+  const db = await getDb();
+  const admins = await db.select({ email: users.email }).from(users).where(and(eq(users.orgId, org.id), eq(users.role, "admin")));
+  for (const a of admins.slice(0, 10)) await sendEmail({ to: a.email, subject, text: lines.join("\n") });
+}
+
+async function weekSummary(org: Organization, from: string): Promise<string[]> {
+  const out: string[] = [];
+  for (let i = 0; i < 7; i++) {
+    const p = await dayPlan(org, addDays(from, i));
+    out.push(`${dayLabel(p.day, true)}: ${p.rooms.length ? `${p.rooms.length} room${p.rooms.length === 1 ? "" : "s"}` : "nothing to clean"}${p.toCheck.length ? `, ${p.toCheck.length} event${p.toCheck.length === 1 ? "" : "s"} to check` : ""}`);
+  }
+  return out;
+}
+
+/** Run every ten minutes: re-reads calendars hourly, asks admins to look over next week, and sends the day's list and the week-ahead when due. */
 export async function cleaningIfDue(base: string): Promise<void> {
   const db = await getDb();
   for (const org of await db.select().from(organizations)) {
@@ -301,14 +356,37 @@ export async function cleaningIfDue(base: string): Promise<void> {
       if (!s.syncedAt || Date.now() - new Date(s.syncedAt).getTime() > 55 * 60 * 1000) await syncCalendar(org);
       const now = localNow(org.timezone);
       const weekday = new Date(`${now.date}T12:00:00Z`).getUTCDay();
-      if (s.auto && s.vendorId && base && s.daySentOn !== now.date && now.hour >= (s.hour ?? 7) && now.hour < 22) {
-        await saveSettings(org.id, (c) => ({ ...c, daySentOn: now.date }));
-        const [fresh] = await db.select().from(organizations).where(eq(organizations.id, org.id));
-        await sendDay(fresh, now.date, base);
+      const review = reviewOn(s);
+      const monday = nextMonday(now.date);
+      const reviewLink = `${base}/cleaning/review`;
+      // Friday morning: next week is ready to look over
+      if (review && base && s.vendorId && (s.auto || s.weekly) && (weekday === 5 || weekday === 6 || weekday === 0) && now.hour >= 9 && s.weekAskedFor !== monday && !(await approvedAll(org.id, Array.from({ length: 7 }, (_, i) => addDays(monday, i))))) {
+        await saveSettings(org.id, (c) => ({ ...c, weekAskedFor: monday }));
+        await askAdmins(org, `Next week's cleaning is ready to look over`, [`Next week's cleaning list at ${org.name} is ready for you to look over before it goes to the vendor.`, "", ...(await weekSummary(org, monday)), "", `Add or remove rooms, then approve: ${reviewLink}`]);
       }
-      if (s.weekly && s.vendorId && base && weekday === 0 && now.hour >= WEEK_HOUR && now.hour < 22 && s.weekSentOn !== now.date) {
-        await saveSettings(org.id, (c) => ({ ...c, weekSentOn: now.date }));
-        await sendWeek(org, base);
+      if (s.auto && s.vendorId && base && s.daySentOn !== now.date && now.hour >= (s.hour ?? 7) && now.hour < 22) {
+        if (review && !(await approvedAll(org.id, [now.date]))) {
+          // held until an admin approves it; they are told once
+          if (s.dayHeldOn !== now.date) {
+            await saveSettings(org.id, (c) => ({ ...c, dayHeldOn: now.date }));
+            await askAdmins(org, "Today's cleaning list is waiting for your approval", [`Today's cleaning list at ${org.name} hasn't been approved, so it hasn't gone to the vendor.`, "", `Approve it here and it goes within ten minutes: ${reviewLink}?week=this`]);
+          }
+        } else {
+          await saveSettings(org.id, (c) => ({ ...c, daySentOn: now.date }));
+          const [fresh] = await db.select().from(organizations).where(eq(organizations.id, org.id));
+          await sendDay(fresh, now.date, base);
+        }
+      }
+      if (s.weekly && s.vendorId && base && weekday === 0 && now.hour >= WEEK_HOUR && now.hour < 22 && s.weekSentOn !== now.date && s.weekSentFor !== monday) {
+        if (review && !(await approvedAll(org.id, Array.from({ length: 7 }, (_, i) => addDays(monday, i))))) {
+          if (s.weekRemindedFor !== monday) {
+            await saveSettings(org.id, (c) => ({ ...c, weekRemindedFor: monday }));
+            await askAdmins(org, "Next week's cleaning still needs your approval", [`The week-ahead email to the cleaning vendor is on hold until next week's rooms are approved.`, "", `Approve here and it is sent straight away: ${reviewLink}`]);
+          }
+        } else {
+          await saveSettings(org.id, (c) => ({ ...c, weekSentOn: now.date, weekSentFor: monday }));
+          await sendWeek(org, base);
+        }
       }
     } catch (e) {
       console.error("Cleaning schedule failed for", org.id, e);
