@@ -12,6 +12,8 @@ import { ApprovalCard, PriceGuide } from "@/components/approval-card";
 import { DispatchCard } from "@/components/dispatch-card";
 import { DocumentsCard } from "@/components/documents-card";
 import { FocusCard } from "@/components/focus-card";
+import { Mic } from "@/components/mic";
+import { SuggestionList, openSuggestions } from "@/components/suggestion-list";
 import { VisitCard } from "@/components/visit-card";
 import { visitFor } from "@/lib/visit-requests";
 import { PinMap } from "@/components/pin-map";
@@ -109,6 +111,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
   const location = locs.find((l) => l.id === wo.locationId)?.label;
   const units = await assetOptions(org.id);
 
+  const noticed = user.role === "admin" ? await openSuggestions(org.id, wo.id) : [];
   return (
     <>
       <PageHeader
@@ -127,6 +130,11 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
           </span>
         }
       />
+      {noticed.length > 0 && (
+        <div className="mb-5">
+          <SuggestionList items={noticed} linkJob={false} />
+        </div>
+      )}
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-6 lg:col-span-2">
           <Card className="p-5">
@@ -329,7 +337,8 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               ))}
               <div className="p-4">
                 <ActionForm key={events.length} action={addComment.bind(null, wo.id)} className="space-y-3">
-                  <textarea name="body" rows={2} placeholder="Add a note…" aria-label="Add a note" className={inputClass} />
+                  <textarea id="note-body" name="body" rows={2} placeholder="Add a note…" aria-label="Add a note" className={inputClass} />
+                  <Mic targetId="note-body" className="mt-2" />
                   <div className="flex flex-wrap items-center gap-3">
                     <PhotoInput name="photos" />
                     <Submit variant="secondary">Add note</Submit>

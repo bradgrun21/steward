@@ -550,7 +550,38 @@ export const workOrderEvents = pgTable(
   (t) => [index("work_order_events_wo_idx").on(t.workOrderId)],
 );
 
+// Things Steward noticed and is waiting for a person to decide: a request that
+// looks urgent or belongs on a regular visit, a bill that looks wrong. Nothing
+// here has been acted on; accepting one is what makes the change.
+export const suggestions = pgTable(
+  "suggestions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    kind: text("kind", {
+      enum: ["priority", "visit", "duplicate", "bill_duplicate", "bill_high", "bill_over_limit", "bill_warranty"],
+    }).notNull(),
+    workOrderId: uuid("work_order_id")
+      .notNull()
+      .references(() => workOrders.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    detail: text("detail"),
+    // what accepting would change, e.g. { priority: "urgent" } or { pmTaskId } or { otherId }
+    data: jsonb("data").$type<Record<string, string>>().notNull().default({}),
+    // "ai" when a model read the request, "rules" when plain matching did
+    madeBy: text("made_by", { enum: ["ai", "rules"] }).notNull().default("rules"),
+    status: text("status", { enum: ["open", "accepted", "dismissed"] }).notNull().default("open"),
+    resolvedById: uuid("resolved_by_id").references(() => users.id, { onDelete: "set null" }),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("suggestions_org_status_idx").on(t.orgId, t.status), uniqueIndex("suggestions_once_idx").on(t.workOrderId, t.kind)],
+);
+
 export type Organization = typeof organizations.$inferSelect;
+export type Suggestion = typeof suggestions.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Location = typeof locations.$inferSelect;
 export type Asset = typeof assets.$inferSelect;

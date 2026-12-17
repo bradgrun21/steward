@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { and, asc, count, eq, inArray, isNull, lt, lte } from "drizzle-orm";
 import { NavIcon } from "@/components/nav";
+import { AskBox } from "@/components/ask-box";
+import { SuggestionList, openSuggestions } from "@/components/suggestion-list";
 import { WorkOrderList } from "@/components/work-order-list";
 import { Card, Empty, PageHeader, buttonClass, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
@@ -8,6 +10,7 @@ import { requireSession } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { ACTIVE_STATUSES } from "@/lib/constants";
 import { addDays, describeInterval, dueLabel, formatDate, todayIn } from "@/lib/dates";
+import { aiConfigured } from "@/lib/nameplate";
 import { navFor } from "@/lib/nav";
 import { listWorkOrders } from "@/lib/work-order-list";
 import { generateDueMaintenance } from "@/lib/work-orders";
@@ -58,6 +61,7 @@ export default async function Dashboard() {
       db.select().from(pmTasks).where(tasksLive).orderBy(asc(pmTasks.nextDueDate)).limit(6),
     ]);
 
+  const noticed = admin ? await openSuggestions(org.id) : [];
   const tabs = navFor({ hidden, siteAdmin });
   const can = (href: string) => tabs.some((t) => t.screens.some((s) => s.href === href));
   // what is waiting on this person, most pressing first
@@ -113,6 +117,23 @@ export default async function Dashboard() {
               </Card>
             </Link>
           ))}
+        </div>
+      )}
+
+      {noticed.length > 0 && (
+        <section className="mt-4" data-noticed>
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="font-semibold text-slate-900">Steward noticed</h2>
+            <Link href="/needs-you" className="text-sm font-semibold text-brand hover:underline">
+              See all {noticed.length}
+            </Link>
+          </div>
+          <SuggestionList items={noticed.slice(0, 3)} />
+        </section>
+      )}
+      {admin && aiConfigured() && (
+        <div className="mt-4">
+          <AskBox />
         </div>
       )}
 

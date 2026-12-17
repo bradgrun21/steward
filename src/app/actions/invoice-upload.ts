@@ -1,5 +1,6 @@
 "use server";
 
+import { checkBill } from "@/lib/watchdog";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
@@ -272,6 +273,7 @@ export async function saveBill(fd: FormData): Promise<BillSaved> {
     });
     await db.update(inboundFiles).set({ status: "used" }).where(and(eq(inboundFiles.orgId, org.id), eq(inboundFiles.storedName, storedName)));
     await draftDone(org.id, str(fd, "draftId"));
+    await checkBill(org.id, wo.id);
     revalidatePath("/", "layout");
     return { id: wo.id, number: wo.number };
   }
@@ -331,6 +333,7 @@ export async function saveBill(fd: FormData): Promise<BillSaved> {
   });
   await db.update(inboundFiles).set({ status: "used" }).where(and(eq(inboundFiles.orgId, org.id), eq(inboundFiles.storedName, storedName)));
   await draftDone(org.id, str(fd, "draftId"));
+  await checkBill(org.id, made.id);
   revalidatePath("/", "layout");
   return made;
 }

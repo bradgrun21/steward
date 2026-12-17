@@ -9,6 +9,7 @@ import { operatorOrgId } from "./operator";
 import { logSms, recordOptOut, toE164 } from "./sms";
 import { savePhotoBuffer } from "./uploads";
 import { createWorkOrder } from "./work-orders";
+import { triageSoon } from "./triage";
 
 // What happens when someone texts the Steward number.
 //  - A vendor: the reply is kept with the job they were last texted about.
@@ -291,6 +292,7 @@ export async function receiveText(params: Record<string, string>, base: string):
     base,
   });
   await keep({ workOrderId: wo.id, handled: true });
+  triageSoon(orgId, wo.id, base);
   const values = { number: String(wo.number), title: title.replace(/[.!?…]+$/, "") };
   if (!known) return reply(sender, phone, "askName", values, wo.id);
   if (places.length > 0 && !wo.locationId) return reply(sender, phone, "openedAskPlace", values, wo.id);

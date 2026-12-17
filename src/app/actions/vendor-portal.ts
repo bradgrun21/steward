@@ -1,5 +1,6 @@
 "use server";
 
+import { checkBill } from "@/lib/watchdog";
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
@@ -113,5 +114,6 @@ export async function vendorComplete(token: string, _prev: ActionState, fd: Form
     }: ${notes}`,
     "completed by vendor, ready for review",
   );
+  if (amount !== null) await checkBill(row.wo.orgId, row.wo.id);
   return { ok: "Thank you. The facilities team will review and close the job." };
 }

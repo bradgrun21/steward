@@ -1,5 +1,6 @@
 "use server";
 
+import { checkBill } from "@/lib/watchdog";
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
@@ -59,6 +60,7 @@ export async function addDocument(workOrderId: string, _prev: ActionState, fd: F
         ? `Recorded an invoice${amount !== null ? ` for ${dollars(exact!)}` : ""}${file ? ` (${file.filename})` : ""}`
         : `Attached ${kind === "report" ? "an inspection report" : "a file"}: ${file!.filename}`,
   });
+  if (kind === "invoice") await checkBill(org.id, wo.id);
   revalidatePath("/", "layout");
   return { ok: "Saved" };
 }
