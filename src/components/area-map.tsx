@@ -1,3 +1,4 @@
+import { ZoomBox } from "./zoom-box";
 import { middle, svgPoints, type Dot } from "@/lib/areas";
 
 export type Shaded = { id: string; name: string; dots: Dot[]; href?: string; faint?: boolean };
@@ -6,7 +7,7 @@ export type Shaded = { id: string; name: string; dots: Dot[]; href?: string; fai
 export function AreaMap({ src, name, areas, children }: { src: string; name: string; areas: Shaded[]; children?: React.ReactNode }) {
   return (
     <figure className="break-inside-avoid">
-      <div className="relative overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
+      <ZoomBox>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={src} alt={`Map: ${name}`} className="block h-auto w-full" />
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
@@ -37,7 +38,7 @@ export function AreaMap({ src, name, areas, children }: { src: string; name: str
           );
         })}
         {children}
-      </div>
+      </ZoomBox>
       <figcaption className="mt-1 text-xs font-medium text-slate-700">{name}</figcaption>
     </figure>
   );

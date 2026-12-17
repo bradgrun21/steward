@@ -1,5 +1,6 @@
 "use client";
 
+import { ZoomBox } from "./zoom-box";
 import { useState } from "react";
 import { addMarker } from "@/app/actions/maps";
 import { SAFETY_KINDS, safetyKind } from "@/lib/safety";
@@ -17,10 +18,11 @@ export function MarkerAdd({ mapId, image, name }: { mapId: string; image: string
       <ActionForm action={addMarker.bind(null, mapId)} className="mt-2 space-y-3">
         <input type="hidden" name="x" value={spot ? spot.x.toFixed(4) : ""} />
         <input type="hidden" name="y" value={spot ? spot.y.toFixed(4) : ""} />
+        <ZoomBox frame="rounded-lg border border-slate-300 bg-white">
         <button
           type="button"
           aria-label={`Tap where it is on ${name}`}
-          className="relative block w-full cursor-crosshair overflow-hidden rounded-lg border border-slate-300 bg-white"
+          className="relative block w-full cursor-crosshair overflow-hidden"
           onClick={(e) => {
             const box = e.currentTarget.getBoundingClientRect();
             if (!box.width || !box.height) return;
@@ -40,6 +42,7 @@ export function MarkerAdd({ mapId, image, name }: { mapId: string; image: string
             </span>
           )}
         </button>
+        </ZoomBox>
         <p className="text-xs text-slate-500">{spot ? "Tap again to move it." : "Tap the spot where it is."}</p>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="What it is">

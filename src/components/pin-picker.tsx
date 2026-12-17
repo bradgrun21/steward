@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { MapChoice } from "@/lib/maps";
 import { pinClass } from "./pin-map";
 import { inputClass } from "./ui";
+import { ZoomBox } from "./zoom-box";
 
 type Spot = { mapId: string; x: number; y: number };
 
@@ -47,10 +48,11 @@ export function PinPicker({
             ))}
           </select>
         )}
+        <ZoomBox frame="rounded-lg border border-slate-300 bg-white">
         <button
           type="button"
           aria-label={`Tap the spot on ${map.name}`}
-          className="relative block w-full cursor-crosshair overflow-hidden rounded-lg border border-slate-300 bg-white"
+          className="relative block w-full cursor-crosshair overflow-hidden"
           onClick={(e) => {
             const box = e.currentTarget.getBoundingClientRect();
             if (!box.width || !box.height) return;
@@ -70,6 +72,7 @@ export function PinPicker({
             </span>
           )}
         </button>
+        </ZoomBox>
         <p className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <span>{here ? "Tap again to move the pin." : "Tap the spot where the work is."}</span>
           {spot && (

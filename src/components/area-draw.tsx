@@ -4,6 +4,7 @@ import { useState } from "react";
 import { saveArea } from "@/app/actions/maps";
 import { MAX_DOTS, MIN_DOTS, svgPoints, type Dot } from "@/lib/areas";
 import { ActionForm, Submit } from "./action-form";
+import { ZoomBox } from "./zoom-box";
 import { Field, inputClass, secondaryButtonClass } from "./ui";
 
 type Room = { id: string; label: string; drawn: boolean };
@@ -30,10 +31,11 @@ export function AreaDraw({ mapId, image, name, rooms, others }: { mapId: string;
             ))}
           </select>
         </Field>
+        <ZoomBox frame="rounded-lg border border-slate-300 bg-white">
         <button
           type="button"
           aria-label={`Tap each corner of the room on ${name}`}
-          className="relative block w-full cursor-crosshair touch-manipulation overflow-hidden rounded-lg border border-slate-300 bg-white"
+          className="relative block w-full cursor-crosshair touch-manipulation overflow-hidden"
           onClick={(e) => {
             const box = e.currentTarget.getBoundingClientRect();
             if (!box.width || !box.height || dots.length >= MAX_DOTS) return;
@@ -68,6 +70,7 @@ export function AreaDraw({ mapId, image, name, rooms, others }: { mapId: string;
             />
           ))}
         </button>
+        </ZoomBox>
         <p className="text-xs text-slate-500" aria-live="polite">
           {dots.length === 0
             ? "Tap each corner of the room, going around it in order. It shades in after three dots; add as many as the shape needs."

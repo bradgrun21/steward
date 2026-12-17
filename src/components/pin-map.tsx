@@ -1,3 +1,4 @@
+import { ZoomBox } from "./zoom-box";
 import { pinText } from "@/lib/map-look";
 import type { Pin } from "@/lib/maps";
 
@@ -22,7 +23,7 @@ export function PinNumber({ n, waiting, asset, code, label, icon }: { n: number;
 export function PinMap({ src, name, pins }: { src: string; name: string; pins: Pin[] }) {
   return (
     <figure className="break-inside-avoid">
-      <div className="relative overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
+      <ZoomBox>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={src} alt={`Map: ${name}`} className="block h-auto w-full" />
         {pins.map((p) => {
@@ -40,7 +41,7 @@ export function PinMap({ src, name, pins }: { src: string; name: string; pins: P
             </span>
           );
         })}
-      </div>
+      </ZoomBox>
       <figcaption className="mt-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-slate-500">
         <span className="font-medium text-slate-700">{name}</span>
         {pins.some((p) => p.waiting) && (
