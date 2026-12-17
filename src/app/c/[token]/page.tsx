@@ -63,7 +63,7 @@ export default async function CleaningDayPage({ params }: { params: Promise<{ to
                   <div className="min-w-0 flex-1">
                     <p className={`font-semibold ${done.has(r.id) ? "text-slate-400 line-through" : "text-slate-900"}`}>{r.name}</p>
                     <p className="text-sm text-slate-600">{[sec.map ? null : r.building, r.added ? null : r.freeFrom].filter(Boolean).join(" · ")}</p>
-                    {r.events.length > 0 && <p className="mt-0.5 text-xs text-slate-500">{r.events.map((e) => `${e.title} (${e.when})`).join("; ")}</p>}
+                    {r.events.map((e, i) => (<p key={i} className="mt-0.5 text-xs text-slate-500">{e.title} ({e.when})</p>))}
                   </div>
                   <ActionForm action={toggleCleaned.bind(null, token, r.id)}>
                     <Submit variant={done.has(r.id) ? "secondary" : "primary"} className="!px-3 !py-2">

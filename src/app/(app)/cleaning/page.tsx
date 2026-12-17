@@ -171,7 +171,7 @@ export default async function CleaningPage({ searchParams }: { searchParams: Pro
                   <li key={r.id} data-room={r.name} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2.5">
                     <div className="min-w-0">
                       <span className="font-semibold text-slate-900">{r.label}</span>
-                      <span className="block text-sm text-slate-600">{r.added ? "Added by staff" : r.events.map((e) => `${e.title} (${e.when})`).join("; ")}</span>
+                      {r.added ? <span className="block text-sm text-slate-600">Added by staff</span> : r.events.map((e, i) => (<span key={i} className="block text-sm text-slate-600">{e.title} ({e.when})</span>))}
                     </div>
                     <span className="flex items-center gap-2 text-sm text-slate-600">
                       {!r.added && r.freeFrom}

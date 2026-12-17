@@ -119,7 +119,16 @@ export default async function CleaningReviewPage({ searchParams }: { searchParam
                           <li key={r.id} data-review-room={r.name} className="flex items-center justify-between gap-3 py-2">
                             <div className="min-w-0">
                               <span className="font-medium text-slate-900">{r.label}</span>
-                              <span className="block text-sm text-slate-600">{r.added ? "Added by staff" : `${r.events.map((e) => `${e.title} (${e.when})`).join("; ")} · ${r.freeFrom}`}</span>
+                              {r.added ? (
+                                <span className="block text-sm text-slate-600">Added by staff</span>
+                              ) : (
+                                <>
+                                  {r.events.map((e, i) => (
+                                    <span key={i} data-event-line className="block text-sm text-slate-600">{e.title} ({e.when})</span>
+                                  ))}
+                                  <span className="block text-sm font-medium text-slate-700">{r.freeFrom}</span>
+                                </>
+                              )}
                             </div>
                             <ActionForm action={setCleanRoom.bind(null, p.day, r.id, false)}>
                               <Submit variant="link-danger">Remove</Submit>
