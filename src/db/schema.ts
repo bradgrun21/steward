@@ -9,8 +9,7 @@ import {
   text,
   timestamp,
   uniqueIndex,
-  uuid,
-} from "drizzle-orm/pg-core";
+  uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 export type GeoRef = { x: number; y: number; lat: number; lng: number };
 
@@ -128,6 +127,10 @@ export const locations = pgTable(
     // what a building has (sprinklers, a grease trap, an elevator...); the setup
     // walk leaves out the questions that don't apply
     features: jsonb("features").$type<string[]>().notNull().default([]),
+    // where this room or area is on a map picture: the corners of its outline,
+    // each 0..1 across and down the picture
+    areaMapId: uuid("area_map_id").references((): AnyPgColumn => siteMaps.id, { onDelete: "set null" }),
+    area: jsonb("area").$type<{ x: number; y: number }[]>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("locations_org_idx").on(t.orgId)],

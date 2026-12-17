@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, eq, inArray } from "drizzle-orm";
+import { AreaMap } from "@/components/area-map";
 import { Card, PageHeader, Tag, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { isUuid } from "@/lib/asset-lookup";
@@ -11,7 +12,7 @@ import { locationOptions } from "@/lib/queries";
 
 export const metadata = { title: "Location" };
 
-const { assets, thermostats } = schema;
+const { assets, thermostats, locations, siteMaps } = schema;
 
 export default async function LocationPage({ params }: { params: Promise<{ id: string }> }) {
   const { org, hidden } = await requireTab("locations");
@@ -38,6 +39,16 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
       .where(and(eq(thermostats.orgId, org.id), inArray(thermostats.locationId, ids)))
       .orderBy(asc(thermostats.name)),
   ]);
+  // where this is on a map: its own outline, with the rest of the building's rooms faint around it
+  const family = parent ? [parent.id, ...all.filter((l) => l.parentId === parent.id).map((l) => l.id)] : ids;
+  const drawn = await db
+    .select({ id: locations.id, mapId: locations.areaMapId, dots: locations.area })
+    .from(locations)
+    .where(and(eq(locations.orgId, org.id), inArray(locations.id, family)));
+  const mine = drawn.filter((d) => d.mapId && d.dots && (parent ? d.id === here.id : true));
+  const mapIds = [...new Set(mine.map((d) => d.mapId!))];
+  const onMaps = mapIds.length ? await db.select().from(siteMaps).where(and(eq(siteMaps.orgId, org.id), inArray(siteMaps.id, mapIds))) : [];
+  const canMap = !hidden.includes("map");
   const room = (locationId: string | null) => (locationId && locationId !== here.id ? (rooms.find((r) => r.id === locationId)?.name ?? null) : null);
   const seeAssets = !hidden.includes("assets");
 
@@ -127,6 +138,42 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
         </div>
 
         <div className="min-w-0 space-y-6">
+          <div data-on-map>
+          <Card className="p-5">
+            <h2 className="font-semibold text-slate-900">On the map</h2>
+            {onMaps.length === 0 ? (
+              <p className="mt-2 text-sm text-slate-500">
+                {parent ? "This room isn't outlined on a map yet." : "Nothing here is outlined on a map yet."}{" "}
+                {canMap && (
+                  <Link href="/map?type=rooms" className="font-medium text-brand hover:underline">Outline it</Link>
+                )}
+              </p>
+            ) : (
+              <div className="mt-3 space-y-4">
+                {onMaps.map((m) => (
+                  <AreaMap
+                    key={m.id}
+                    src={`/files/${m.image}`}
+                    name={[m.name, m.floor].filter(Boolean).join(" · ")}
+                    areas={drawn
+                      .filter((d) => d.mapId === m.id && d.dots)
+                      .map((d) => ({
+                        id: d.id,
+                        name: all.find((l) => l.id === d.id)?.name ?? "Room",
+                        dots: d.dots!,
+                        faint: parent ? d.id !== here.id : false,
+                        href: d.id === here.id ? undefined : `/locations/${d.id}`,
+                      }))
+                      .sort((a, b) => Number(b.faint) - Number(a.faint))}
+                  />
+                ))}
+                {canMap && (
+                  <Link href="/map?type=rooms" className="text-sm font-medium text-brand hover:underline">Change the outline</Link>
+                )}
+              </div>
+            )}
+          </Card>
+          </div>
           {rooms.length > 0 && (
             <Card className="p-5">
               <h2 className="font-semibold text-slate-900">Rooms</h2>

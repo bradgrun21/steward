@@ -1,12 +1,16 @@
 import Link from "next/link";
 import { toggleFocus } from "@/app/actions/focus";
-import { addMap, editMap, removeMap, removeMarker } from "@/app/actions/maps";
+import { addMap, editMap, removeArea, removeMap, removeMarker } from "@/app/actions/maps";
 import { ActionForm, Submit } from "@/components/action-form";
 import { fileInputClass } from "@/components/documents-card";
+import { AreaDraw } from "@/components/area-draw";
+import { AreaMap } from "@/components/area-map";
 import { MarkerAdd } from "@/components/marker-add";
 import { MapLook } from "@/components/map-look";
 import { PinMap, PinNumber } from "@/components/pin-map";
 import { Card, Empty, Field, PageHeader, Tag, inputClass, secondaryButtonClass } from "@/components/ui";
+import { and, eq, isNotNull } from "drizzle-orm";
+import { getDb, schema } from "@/db";
 import { requireTab } from "@/lib/auth";
 import { assetPins, listMarkers, openPins, placedMaps, unpinnedAssets } from "@/lib/maps";
 import { locationOptions } from "@/lib/queries";
@@ -21,13 +25,21 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
   const sp = await searchParams;
   const equipment = sp.type === "asset";
   const safety = sp.type === "safety";
+  const rooms = sp.type === "rooms";
   const [maps, all, markers, places] = await Promise.all([
     placedMaps(org.id),
-    safety ? [] : equipment ? assetPins(org.id) : openPins(org.id),
+    safety || rooms ? [] : equipment ? assetPins(org.id) : openPins(org.id),
     safety ? listMarkers(org.id) : [],
     locationOptions(org.id),
   ]);
   const buildings = places.filter((p) => !p.parentId);
+  const outlined = rooms
+    ? await (await getDb())
+        .select({ id: schema.locations.id, mapId: schema.locations.areaMapId, dots: schema.locations.area })
+        .from(schema.locations)
+        .where(and(eq(schema.locations.orgId, org.id), isNotNull(schema.locations.areaMapId), isNotNull(schema.locations.area)))
+    : [];
+  const labelOf = (id: string) => places.find((p) => p.id === id)?.label ?? "Room";
   // extinguishers and shutoffs (kept as assets) and roof access (kept on a location) that have been pinned
   const captured = safety ? (await capturePins(org.id)).filter((c) => captureKind(c.kind)) : [];
   const unpinned = equipment ? await unpinnedAssets(org.id) : [];
@@ -50,7 +62,9 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
         subtitle={
           safety
             ? "Shutoffs, panels and safety equipment, marked where they are. Print this page for the on-call binder."
-            : "Open work pinned where it is. A pin comes off when your team closes the work order or ticks the item as checked."
+            : rooms
+              ? "Rooms and areas shaded where they are. Tap the corners of a room to outline it."
+              : "Open work pinned where it is. A pin comes off when your team closes the work order or ticks the item as checked."
         }
       />
       {maps.length === 0 ? (
@@ -61,9 +75,10 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
         <>
           <nav aria-label="What to show" className="no-print mb-4 flex flex-wrap gap-2" data-map-views>
             {[
-              { href: "/map", label: "Open work", on: !equipment && !safety },
+              { href: "/map", label: "Open work", on: !equipment && !safety && !rooms },
               { href: "/map?type=asset", label: `All equipment${equipment ? ` · ${all.length}` : ""}`, on: equipment },
               { href: "/map?type=safety", label: "Shutoffs and safety", on: safety },
+              { href: "/map?type=rooms", label: "Rooms and areas", on: rooms },
             ].map((v) => (
               <Link
                 key={v.href}
@@ -90,7 +105,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
               </ul>
             </details>
           )}
-          {!equipment && !safety && (
+          {!equipment && !safety && !rooms && (
           <form key={JSON.stringify(sp)} className="no-print mb-4 flex flex-wrap items-end gap-3">
             <Field label="Vendor">
               <select name="vendor" defaultValue={sp.vendor ?? ""} className={inputClass}>
@@ -126,7 +141,47 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
                 <div key={m.id}>
                 {heading && <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">{heading}</h2>}
                 <Card className="p-4">
-                  {safety ? (
+                  {rooms ? (
+                    (() => {
+                      const here = outlined.filter((o) => o.mapId === m.id).map((o) => ({ id: o.id, name: labelOf(o.id), dots: o.dots! })).sort((a, b) => a.name.localeCompare(b.name));
+                      // a building's floor plan offers that building and its rooms; a whole-site picture offers everything
+                      const choices = places.filter((p) => !m.locationId || p.id === m.locationId || p.parentId === m.locationId);
+                      const short = (id: string) => places.find((p) => p.id === id)?.name ?? "Room";
+                      return (
+                        <>
+                          <AreaMap src={`/files/${m.image}`} name={title} areas={here.map((a) => ({ ...a, name: m.locationId ? short(a.id) : a.name, href: `/locations/${a.id}` }))} />
+                          {here.length === 0 ? (
+                            <p className="mt-3 text-sm text-slate-500">No rooms are outlined on this map yet.</p>
+                          ) : (
+                            <ul className="mt-3 grid gap-x-6 border-t border-slate-100 sm:grid-cols-2" data-areas>
+                              {here.map((a) => (
+                                <li key={a.id} className="flex items-center justify-between gap-3 border-b border-slate-100 py-2 text-sm">
+                                  <Link href={`/locations/${a.id}`} className="font-medium text-slate-900 hover:text-brand hover:underline">{a.name}</Link>
+                                  <ActionForm action={removeArea.bind(null, a.id)} className="no-print">
+                                    <Submit variant="link-danger" confirm={`Remove the outline of ${a.name}? The room itself is kept.`}>Remove outline</Submit>
+                                  </ActionForm>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          {choices.length === 0 ? (
+                            <p className="no-print mt-3 text-sm text-slate-500">
+                              Add this building&apos;s rooms under <Link href="/locations" className="font-medium text-brand hover:underline">Buildings</Link> first, then outline them here.
+                            </p>
+                          ) : (
+                            <AreaDraw
+                              key={here.length + here.map((a) => a.dots.length).join()}
+                              mapId={m.id}
+                              image={m.image}
+                              name={title}
+                              rooms={choices.map((c) => ({ id: c.id, label: c.label, drawn: outlined.some((o) => o.id === c.id) }))}
+                              others={here.map((a) => ({ id: a.id, dots: a.dots }))}
+                            />
+                          )}
+                        </>
+                      );
+                    })()
+                  ) : safety ? (
                     <>
                       <PinMap
                         src={`/files/${m.image}`}

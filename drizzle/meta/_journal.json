@@ -260,6 +260,13 @@
       "when": 1797510455567,
       "tag": "0036_more_units",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797513374829,
+      "tag": "0037_room_areas",
+      "breakpoints": true
     }
   ]
 }

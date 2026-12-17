@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
 import { requireSession, requireTab } from "@/lib/auth";
 import { str, type ActionState } from "@/lib/form";
+import { cleanArea } from "@/lib/areas";
 import { cleanIcon, cleanLabel } from "@/lib/map-look";
 import { parsePin } from "@/lib/maps";
 import { SAFETY_KINDS } from "@/lib/safety";
@@ -135,4 +136,33 @@ export async function setMapLook(assetId: string, _prev: ActionState, fd: FormDa
   }
   revalidatePath("/", "layout");
   return { ok: also ? `Saved. ${also} other ${asset.category} ${also === 1 ? "item uses" : "items use"} this picture too.` : "Saved" };
+}
+
+/** Saves the outline of a room or area drawn on a map picture. */
+export async function saveArea(mapId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { org } = await requireTab("map");
+  const locationId = str(fd, "locationId");
+  if (!UUID.test(mapId) || !UUID.test(locationId)) return { error: "Choose which room or area this is." };
+  const dots = cleanArea(String(fd.get("dots") ?? ""));
+  if (!dots) return { error: "Tap at least three corners of the room so it makes a shape." };
+  const db = await getDb();
+  const [map] = await db.select({ id: siteMaps.id }).from(siteMaps).where(and(eq(siteMaps.id, mapId), eq(siteMaps.orgId, org.id)));
+  if (!map) return { error: "That map no longer exists." };
+  const done = await db
+    .update(locations)
+    .set({ areaMapId: map.id, area: dots })
+    .where(and(eq(locations.id, locationId), eq(locations.orgId, org.id)))
+    .returning({ name: locations.name });
+  if (!done.length) return { error: "That room no longer exists." };
+  revalidatePath("/", "layout");
+  return { ok: `${done[0].name} is outlined on the map` };
+}
+
+export async function removeArea(locationId: string, _prev: ActionState): Promise<ActionState> {
+  const { org } = await requireTab("map");
+  if (!UUID.test(locationId)) return { error: "That room no longer exists." };
+  const db = await getDb();
+  await db.update(locations).set({ areaMapId: null, area: null }).where(and(eq(locations.id, locationId), eq(locations.orgId, org.id)));
+  revalidatePath("/", "layout");
+  return { ok: "Outline removed" };
 }
