@@ -60,6 +60,9 @@ export default async function MonthlyReportPage({ searchParams }: { searchParams
   const partial = month === today.slice(0, 7);
   const change = s.lastMonth > 0 ? Math.round(((s.spend - s.lastMonth) / s.lastMonth) * 100) : null;
   const quiet = !s.opened && !s.completed && !s.bills;
+  // with more than one building, the report is laid out location by location
+  const places = s.byLocation.filter((l) => l.name !== "No location").length >= 2;
+  const topYear = Math.max(0, ...s.byLocation.map((l) => l.yearToDate));
 
   return (
     <div data-monthly-report className="mx-auto max-w-3xl">
@@ -130,15 +133,88 @@ export default async function MonthlyReportPage({ searchParams }: { searchParams
             {r.utilities !== null && <Stat label="Utilities" value={money(r.utilities)} note="bills ending this month" />}
           </div>
           {s.bills > 0 && (
-            <div className="mt-4 grid gap-5 sm:grid-cols-3">
+            <div className={`mt-4 grid gap-5 ${places ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}>
               <Split title="By type of work" rows={s.byTrade} />
-              <Split title="By building" rows={s.byBuilding} />
+              {!places && <Split title="By building" rows={s.byBuilding} />}
               <Split title="By vendor" rows={s.byVendor} />
             </div>
           )}
         </section>
 
-        {s.done.length > 0 && (
+        {places && (
+          <section className="mt-6 break-inside-avoid" data-by-location>
+            <h2 className="mb-2 font-semibold text-slate-900">By location</h2>
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <th className="py-1 pr-2 font-semibold">Location</th>
+                  <th className="py-1 pr-2 text-right font-semibold">Finished</th>
+                  <th className="py-1 pr-2 text-right font-semibold">Still open</th>
+                  <th className="py-1 pr-2 text-right font-semibold">This month</th>
+                  <th className="py-1 pr-2 text-right font-semibold">Year to date</th>
+                  <th className="hidden w-28 py-1 sm:table-cell print:table-cell" aria-hidden />
+                </tr>
+              </thead>
+              <tbody>
+                {s.byLocation.map((l) => (
+                  <tr key={l.name} className="border-t border-slate-100">
+                    <td className="py-1.5 pr-2 font-medium text-slate-900">{l.name}</td>
+                    <td className="py-1.5 pr-2 text-right tabular-nums">{l.finished}</td>
+                    <td className="py-1.5 pr-2 text-right tabular-nums">{l.open}</td>
+                    <td className="py-1.5 pr-2 text-right tabular-nums">{money(l.spend)}</td>
+                    <td className="py-1.5 pr-2 text-right font-medium tabular-nums text-slate-900">{money(l.yearToDate)}</td>
+                    <td className="hidden py-1.5 sm:table-cell print:table-cell">
+                      <div className="h-2 rounded bg-brand print:bg-slate-700" style={{ width: `${topYear > 0 && l.yearToDate > 0 ? Math.max(2, Math.round((l.yearToDate / topYear) * 100)) : 0}%` }} />
+                    </td>
+                  </tr>
+                ))}
+                <tr className="border-t-2 border-slate-200 font-semibold text-slate-900">
+                  <td className="py-1.5 pr-2">All locations</td>
+                  <td className="py-1.5 pr-2 text-right tabular-nums">{s.completed}</td>
+                  <td className="py-1.5 pr-2 text-right tabular-nums">{s.carried}</td>
+                  <td className="py-1.5 pr-2 text-right tabular-nums">{money(s.spend)}</td>
+                  <td className="py-1.5 pr-2 text-right tabular-nums">{money(s.yearToDate)}</td>
+                  <td className="hidden sm:table-cell print:table-cell" />
+                </tr>
+              </tbody>
+            </table>
+            <p className="mt-1 text-xs text-slate-500">Bars compare year-to-date spending.</p>
+          </section>
+        )}
+
+        {places &&
+          s.byLocation
+            .filter((l) => l.finished > 0)
+            .map((l) => {
+              const here = s.done.filter((j) => (j.building || "No location") === l.name);
+              return (
+                <section key={l.name} className="mt-6 break-inside-avoid" data-location-page>
+                  <h2 className="mb-1 flex items-baseline justify-between gap-3 font-semibold text-slate-900">
+                    <span>{l.name}</span>
+                    <span className="text-sm font-medium text-slate-600">
+                      {l.finished} finished{l.spend > 0 ? ` · ${money(l.spend)}` : ""}
+                    </span>
+                  </h2>
+                  <table className="w-full text-sm">
+                    <tbody>
+                      {here.slice(0, 25).map((j) => (
+                        <tr key={j.id} className="break-inside-avoid border-t border-slate-100 align-top">
+                          <td className="w-28 py-1.5 pr-2 text-slate-500">{formatDate(j.closed)}</td>
+                          <td className="py-1.5 pr-2">
+                            <Link href={`/work-orders/${j.id}`} className="font-medium text-slate-900 hover:underline">{j.title}</Link>
+                            <span className="block text-xs text-slate-500">{[j.vendor, j.required ? "Required inspection" : j.recurring ? "Recurring" : null].filter(Boolean).join(" · ")}</span>
+                          </td>
+                          <td className="py-1.5 text-right font-medium tabular-nums text-slate-900">{j.billed !== null ? money(j.billed) : ""}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {here.length > 25 && <p className="mt-1 text-xs text-slate-500">And {here.length - 25} more.</p>}
+                </section>
+              );
+            })}
+
+        {!places && s.done.length > 0 && (
           <section className="mt-6">
             <h2 className="mb-2 font-semibold text-slate-900">What was done</h2>
             <table className="w-full text-sm">

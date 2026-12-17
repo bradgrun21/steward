@@ -69,7 +69,22 @@ export function summarize(jobs: ReportJob[], month: string) {
   const yearToDate = real.filter((j) => j.billed !== null && j.billedOn && j.billedOn >= yearStart && j.billedOn < end).reduce((s, j) => s + j.billed!, 0);
   const prev = monthRange(shiftMonth(month, -1));
   const lastMonth = real.filter((j) => j.billed !== null && j.billedOn && j.billedOn >= prev.start && j.billedOn < prev.end).reduce((s, j) => s + j.billed!, 0);
+  // each building side by side: what was finished, what is still open, and what it cost
+  const NONE = "No location";
+  const ytdJobs = real.filter((j) => j.billed !== null && j.billedOn && j.billedOn >= yearStart && j.billedOn < end);
+  const names = [...new Set([...completed, ...carried, ...ytdJobs].map((j) => j.building || NONE))];
+  const at = (list: ReportJob[], name: string) => list.filter((j) => (j.building || NONE) === name);
+  const byLocation = names
+    .map((name) => ({
+      name,
+      finished: at(completed, name).length,
+      open: at(carried, name).length,
+      spend: at(billed, name).reduce((s, j) => s + j.billed!, 0),
+      yearToDate: at(ytdJobs, name).reduce((s, j) => s + j.billed!, 0),
+    }))
+    .sort((a, b) => (a.name === NONE ? 1 : b.name === NONE ? -1 : b.yearToDate - a.yearToDate || a.name.localeCompare(b.name)));
   return {
+    byLocation,
     opened: opened.length,
     completed: completed.length,
     carried: carried.length,

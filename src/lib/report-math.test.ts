@@ -23,6 +23,10 @@ test("monthly summary counts work and money in the right month", () => {
     ],
     "2026-11",
   );
+  assert.deepEqual(s.byLocation, [
+    { name: "Gym", finished: 2, open: 0, spend: 400, yearToDate: 400 },
+    { name: "No location", finished: 0, open: 2, spend: 0, yearToDate: 50 },
+  ]);
   assert.equal(s.opened, 2);
   assert.equal(s.completed, 2);
   assert.equal(s.carried, 2);
