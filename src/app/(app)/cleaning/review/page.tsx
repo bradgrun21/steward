@@ -3,7 +3,8 @@ import { eq } from "drizzle-orm";
 import { addCleanRoom, approveCleaning, setCleanRoom } from "@/app/actions/cleaning";
 import { ActionForm, Submit } from "@/components/action-form";
 import { CleaningWeeks } from "@/components/cleaning-weeks";
-import { Card, Empty, PageHeader, Tag, inputClass } from "@/components/ui";
+import { RoomSearch } from "@/components/room-search";
+import { Card, Empty, PageHeader, Tag } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { requireAdmin } from "@/lib/auth";
 import { DAYS_AHEAD, WEEKDAYS, dayLabel, dayPlan, mondayOf, nextMonday, reviewOn, timing } from "@/lib/cleaning";
@@ -149,13 +150,8 @@ export default async function CleaningReviewPage({ searchParams }: { searchParam
                         ))}
                       </ul>
                     )}
-                    <ActionForm action={addCleanRoom.bind(null, p.day)} className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
-                      <select name="room" defaultValue="" aria-label={`Add a room on ${dayLabel(p.day)}`} className={`${inputClass} !w-auto min-w-0 max-w-full flex-1`}>
-                        <option value="">Add a room…</option>
-                        {free.map((pl) => (
-                          <option key={pl.id} value={pl.id}>{pl.label}</option>
-                        ))}
-                      </select>
+                    <ActionForm action={addCleanRoom.bind(null, p.day)} key={p.rooms.length} className="mt-3 flex items-center gap-2 border-t border-slate-100 pt-3">
+                      <RoomSearch places={free} label={`Add a room on ${dayLabel(p.day)}`} />
                       <Submit variant="secondary" className="!px-3 !py-2">Add</Submit>
                     </ActionForm>
                   </div>
