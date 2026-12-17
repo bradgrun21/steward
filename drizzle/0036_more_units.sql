@@ -1,0 +1,1 @@
+ALTER TABLE "pm_tasks" ADD COLUMN "more_asset_ids" jsonb DEFAULT '[]'::jsonb NOT NULL;

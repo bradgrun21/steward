@@ -8,6 +8,7 @@ import { baseUrl } from "@/lib/base-url";
 import { formatSchedule } from "@/lib/dates";
 import { cents, rateLimited, str, type ActionState } from "@/lib/form";
 import { notifyStaff } from "@/lib/notify";
+import { readReportSoon } from "@/lib/report-reader";
 import { saveDocument, savePhotos, type StoredFile } from "@/lib/uploads";
 import { MAX_TECHS, loadTechJob, newTechToken, shareWithTech, techsFor } from "@/lib/job-techs";
 import { parseEmails, parsePhones, showPhone } from "@/lib/brief-rules";
@@ -117,6 +118,7 @@ export async function vendorComplete(token: string, _prev: ActionState, fd: Form
     "completed by vendor, ready for review",
   );
   if (amount !== null) await checkBill(row.wo.orgId, row.wo.id);
+  if (reportFile && row.wo.pmTaskId) readReportSoon(row.wo.orgId, row.wo.id, reportFile.storedName);
   return { ok: "Thank you. The facilities team will review and close the job." };
 }
 

@@ -253,6 +253,13 @@
       "when": 1797510136359,
       "tag": "0035_job_techs",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797510455567,
+      "tag": "0036_more_units",
+      "breakpoints": true
     }
   ]
 }

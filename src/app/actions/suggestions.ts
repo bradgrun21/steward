@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
 import { requireAdmin } from "@/lib/auth";
 import { ACTIVE_STATUSES, PRIORITIES, PRIORITY_LABEL, type Priority } from "@/lib/constants";
+import { formatDate, isValidDate } from "@/lib/dates";
 import type { ActionState } from "@/lib/form";
 import { sendToVisit, requestClosed } from "@/lib/visit-requests";
 import { checkRecentBills } from "@/lib/watchdog";
@@ -52,6 +53,16 @@ export async function acceptSuggestion(id: string, _prev: ActionState, _fd: Form
     await note(`Also reported${wo.reporterName ? ` by ${wo.reporterName}` : ""} as #${wo.number}: “${wo.title}”`, other.id);
     await rollFocusItems(org.id, wo.id, user.id);
     await requestClosed(wo.id, "cancelled");
+  } else if (s.kind === "report") {
+    const next = s.data.nextDueDate ?? "";
+    if (!isValidDate(next)) return { error: "There is no date to set here. Mark this as looked at instead." };
+    const moved = await db
+      .update(schema.pmTasks)
+      .set({ nextDueDate: next })
+      .where(and(eq(schema.pmTasks.id, s.data.pmTaskId ?? ""), eq(schema.pmTasks.orgId, org.id)))
+      .returning({ id: schema.pmTasks.id });
+    if (!moved.length) return { error: "That inspection no longer exists. Dismiss this instead." };
+    await note(`Next due date set to ${formatDate(next)}, from the inspection report`);
   } else {
     return { error: "There is nothing to apply here. Open the bill, then mark this as looked at." };
   }

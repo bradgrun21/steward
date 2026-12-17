@@ -68,7 +68,7 @@ export function TaskForm({
             ))}
           </select>
         </Field>
-        <Field label="Asset">
+        <Field label="Equipment">
           <select name="assetId" defaultValue={task?.assetId ?? presetAssetId ?? ""} className={inputClass}>
             <option value="">None</option>
             {assets.map((a) => (
@@ -76,6 +76,20 @@ export function TaskForm({
             ))}
           </select>
         </Field>
+        <details className="sm:col-span-2" open={(task?.moreAssetIds.length ?? 0) > 0} data-more-units>
+          <summary className="cursor-pointer text-sm font-medium text-brand">
+            This covers more than one unit{task?.moreAssetIds.length ? ` (${task.moreAssetIds.length} more chosen)` : ""}
+          </summary>
+          <p className="mt-1 text-xs text-slate-500">Tick the other units the same visit covers. Each one becomes a line to check off on the work order.</p>
+          <div className="mt-2 grid max-h-56 gap-1 overflow-y-auto rounded-lg border border-slate-200 p-2 sm:grid-cols-2">
+            {assets.map((a) => (
+              <label key={a.id} className="flex items-center gap-2 text-sm text-slate-700">
+                <input type="checkbox" name="moreAssetIds" value={a.id} defaultChecked={task?.moreAssetIds.includes(a.id)} className="h-4 w-4 rounded border-slate-300" />
+                <span className="min-w-0 truncate">{a.name}</span>
+              </label>
+            ))}
+          </div>
+        </details>
         <Field label="Trade" hint="Used to route the work order to a vendor.">
           <select name="category" defaultValue={v?.category ?? ""} className={inputClass}>
             <option value="">Use the asset&apos;s category</option>

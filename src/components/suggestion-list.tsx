@@ -4,6 +4,7 @@ import { acceptSuggestion, dismissSuggestion } from "@/app/actions/suggestions";
 import { getDb, schema } from "@/db";
 import type { Suggestion } from "@/db/schema";
 import { ACTIVE_STATUSES } from "@/lib/constants";
+import { formatDate } from "@/lib/dates";
 import { ActionForm, Submit } from "./action-form";
 import { Card } from "./ui";
 
@@ -14,6 +15,8 @@ const DO: Partial<Record<Suggestion["kind"], (s: Suggestion) => string>> = {
   visit: () => "Put it on that visit",
   duplicate: (s) => `Close as a repeat of #${s.data.otherNumber}`,
 };
+// a report note only has something to apply when the due date would move
+const doReport = (s: Suggestion) => (s.kind === "report" && s.data.nextDueDate ? `Set the next due date to ${formatDate(s.data.nextDueDate)}` : undefined);
 const LABEL: Record<Suggestion["kind"], string> = {
   priority: "Request",
   visit: "Request",
@@ -22,6 +25,7 @@ const LABEL: Record<Suggestion["kind"], string> = {
   bill_high: "Invoice",
   bill_over_limit: "Invoice",
   bill_warranty: "Invoice",
+  report: "Inspection",
 };
 
 export async function openSuggestions(orgId: string, workOrderId?: string, limit = 200): Promise<Suggestion[]> {
@@ -34,7 +38,7 @@ export async function openSuggestions(orgId: string, workOrderId?: string, limit
     .orderBy(desc(suggestions.createdAt))
     .limit(limit);
   // a note about sorting a request is moot once the request is closed; notes about bills stay
-  return rows.filter((r) => r.s.kind.startsWith("bill_") || ACTIVE_STATUSES.includes(r.status)).map((r) => r.s);
+  return rows.filter((r) => r.s.kind.startsWith("bill_") || r.s.kind === "report" || ACTIVE_STATUSES.includes(r.status)).map((r) => r.s);
 }
 
 /** Notes waiting on a person, each with what accepting it would do. */
@@ -42,7 +46,7 @@ export function SuggestionList({ items, linkJob = true }: { items: Suggestion[];
   return (
     <div className="space-y-2" data-suggestions>
       {items.map((s) => {
-        const act = DO[s.kind]?.(s);
+        const act = DO[s.kind]?.(s) ?? doReport(s);
         return (
           <div key={s.id} data-suggestion={s.kind}>
             <Card className="border-amber-300 bg-amber-50/60 p-3.5">
@@ -59,7 +63,7 @@ export function SuggestionList({ items, linkJob = true }: { items: Suggestion[];
                 )}
                 {linkJob && (
                   <Link href={`/work-orders/${s.workOrderId}`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-                    Open {LABEL[s.kind] === "Invoice" ? "the job" : "it"}
+                    Open {LABEL[s.kind] === "Request" ? "it" : "the job"}
                   </Link>
                 )}
                 {s.data.otherId && (

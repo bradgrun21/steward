@@ -6,7 +6,7 @@
 export type BriefSettings = { on?: boolean; hour?: number; weekdays?: boolean; phones?: string[]; emails?: string[] };
 
 export type BriefItem = { text: string; href: string };
-export type BriefSection = { key: "today" | "waiting" | "stuck" | "recurring"; title: string; short: string; items: BriefItem[] };
+export type BriefSection = { key: "today" | "waiting" | "stuck" | "recurring" | "ahead"; title: string; short: string; items: BriefItem[] };
 
 export const BRIEF_HOURS = [5, 6, 7, 8, 9, 10] as const;
 export const MAX_PEOPLE = 6;
@@ -45,13 +45,13 @@ export function showPhone(d: string): string {
 }
 
 /** The date, hour and day of the week it is right now where the organisation is. */
-export function localNow(timezone: string, now = new Date()): { date: string; hour: number; weekend: boolean } {
+export function localNow(timezone: string, now = new Date()): { date: string; hour: number; weekend: boolean; monday: boolean } {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat("en-US", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23", weekday: "short" })
       .formatToParts(now)
       .map((p) => [p.type, p.value]),
   );
-  return { date: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour), weekend: parts.weekday === "Sat" || parts.weekday === "Sun" };
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour), weekend: parts.weekday === "Sat" || parts.weekday === "Sun", monday: parts.weekday === "Mon" };
 }
 
 /** Whether today's brief should go out now: switched on, someone to send to, past the chosen hour, not sent yet today. */

@@ -17,7 +17,8 @@ test("emails are tidied and bad ones reported", () => {
 test("local time follows the organisation's time zone", () => {
   // 13:30 UTC on a Saturday is 7:30am in Chicago (CST)
   const n = localNow("America/Chicago", new Date("2026-12-19T13:30:00Z"));
-  assert.deepEqual(n, { date: "2026-12-19", hour: 7, weekend: true });
+  assert.deepEqual(n, { date: "2026-12-19", hour: 7, weekend: true, monday: false });
+  assert.equal(localNow("America/Chicago", new Date("2026-12-21T13:30:00Z")).monday, true);
 });
 
 test("the brief goes once a day, after the chosen hour", () => {

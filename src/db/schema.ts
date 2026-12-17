@@ -278,6 +278,9 @@ export const pmTasks = pgTable(
     title: text("title").notNull(),
     instructions: text("instructions"),
     assetId: uuid("asset_id").references(() => assets.id, { onDelete: "set null" }),
+    // other units the same visit covers (all the rooftop units, every extinguisher);
+    // each becomes a line to check off on the work order
+    moreAssetIds: jsonb("more_asset_ids").$type<string[]>().notNull().default([]),
     locationId: uuid("location_id").references(() => locations.id, { onDelete: "set null" }),
     assignedToId: uuid("assigned_to_id").references(() => users.id, { onDelete: "set null" }),
     category: text("category"),
@@ -582,7 +585,7 @@ export const suggestions = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
     kind: text("kind", {
-      enum: ["priority", "visit", "duplicate", "bill_duplicate", "bill_high", "bill_over_limit", "bill_warranty"],
+      enum: ["priority", "visit", "duplicate", "bill_duplicate", "bill_high", "bill_over_limit", "bill_warranty", "report"],
     }).notNull(),
     workOrderId: uuid("work_order_id")
       .notNull()

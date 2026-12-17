@@ -8,6 +8,7 @@ import { requireSession } from "@/lib/auth";
 import { isValidDate } from "@/lib/dates";
 import { cents, oneOf, optional, str, type ActionState } from "@/lib/form";
 import { dollars } from "@/lib/money";
+import { readReportSoon } from "@/lib/report-reader";
 import { saveDocument } from "@/lib/uploads";
 
 const { documents, workOrders, workOrderEvents } = schema;
@@ -61,6 +62,7 @@ export async function addDocument(workOrderId: string, _prev: ActionState, fd: F
         : `Attached ${kind === "report" ? "an inspection report" : "a file"}: ${file!.filename}`,
   });
   if (kind === "invoice") await checkBill(org.id, wo.id);
+  if (kind === "report" && file && wo.pmTaskId) readReportSoon(org.id, wo.id, file.storedName);
   revalidatePath("/", "layout");
   return { ok: "Saved" };
 }

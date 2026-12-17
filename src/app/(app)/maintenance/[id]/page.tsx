@@ -5,6 +5,7 @@ import { addTaskFiles, deleteTask } from "@/app/actions/maintenance";
 import { ActionForm, Submit } from "@/components/action-form";
 import { fileInputClass } from "@/components/documents-card";
 import { FocusCard } from "@/components/focus-card";
+import { SuggestionList, openSuggestions } from "@/components/suggestion-list";
 import { TaskForm } from "@/components/task-form";
 import { WorkOrderList } from "@/components/work-order-list";
 import { Card, Field, PageHeader, inputClass } from "@/components/ui";
@@ -26,7 +27,7 @@ const { pmTasks, workOrders, focusItems, documents } = schema;
 const KIND = { invoice: "Invoice", report: "Inspection report", other: "File" } as const;
 
 export default async function TaskPage({ params }: { params: Promise<{ id: string }> }) {
-  const { org } = await requireTab("maintenance", "compliance");
+  const { org, user } = await requireTab("maintenance", "compliance");
   const { id } = await params;
   if (!isUuid(id)) notFound();
   const db = await getDb();
@@ -80,6 +81,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
   const day = (d: Date) => formatDateTime(d, org.timezone).split(",").slice(0, 2).join(",");
   const visitLabel = (v: (typeof visits)[number]) =>
     `#${v.number} · ${ACTIVE_STATUSES.includes(v.status) ? "open now" : v.status === "done" ? `done ${day(v.completedAt ?? v.createdAt)}` : `cancelled ${day(v.createdAt)}`}`;
+  const notes = user.role === "admin" ? (await openSuggestions(org.id)).filter((n) => n.kind === "report" && n.data.pmTaskId === task.id) : [];
   const openVisit = visits.find((v) => ACTIVE_STATUSES.includes(v.status));
   return (
     <>
@@ -118,6 +120,11 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
             <p className="mt-1 text-sm text-slate-600">
               Kept on the work order for each visit, so they show here and on that work order.
             </p>
+            {notes.length > 0 && (
+              <div className="mt-3" data-report-notes>
+                <SuggestionList items={notes} />
+              </div>
+            )}
             {filed.length > 0 && (
               <ul className="mt-3 divide-y divide-slate-100 border-y border-slate-100">
                 {filed.map(({ v, docs }) => (

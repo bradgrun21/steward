@@ -10,6 +10,7 @@ import { baseUrl } from "@/lib/base-url";
 import { COMPLIANCE_TEMPLATES } from "@/lib/compliance-templates";
 import { ACTIVE_STATUSES } from "@/lib/constants";
 import { addDays, describeInterval, dueLabel, formatDate, formatDateTime, todayIn } from "@/lib/dates";
+import { dollars } from "@/lib/money";
 import { locationOptions } from "@/lib/queries";
 import { generateDueMaintenance } from "@/lib/work-orders";
 
@@ -90,6 +91,11 @@ export default async function UpkeepPage({ searchParams }: { searchParams: Promi
       open: history.find((w) => ACTIVE_STATUSES.includes(w.status)) ?? null,
       last,
       report: last ? (reports.find((r) => r.workOrderId === last.id) ?? null) : null,
+      // what this has cost over the last twelve months, from the invoices on its visits
+      yearCents: history
+        .filter((w) => w.invoiceAmount !== null && (w.invoiceDate ?? (w.completedAt ?? w.createdAt).toISOString().slice(0, 10)) >= addDays(today, -365))
+        .reduce((n, w) => n + (w.invoiceCents ?? w.invoiceAmount! * 100), 0),
+      units: (t.assetId ? 1 : 0) + t.moreAssetIds.length,
       files: docs.filter((d) => history.some((w) => w.id === d.workOrderId)).length,
       group: (by === "equipment" ? asset : building(t.locationId)) ?? (by === "equipment" ? "No equipment chosen" : "No building chosen"),
       location: locs.find((l) => l.id === t.locationId)?.label,
@@ -110,7 +116,7 @@ export default async function UpkeepPage({ searchParams }: { searchParams: Promi
   const suggestions = seeCode && show === "code" ? COMPLIANCE_TEMPLATES.filter((t) => !have.has(t.title.toLowerCase())) : [];
 
   type Row = (typeof rows)[number];
-  const row = ({ t, state, open, last, report, location, asset, assignee, files }: Row) => (
+  const row = ({ t, state, open, last, report, location, asset, assignee, files, yearCents, units }: Row) => (
 
             <div key={t.id} data-task={t.title} data-code={t.compliance || undefined} className="px-4 py-3">
               <div className="flex items-start justify-between gap-3">
@@ -119,7 +125,7 @@ export default async function UpkeepPage({ searchParams }: { searchParams: Promi
                     {t.title}
                   </Link>
                   <p className="text-sm text-slate-500">
-                    {[describeInterval(t.intervalValue, t.intervalUnit), t.compliance ? (t.authority ?? "Required by code") : null, asset, location, assignee]
+                    {[describeInterval(t.intervalValue, t.intervalUnit), t.compliance ? (t.authority ?? "Required by code") : null, units > 1 ? `${units} units` : asset, location, assignee, yearCents ? `${dollars(yearCents)} in the last 12 months` : null]
                       .filter(Boolean)
                       .join(" · ")}
                   </p>
@@ -200,6 +206,7 @@ export default async function UpkeepPage({ searchParams }: { searchParams: Promi
         subtitle="Inspections and the work that repeats. Each opens its own work order shortly before it is due."
         action={
           <>
+            {seeCode && <Link href="/upkeep/binder" data-binder className={secondaryButtonClass}>Inspection binder</Link>}
             {seeCode && <Link href="/maintenance/new?from=sticker" data-from-sticker className={secondaryButtonClass}>From a sticker photo</Link>}
             {seeCode && <Link href="/maintenance/new?compliance=1" className={seeRoutine ? secondaryButtonClass : buttonClass}>Add inspection</Link>}
             {seeRoutine && <Link href="/maintenance/new" className={buttonClass}>Add recurring work</Link>}

@@ -84,6 +84,13 @@ export async function createWorkOrder({ base, ...input }: NewWorkOrder) {
         .set({ workOrderId: wo.id })
         .where(and(eq(focusItems.pmTaskId, task.id), isNull(focusItems.workOrderId), eq(focusItems.done, false)));
     }
+    // a visit that covers several units gets one line per unit to check off
+    const unitIds = task ? [...new Set([task.assetId, ...task.moreAssetIds].filter((x): x is string => !!x))] : [];
+    if (task && unitIds.length > 1) {
+      const units = await tx.select({ id: assets.id, name: assets.name }).from(assets).where(and(eq(assets.orgId, input.orgId), inArray(assets.id, unitIds)));
+      const ordered = units.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      if (ordered.length) await tx.insert(focusItems).values(ordered.map((u) => ({ orgId: input.orgId, workOrderId: wo.id, note: `Unit: ${u.name}` })));
+    }
     return wo;
   });
   if (task?.vendorId && base && approvalStatus !== "pending") {

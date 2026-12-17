@@ -13,6 +13,8 @@ import { dollars } from "@/lib/money";
 import { ownedId } from "@/lib/queries";
 import { parseReminder } from "@/lib/reminders";
 import { readPhoto, saveDocument, type StoredFile } from "@/lib/uploads";
+import { aiConfigured } from "@/lib/nameplate";
+import { readReportSoon } from "@/lib/report-reader";
 import { requestClosed } from "@/lib/visit-requests";
 import { checkBill } from "@/lib/watchdog";
 import { advanceSchedule, closeBlocker, createWorkOrder, rollFocusItems } from "@/lib/work-orders";
@@ -39,8 +41,11 @@ export async function saveTask(id: string | null, _prev: ActionState, fd: FormDa
   const [vendor] = /^[0-9a-f-]{36}$/.test(vendorText)
     ? await db.select({ id: vendors.id }).from(vendors).where(and(eq(vendors.id, vendorText), eq(vendors.orgId, org.id)))
     : [];
+  const picked = fd.getAll("moreAssetIds").filter((v): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/.test(v)).slice(0, 200);
+  const mine = picked.length ? await db.select({ id: assets.id }).from(assets).where(and(eq(assets.orgId, org.id), inArray(assets.id, picked))) : [];
   const values = {
     title,
+    moreAssetIds: mine.map((a) => a.id).filter((x) => x !== assetId),
     vendorId: vendor?.id ?? null,
     reminderDays: parseReminder(str(fd, "reminderDays")),
     instructions: optional(fd, "instructions"),
@@ -202,6 +207,8 @@ export async function addTaskFiles(taskId: string, _prev: ActionState, fd: FormD
         : `Attached ${kind === "report" ? (files.length === 1 ? "an inspection report" : `${files.length} inspection report files`) : files.length === 1 ? "a file" : `${files.length} files`}: ${names}`,
   });
   if (kind === "invoice") await checkBill(org.id, wo.id);
+  // after the visit is closed below, so the reading is compared with the new schedule
+  const readLater = kind === "report" && files[0] ? files[0].storedName : null;
 
   let closed = "";
   if (fd.get("finished") === "on" && ACTIVE_STATUSES.includes(wo.status)) {
@@ -216,6 +223,7 @@ export async function addTaskFiles(taskId: string, _prev: ActionState, fd: FormD
       closed = " The visit is marked done and the next due date has moved forward.";
     }
   }
+  if (readLater) readReportSoon(org.id, wo.id, readLater);
   revalidatePath("/", "layout");
-  return { ok: `Saved on work order #${wo.number}.${closed}` };
+  return { ok: `Saved on work order #${wo.number}.${closed}${readLater && aiConfigured() ? " Steward is reading the report and will leave a note if anything needs you." : ""}` };
 }

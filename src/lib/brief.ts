@@ -24,7 +24,8 @@ const time = (s: string) => {
 /** Everything in today's brief, straight from the records. */
 export async function buildBrief(org: Organization, now = new Date()): Promise<BriefSection[]> {
   const db = await getDb();
-  const today = localNow(org.timezone, now).date;
+  const local = localNow(org.timezone, now);
+  const today = local.date;
   const active = and(eq(workOrders.orgId, org.id), inArray(workOrders.status, ACTIVE_STATUSES));
 
   const [jobs, lastEvents, tasks, [{ noticed }], [{ drafts }], [{ unread }]] = await Promise.all([
@@ -44,7 +45,7 @@ export async function buildBrief(org: Organization, now = new Date()): Promise<B
     db
       .select()
       .from(pmTasks)
-      .where(and(eq(pmTasks.orgId, org.id), eq(pmTasks.active, true), lte(pmTasks.nextDueDate, addDays(today, 7))))
+      .where(and(eq(pmTasks.orgId, org.id), eq(pmTasks.active, true), lte(pmTasks.nextDueDate, addDays(today, 30))))
       .orderBy(asc(pmTasks.nextDueDate)),
     db
       .select({ noticed: count() })
@@ -90,7 +91,13 @@ export async function buildBrief(org: Organization, now = new Date()): Promise<B
     return [];
   });
 
-  const recurring = tasks.map((t) => ({
+  // Mondays start the week with the longer view
+  const ahead = local.monday
+    ? tasks
+        .filter((t) => t.nextDueDate > addDays(today, 7))
+        .map((t) => ({ text: `${t.title}: ${t.compliance ? "inspection " : ""}due ${formatDate(t.nextDueDate)}`, href: `/maintenance/${t.id}` }))
+    : [];
+  const recurring = tasks.filter((t) => t.nextDueDate <= addDays(today, 7)).map((t) => ({
     text:
       t.nextDueDate < today
         ? `${t.title}: ${t.compliance ? "inspection " : ""}overdue since ${formatDate(t.nextDueDate)}`
@@ -103,6 +110,7 @@ export async function buildBrief(org: Organization, now = new Date()): Promise<B
     { key: "waiting", title: "Waiting on you", short: "waiting on you", items: waiting },
     { key: "stuck", title: "Stuck or gone quiet", short: "stuck", items: stuck },
     { key: "recurring", title: "Recurring work and inspections due", short: "recurring due", items: recurring },
+    ...(local.monday ? [{ key: "ahead" as const, title: "Coming up in the next 30 days", short: "coming up this month", items: ahead }] : []),
   ];
 }
 
