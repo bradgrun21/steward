@@ -550,6 +550,21 @@ export const workOrderEvents = pgTable(
   (t) => [index("work_order_events_wo_idx").on(t.workOrderId)],
 );
 
+// The cover note at the top of a month's report: drafted by AI or typed, then edited by a person.
+export const reportNotes = pgTable(
+  "report_notes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    month: text("month").notNull(), // "YYYY-MM"
+    body: text("body").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("report_notes_org_month_idx").on(t.orgId, t.month)],
+);
+
 // Things Steward noticed and is waiting for a person to decide: a request that
 // looks urgent or belongs on a regular visit, a bill that looks wrong. Nothing
 // here has been acted on; accepting one is what makes the change.

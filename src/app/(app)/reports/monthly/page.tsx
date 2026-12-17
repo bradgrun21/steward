@@ -1,6 +1,11 @@
 import Link from "next/link";
+import { and, eq } from "drizzle-orm";
+import { draftReportNote, saveReportNote } from "@/app/actions/report-note";
+import { ActionForm, Submit } from "@/components/action-form";
+import { getDb, schema } from "@/db";
+import { aiConfigured } from "@/lib/nameplate";
 import { PrintButton } from "@/components/print-button";
-import { secondaryButtonClass } from "@/components/ui";
+import { inputClass, secondaryButtonClass } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
 import { formatDate } from "@/lib/dates";
 import { dollars } from "@/lib/money";
@@ -49,6 +54,8 @@ export default async function MonthlyReportPage({ searchParams }: { searchParams
   const latest = lastFullMonth(today);
   const month = sp.m && MONTH.test(sp.m) && sp.m <= today.slice(0, 7) ? sp.m : latest;
   const r = await monthlyReport(org, month);
+  const db = await getDb();
+  const [note] = await db.select().from(schema.reportNotes).where(and(eq(schema.reportNotes.orgId, org.id), eq(schema.reportNotes.month, month)));
   const s = r.summary;
   const partial = month === today.slice(0, 7);
   const change = s.lastMonth > 0 ? Math.round(((s.spend - s.lastMonth) / s.lastMonth) * 100) : null;
@@ -70,6 +77,23 @@ export default async function MonthlyReportPage({ searchParams }: { searchParams
       </div>
       <p className="no-print mb-4 text-sm text-slate-500">Print it, or choose “Save as PDF” in the print window to send it.</p>
 
+      <div className="no-print mb-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm" data-cover-note>
+        <h2 className="font-semibold text-slate-900">Cover note</h2>
+        <p className="text-xs text-slate-500">A few sentences for the person who won&apos;t read the tables. It prints at the top of the report.</p>
+        <ActionForm key={note?.updatedAt.toISOString() ?? "none"} action={saveReportNote.bind(null, month)} className="mt-2">
+          <textarea name="body" rows={note ? 7 : 3} maxLength={4000} defaultValue={note?.body ?? ""} aria-label="Cover note" placeholder="What got done, what it cost, and what needs a decision." className={inputClass} />
+          <Submit variant="secondary" className="mt-2">Save note</Submit>
+        </ActionForm>
+        {aiConfigured() && (
+          <ActionForm action={draftReportNote.bind(null, month)} className="mt-2">
+            <Submit variant="secondary" confirm={note ? "Replace the note with a new draft?" : undefined}>
+              {note ? "Write a new draft" : "Write a draft for me"}
+            </Submit>
+            <span className="ml-2 text-xs text-slate-500">Drafted by AI from this month&apos;s numbers. Read it before you send it.</span>
+          </ActionForm>
+        )}
+      </div>
+
       <article className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm print:border-0 print:p-0 print:shadow-none">
         <header className="border-b border-slate-200 pb-4">
           <p className="text-sm font-semibold uppercase tracking-wide text-slate-500">Facilities report</p>
@@ -79,6 +103,14 @@ export default async function MonthlyReportPage({ searchParams }: { searchParams
             {partial && " (month in progress)"}
           </p>
         </header>
+
+        {note && (
+          <section className="mt-4 space-y-2 text-sm leading-relaxed text-slate-800" data-note-printed>
+            {note.body.split(/\n\s*\n/).map((para, i) => (
+              <p key={i} className="whitespace-pre-wrap">{para}</p>
+            ))}
+          </section>
+        )}
 
         {quiet && <p className="mt-4 text-sm text-slate-600">Nothing was opened, finished or billed this month.</p>}
 

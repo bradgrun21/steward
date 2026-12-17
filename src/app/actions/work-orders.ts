@@ -1,5 +1,6 @@
 "use server";
 
+import { sendDoneText } from "@/lib/done-text";
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -158,8 +159,16 @@ export async function updateWorkOrder(id: string, _prev: ActionState, fd: FormDa
     moved = await rollFocusItems(org.id, wo.id, user.id);
     await requestClosed(wo.id, status);
   }
+  let texted = "";
+  if (finishing && fd.get("textReporter") === "on") {
+    const sent = await sendDoneText(org, { ...wo, ...about }, user.id);
+    if (sent) {
+      await db.insert(workOrderEvents).values({ orgId: org.id, workOrderId: wo.id, userId: user.id, type: "comment", body: sent.ok ? `Texted ${sent.to} that the work is done` : `Could not text ${sent.to} that the work is done: ${sent.reason}` });
+      texted = sent.ok ? ` ${sent.to} was texted that it's done.` : ` The text to ${sent.to} didn't go through: ${sent.reason}`;
+    }
+  }
   revalidatePath("/", "layout");
-  return { ok: moved ? `Saved. ${moved} unchecked focus item${moved === 1 ? "" : "s"} moved to the next visit.` : "Saved" };
+  return { ok: (moved ? `Saved. ${moved} unchecked focus item${moved === 1 ? "" : "s"} moved to the next visit.` : "Saved.") + texted };
 }
 
 export async function addComment(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {

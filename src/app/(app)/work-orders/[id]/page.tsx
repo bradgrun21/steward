@@ -13,6 +13,7 @@ import { DispatchCard } from "@/components/dispatch-card";
 import { DocumentsCard } from "@/components/documents-card";
 import { FocusCard } from "@/components/focus-card";
 import { Mic } from "@/components/mic";
+import { reporterToText } from "@/lib/done-text";
 import { SuggestionList, openSuggestions } from "@/components/suggestion-list";
 import { VisitCard } from "@/components/visit-card";
 import { visitFor } from "@/lib/visit-requests";
@@ -111,6 +112,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
   const location = locs.find((l) => l.id === wo.locationId)?.label;
   const units = await assetOptions(org.id);
 
+  const tellWhenDone = wo.status !== "done" && wo.status !== "cancelled" ? await reporterToText(wo) : null;
   const noticed = user.role === "admin" ? await openSuggestions(org.id, wo.id) : [];
   return (
     <>
@@ -254,6 +256,15 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                   ))}
                 </select>
               </Field>
+              {tellWhenDone && (
+                <label className="flex items-start gap-2 text-sm text-slate-700 sm:col-span-2 xl:col-span-3 xl:order-last" data-text-reporter>
+                  <input type="checkbox" name="textReporter" defaultChecked className="mt-0.5 h-4 w-4 rounded border-slate-300" />
+                  <span>
+                    Text {tellWhenDone.name ?? tellWhenDone.phone} when this is marked done
+                    <span className="block text-xs text-slate-500">They {wo.source === "text" ? "texted this in" : "asked for text updates"}. Untick to close it quietly.</span>
+                  </span>
+                </label>
+              )}
               <Field label="Priority">
                 <select name="priority" defaultValue={wo.priority} className={inputClass}>
                   {PRIORITIES.map((p) => (

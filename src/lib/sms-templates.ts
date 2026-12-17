@@ -4,7 +4,7 @@
 
 export const FOOTER = "Reply STOP to opt out, HELP for help.";
 
-export type TemplateKey = "dispatch" | "reminder" | "opened" | "openedWaiting" | "photos" | "added" | "hello" | "askName" | "gotName" | "addedAskName" | "openedAskPlace" | "gotNameAskPlace" | "gotPlace";
+export type TemplateKey = "dispatch" | "reminder" | "opened" | "openedWaiting" | "photos" | "added" | "hello" | "askName" | "gotName" | "addedAskName" | "openedAskPlace" | "gotNameAskPlace" | "gotPlace" | "done";
 
 export type Template = {
   key: TemplateKey;
@@ -63,6 +63,16 @@ export const TEMPLATES: Template[] = [
     fields: [number, { name: "title", means: "what they texted", sample: "Leak under the kitchen sink" }],
     required: ["number"],
     footer: false,
+  },
+  {
+    key: "done",
+    label: "Work finished",
+    to: "Anyone who texts in",
+    when: "Sent to the person who reported a problem when you mark it done and leave the box ticked. Only goes to people who texted it in or asked for text updates.",
+    text: "Work order #{number} is done: {title}. Thank you for letting us know.",
+    fields: [number, { name: "title", means: "what they reported", sample: "Leak under the kitchen sink" }],
+    required: ["number"],
+    footer: true,
   },
   {
     key: "photos",
