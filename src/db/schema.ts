@@ -41,6 +41,8 @@ export const organizations = pgTable("organizations", {
   // screens most clients never need (thermostats, utilities), switched on per organisation
   extras: jsonb("extras").$type<string[]>().notNull().default([]),
   // the morning brief: who gets it and when (see lib/brief-rules)
+  // the calendar feed and the daily cleaning list made from it (see lib/cleaning)
+  cleaning: jsonb("cleaning").$type<CleaningSettings>().notNull().default({}),
   brief: jsonb("brief").$type<{ on?: boolean; hour?: number; weekdays?: boolean; phones?: string[]; emails?: string[] }>().notNull().default({}),
   // the local date the brief last went out, so it goes once a day
   briefSentOn: date("brief_sent_on"),
@@ -129,6 +131,8 @@ export const locations = pgTable(
     features: jsonb("features").$type<string[]>().notNull().default([]),
     // where this room or area is on a map picture: the corners of its outline,
     // each 0..1 across and down the picture
+    // other names the calendar uses for this room ("1st Grade", "Rm 104")
+    aliases: jsonb("aliases").$type<string[]>().notNull().default([]),
     areaMapId: uuid("area_map_id").references((): AnyPgColumn => siteMaps.id, { onDelete: "set null" }),
     area: jsonb("area").$type<{ x: number; y: number }[]>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -963,3 +967,66 @@ export const smsMessages = pgTable(
 );
 
 export type SmsMessage = typeof smsMessages.$inferSelect;
+
+export type CleaningSettings = {
+  /** the calendar's private subscribe link, encrypted */
+  feed?: string;
+  vendorId?: string | null;
+  /** send each day's list on its own at this hour */
+  auto?: boolean;
+  hour?: number;
+  /** a week-ahead email on Sunday evening */
+  weekly?: boolean;
+  syncedAt?: string;
+  syncError?: string | null;
+  daySentOn?: string;
+  weekSentOn?: string;
+  /** fixes to remember: what an event's location says -> the rooms it means */
+  learned?: Record<string, string[]>;
+};
+
+// What's on the organisation's own calendar, copied from its feed, with the
+// rooms each event uses worked out from the wording.
+export const calendarEvents = pgTable(
+  "calendar_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    key: text("key").notNull(), // the feed's id for the event plus its start time
+    title: text("title").notNull(),
+    location: text("location").notNull().default(""),
+    description: text("description").notNull().default(""),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    allDay: boolean("all_day").notNull().default(false),
+    roomIds: jsonb("room_ids").$type<string[]>().notNull().default([]),
+    // room names found that could mean more than one room
+    unsure: jsonb("unsure").$type<string[]>().notNull().default([]),
+    // a person chose the rooms (or said none need cleaning): a re-read leaves them alone
+    fixed: boolean("fixed").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("calendar_events_key_idx").on(t.orgId, t.key), index("calendar_events_start_idx").on(t.orgId, t.startsAt)],
+);
+export type CalendarEventRow = typeof calendarEvents.$inferSelect;
+
+// One day's cleaning list as the cleaning vendor sees it: the link they open
+// and the rooms they have ticked off.
+export const cleaningDays = pgTable(
+  "cleaning_days",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    day: date("day").notNull(),
+    token: text("token").notNull(),
+    done: jsonb("done").$type<string[]>().notNull().default([]),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("cleaning_days_day_idx").on(t.orgId, t.day), uniqueIndex("cleaning_days_token_idx").on(t.token)],
+);
+export type CleaningDay = typeof cleaningDays.$inferSelect;

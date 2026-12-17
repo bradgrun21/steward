@@ -1,0 +1,316 @@
+import crypto from "node:crypto";
+import dns from "node:dns/promises";
+import net from "node:net";
+import { and, asc, eq, gte, inArray, lt, gt } from "drizzle-orm";
+import { getDb, schema } from "@/db";
+import type { CalendarEventRow, CleaningDay, CleaningSettings, Organization, SiteMap } from "@/db/schema";
+import type { Dot } from "./areas";
+import { localNow } from "./brief-rules";
+import { addDays, todayIn } from "./dates";
+import { localParts, occurrences, parseIcs, zonedToUtc } from "./ics";
+import { sendEmail } from "./notify";
+import { matchRooms, plain } from "./room-match";
+import { decrypt, encrypt } from "./secrets";
+import { sendSmsDetailed } from "./sms";
+import { FOOTER, senderName } from "./sms-templates";
+import { LEGAL } from "./legal";
+
+const { organizations, locations, calendarEvents, cleaningDays, siteMaps, vendors } = schema;
+
+export const DAYS_BACK = 1;
+export const DAYS_AHEAD = 21;
+export const SEND_HOURS = [5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20] as const;
+const WEEK_HOUR = 17; // Sunday evening
+const MAX_FEED = 5 * 1024 * 1024;
+
+export function dayLabel(day: string, long = false): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: long ? "long" : "short", month: "short", day: "numeric" }).format(new Date(`${day}T12:00:00Z`));
+}
+
+export function clock(hhmm: string): string {
+  const [h, m] = hhmm.split(":").map(Number);
+  return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "am" : "pm"}`;
+}
+
+/** Tidies a pasted subscribe link. Returns the problem instead when it can't be used. */
+export function cleanFeedUrl(raw: string): { url: string } | { error: string } {
+  const text = raw.trim().replace(/^webcal:\/\//i, "https://");
+  let u: URL;
+  try {
+    u = new URL(text);
+  } catch {
+    return { error: "That doesn't look like a link. Paste the calendar's subscribe (iCal) link, starting with https:// or webcal://." };
+  }
+  const local = process.env.CALENDAR_ALLOW_LOCAL === "1" && u.hostname === "localhost";
+  if (u.protocol !== "https:" && !local) return { error: "The link has to start with https:// or webcal://." };
+  if (u.username || u.password) return { error: "Use a link without a username or password in it." };
+  return { url: u.toString() };
+}
+
+function privateAddress(ip: string): boolean {
+  if (net.isIPv4(ip)) {
+    const [a, b] = ip.split(".").map(Number);
+    return a === 10 || a === 127 || a === 0 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+  }
+  const v = ip.toLowerCase();
+  return v === "::1" || v === "::" || v.startsWith("fc") || v.startsWith("fd") || v.startsWith("fe80") || v.startsWith("::ffff:");
+}
+
+/** Downloads the feed. Only public https addresses are allowed, so the link can't be pointed at the server's own network. */
+async function download(url: string): Promise<string> {
+  let next = url;
+  for (let hop = 0; hop < 4; hop++) {
+    const checked = cleanFeedUrl(next);
+    if ("error" in checked) throw new Error(checked.error);
+    const u = new URL(checked.url);
+    if (!(process.env.CALENDAR_ALLOW_LOCAL === "1" && u.hostname === "localhost")) {
+      const found = await dns.lookup(u.hostname, { all: true }).catch(() => []);
+      if (!found.length) throw new Error("That calendar's address couldn't be found. Check the link.");
+      if (found.some((f) => privateAddress(f.address))) throw new Error("That link points at a private network, so it can't be read.");
+    }
+    const res = await fetch(u, { redirect: "manual", signal: AbortSignal.timeout(15000), headers: { Accept: "text/calendar, text/plain;q=0.8, */*;q=0.5", "User-Agent": "calendar-reader" } });
+    if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
+      next = new URL(res.headers.get("location")!, u).toString();
+      continue;
+    }
+    if (res.status === 401 || res.status === 403) throw new Error("The calendar refused the link. Make sure it is the private subscribe link, not the address of the calendar page.");
+    if (!res.ok) throw new Error(`The calendar answered with an error (${res.status}). Check the link.`);
+    const buf = await res.arrayBuffer();
+    if (buf.byteLength > MAX_FEED) throw new Error("That calendar is too large to read.");
+    const text = new TextDecoder().decode(buf);
+    if (!/BEGIN:VCALENDAR/i.test(text)) throw new Error("That link opens a web page, not a calendar feed. Look for “Subscribe” or “iCal link” in your calendar's sharing settings.");
+    return text;
+  }
+  throw new Error("That link redirects too many times.");
+}
+
+export function feedUrl(s: CleaningSettings): string | null {
+  if (!s.feed) return null;
+  try {
+    return decrypt(s.feed);
+  } catch {
+    return null;
+  }
+}
+export const sealFeed = (url: string) => encrypt(url);
+
+async function saveSettings(orgId: string, change: (s: CleaningSettings) => CleaningSettings): Promise<CleaningSettings> {
+  const db = await getDb();
+  const [o] = await db.select({ cleaning: organizations.cleaning }).from(organizations).where(eq(organizations.id, orgId));
+  const next = change(o?.cleaning ?? {});
+  await db.update(organizations).set({ cleaning: next }).where(eq(organizations.id, orgId));
+  return next;
+}
+export const changeCleaning = saveSettings;
+
+export type SyncResult = { ok: true; events: number; withRooms: number; toCheck: number } | { ok: false; error: string };
+
+/** Re-reads the calendar and works out the rooms for every event from yesterday to three weeks out. */
+export async function syncCalendar(org: Pick<Organization, "id" | "timezone" | "cleaning">, feedText?: string): Promise<SyncResult> {
+  const url = feedUrl(org.cleaning);
+  if (!url && feedText === undefined) return { ok: false, error: "No calendar link is saved yet." };
+  let text: string;
+  try {
+    text = feedText ?? (await download(url!));
+  } catch (e) {
+    const error = e instanceof Error && e.name !== "TimeoutError" ? e.message : "The calendar took too long to answer. It will be tried again within the hour.";
+    await saveSettings(org.id, (s) => ({ ...s, syncError: error.slice(0, 300) }));
+    return { ok: false, error };
+  }
+  const db = await getDb();
+  const today = todayIn(org.timezone);
+  const from = addDays(today, -DAYS_BACK);
+  const to = addDays(today, DAYS_AHEAD);
+  const occs = occurrences(parseIcs(text), from, to, org.timezone).slice(0, 3000);
+  const rooms = await db.select({ id: locations.id, name: locations.name, parentId: locations.parentId, aliases: locations.aliases }).from(locations).where(eq(locations.orgId, org.id));
+  const known = new Set(rooms.map((r) => r.id));
+  const learned = org.cleaning.learned ?? {};
+  const lo = zonedToUtc(from, "00:00", org.timezone);
+  const old = await db.select().from(calendarEvents).where(and(eq(calendarEvents.orgId, org.id), gte(calendarEvents.endsAt, lo)));
+  const byKey = new Map(old.map((e) => [e.key, e]));
+  const seen = new Set<string>();
+  let withRooms = 0;
+  let toCheck = 0;
+  for (const o of occs) {
+    if (seen.has(o.key)) continue;
+    seen.add(o.key);
+    const remembered = learned[plain(o.location) || plain(o.title)]?.filter((id) => known.has(id));
+    let found = remembered?.length ? { ids: remembered, unsure: [] as string[] } : matchRooms([o.location, o.description], rooms);
+    // nothing in the location or notes: the title sometimes names the room ("Gym rental")
+    if (!found.ids.length && !found.unsure.length) found = matchRooms([o.title], rooms);
+    const facts = { title: o.title, location: o.location, description: o.description, startsAt: o.start, endsAt: o.end, allDay: o.allDay };
+    const had = byKey.get(o.key);
+    const roomIds = had?.fixed ? had.roomIds.filter((id) => known.has(id)) : found.ids;
+    if (had) await db.update(calendarEvents).set({ ...facts, roomIds, unsure: had.fixed ? [] : found.unsure }).where(eq(calendarEvents.id, had.id));
+    else await db.insert(calendarEvents).values({ orgId: org.id, key: o.key, ...facts, roomIds, unsure: found.unsure });
+    if (roomIds.length) withRooms++;
+    else if (!had?.fixed) toCheck++;
+  }
+  // gone from the calendar: gone from here
+  const dropped = old.filter((e) => !seen.has(e.key)).map((e) => e.id);
+  if (dropped.length) await db.delete(calendarEvents).where(and(eq(calendarEvents.orgId, org.id), inArray(calendarEvents.id, dropped)));
+  await saveSettings(org.id, (s) => ({ ...s, syncedAt: new Date().toISOString(), syncError: null }));
+  return { ok: true, events: seen.size, withRooms, toCheck };
+}
+
+export type RoomToClean = { id: string; name: string; building: string | null; label: string; events: { title: string; when: string }[]; freeFrom: string };
+export type DayPlan = { day: string; rooms: RoomToClean[]; toCheck: CalendarEventRow[]; events: CalendarEventRow[] };
+
+function when(e: CalendarEventRow, day: string, tz: string): { text: string; freeFrom: string; sort: string } {
+  if (e.allDay) return { text: "All day", freeFrom: "After the day's events", sort: "99:99" };
+  const s = localParts(e.startsAt, tz);
+  const en = localParts(e.endsAt, tz);
+  const late = en.date > day;
+  return {
+    text: `${s.date < day ? "From the day before" : clock(s.time)} to ${late ? "past midnight" : clock(en.time)}`,
+    freeFrom: late ? "After midnight" : `Free from ${clock(en.time)}`,
+    sort: late ? "99:00" : en.time,
+  };
+}
+
+/** The rooms used on one day, with what was in each and when it is free. */
+export async function dayPlan(org: Pick<Organization, "id" | "timezone">, day: string): Promise<DayPlan> {
+  const db = await getDb();
+  const lo = zonedToUtc(day, "00:00", org.timezone);
+  const hi = zonedToUtc(addDays(day, 1), "00:00", org.timezone);
+  const [events, locs] = await Promise.all([
+    db.select().from(calendarEvents).where(and(eq(calendarEvents.orgId, org.id), lt(calendarEvents.startsAt, hi), gt(calendarEvents.endsAt, lo))).orderBy(asc(calendarEvents.startsAt)),
+    db.select({ id: locations.id, name: locations.name, parentId: locations.parentId }).from(locations).where(eq(locations.orgId, org.id)),
+  ]);
+  const byId = new Map(locs.map((l) => [l.id, l]));
+  const rooms = new Map<string, RoomToClean & { sort: string }>();
+  for (const e of events) {
+    const w = when(e, day, org.timezone);
+    for (const id of e.roomIds) {
+      const l = byId.get(id);
+      if (!l) continue;
+      const building = l.parentId ? (byId.get(l.parentId)?.name ?? null) : null;
+      const r = rooms.get(id) ?? { id, name: l.name, building, label: building ? `${building} › ${l.name}` : l.name, events: [], freeFrom: "", sort: "" };
+      r.events.push({ title: e.title, when: w.text });
+      if (w.sort >= r.sort) {
+        r.sort = w.sort;
+        r.freeFrom = w.freeFrom;
+      }
+      rooms.set(id, r);
+    }
+  }
+  return {
+    day,
+    rooms: [...rooms.values()].sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true })),
+    toCheck: events.filter((e) => !e.roomIds.length && !e.fixed),
+    events,
+  };
+}
+
+export type ShadedMap = { map: SiteMap; areas: { id: string; name: string; dots: Dot[] }[] };
+
+/** The map pictures that show any of these rooms, each with the rooms to shade. */
+export async function mapsFor(orgId: string, roomIds: string[]): Promise<{ maps: ShadedMap[]; notDrawn: string[] }> {
+  if (!roomIds.length) return { maps: [], notDrawn: [] };
+  const db = await getDb();
+  const rows = await db.select().from(locations).where(and(eq(locations.orgId, orgId), inArray(locations.id, roomIds)));
+  const drawn = rows.filter((r) => r.areaMapId && r.area);
+  const mapIds = [...new Set(drawn.map((r) => r.areaMapId!))];
+  const pictures = mapIds.length ? await db.select().from(siteMaps).where(and(eq(siteMaps.orgId, orgId), inArray(siteMaps.id, mapIds))).orderBy(asc(siteMaps.name)) : [];
+  return {
+    maps: pictures.map((map) => ({ map, areas: drawn.filter((r) => r.areaMapId === map.id).map((r) => ({ id: r.id, name: r.name, dots: r.area! })) })),
+    notDrawn: rows.filter((r) => !(r.areaMapId && r.area)).map((r) => r.id),
+  };
+}
+
+/** The vendor's page for a day, made the first time it is needed. */
+export async function ensureDay(orgId: string, day: string): Promise<CleaningDay> {
+  const db = await getDb();
+  const find = async () => (await db.select().from(cleaningDays).where(and(eq(cleaningDays.orgId, orgId), eq(cleaningDays.day, day))))[0];
+  const had = await find();
+  if (had) return had;
+  await db.insert(cleaningDays).values({ orgId, day, token: crypto.randomBytes(24).toString("base64url") }).onConflictDoNothing();
+  return (await find())!;
+}
+
+export async function loadDay(token: string): Promise<{ row: CleaningDay; org: Organization } | null> {
+  if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null;
+  const db = await getDb();
+  const [r] = await db.select({ row: cleaningDays, org: organizations }).from(cleaningDays).innerJoin(organizations, eq(organizations.id, cleaningDays.orgId)).where(eq(cleaningDays.token, token));
+  return r ?? null;
+}
+
+export const dayLink = (base: string, token: string) => `${base}/c/${token}`;
+
+export type Sent = { texted: boolean; emailed: boolean; problems: string[]; rooms: number };
+
+/** Sends one day's list to the cleaning vendor: a short text and an email, both with the link to the map. */
+export async function sendDay(org: Organization, day: string, base: string): Promise<Sent> {
+  const db = await getDb();
+  const out: Sent = { texted: false, emailed: false, problems: [], rooms: 0 };
+  const vendorId = org.cleaning.vendorId;
+  const [v] = vendorId ? await db.select().from(vendors).where(and(eq(vendors.id, vendorId), eq(vendors.orgId, org.id))) : [];
+  if (!v) return { ...out, problems: ["Choose the cleaning vendor first."] };
+  const plan = await dayPlan(org, day);
+  out.rooms = plan.rooms.length;
+  const row = await ensureDay(org.id, day);
+  const link = dayLink(base, row.token);
+  const n = plan.rooms.length;
+  const summary = n ? `${n} room${n === 1 ? "" : "s"} to clean` : "no rooms on the calendar";
+  if (v.phone && v.smsConsentAt) {
+    const r = await sendSmsDetailed(v.phone, `${senderName(org, LEGAL.brand)}: Cleaning list for ${dayLabel(day)}: ${summary}. Map and list: ${link} ${FOOTER}`, { orgId: org.id, vendorId: v.id });
+    if (r.ok) out.texted = true;
+    else out.problems.push(`The text didn't go: ${r.reason}`);
+  } else if (v.phone) out.problems.push(`${v.name} hasn't agreed to texts yet, so no text was sent.`);
+  if (v.email) {
+    const lines = [`Cleaning list for ${org.name}, ${dayLabel(day, true)}`, "", n ? `${n} room${n === 1 ? "" : "s"}:` : "No rooms are on the calendar for this day.", ""];
+    for (const r of plan.rooms) lines.push(`- ${r.label}: ${r.events.map((e) => `${e.title} (${e.when})`).join("; ")}. ${r.freeFrom}.`);
+    lines.push("", `Map and list, where you can tick rooms off as you go: ${link}`);
+    if (await sendEmail({ to: v.email, subject: `Cleaning list for ${dayLabel(day)}: ${summary}`, text: lines.join("\n") })) out.emailed = true;
+    else out.problems.push("The email didn't go (email isn't set up, or it was refused).");
+  }
+  if (!v.phone && !v.email) out.problems.push(`${v.name} has no mobile number or email address saved.`);
+  if (out.texted || out.emailed) await db.update(cleaningDays).set({ sentAt: new Date() }).where(eq(cleaningDays.id, row.id));
+  return out;
+}
+
+/** The week-ahead email: seven days of rooms, each day with its own link. */
+export async function sendWeek(org: Organization, base: string, from = addDays(todayIn(org.timezone), 1)): Promise<{ emailed: boolean; problem: string | null }> {
+  const db = await getDb();
+  const vendorId = org.cleaning.vendorId;
+  const [v] = vendorId ? await db.select().from(vendors).where(and(eq(vendors.id, vendorId), eq(vendors.orgId, org.id))) : [];
+  if (!v?.email) return { emailed: false, problem: v ? `${v.name} has no email address saved.` : "Choose the cleaning vendor first." };
+  const lines = [`The week ahead at ${org.name}: rooms to clean, ${dayLabel(from)} to ${dayLabel(addDays(from, 6))}`, "", "This is what the calendar shows today. Each day's link always shows the latest.", ""];
+  let total = 0;
+  for (let i = 0; i < 7; i++) {
+    const day = addDays(from, i);
+    const plan = await dayPlan(org, day);
+    const row = await ensureDay(org.id, day);
+    total += plan.rooms.length;
+    lines.push(`${dayLabel(day, true)}: ${plan.rooms.length ? `${plan.rooms.length} room${plan.rooms.length === 1 ? "" : "s"}` : "nothing on the calendar"}`);
+    for (const r of plan.rooms) lines.push(`  - ${r.label} (${r.freeFrom.toLowerCase()})`);
+    lines.push(`  ${dayLink(base, row.token)}`, "");
+  }
+  const emailed = await sendEmail({ to: v.email, subject: `Week ahead: ${total} room cleaning${total === 1 ? "" : "s"} at ${org.name}`, text: lines.join("\n") });
+  return { emailed, problem: emailed ? null : "The email didn't go (email isn't set up, or it was refused)." };
+}
+
+/** Run every ten minutes: re-reads calendars hourly and sends the day's list and the Sunday week-ahead when due. */
+export async function cleaningIfDue(base: string): Promise<void> {
+  const db = await getDb();
+  for (const org of await db.select().from(organizations)) {
+    const s = org.cleaning ?? {};
+    if (!s.feed) continue;
+    try {
+      if (!s.syncedAt || Date.now() - new Date(s.syncedAt).getTime() > 55 * 60 * 1000) await syncCalendar(org);
+      const now = localNow(org.timezone);
+      const weekday = new Date(`${now.date}T12:00:00Z`).getUTCDay();
+      if (s.auto && s.vendorId && base && s.daySentOn !== now.date && now.hour >= (s.hour ?? 7) && now.hour < 22) {
+        await saveSettings(org.id, (c) => ({ ...c, daySentOn: now.date }));
+        const [fresh] = await db.select().from(organizations).where(eq(organizations.id, org.id));
+        await sendDay(fresh, now.date, base);
+      }
+      if (s.weekly && s.vendorId && base && weekday === 0 && now.hour >= WEEK_HOUR && now.hour < 22 && s.weekSentOn !== now.date) {
+        await saveSettings(org.id, (c) => ({ ...c, weekSentOn: now.date }));
+        await sendWeek(org, base);
+      }
+    } catch (e) {
+      console.error("Cleaning schedule failed for", org.id, e);
+    }
+  }
+}

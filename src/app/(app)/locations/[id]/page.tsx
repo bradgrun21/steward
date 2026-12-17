@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, eq, inArray } from "drizzle-orm";
+import { saveAliases } from "@/app/actions/cleaning";
+import { ActionForm, Submit } from "@/components/action-form";
 import { AreaMap } from "@/components/area-map";
-import { Card, PageHeader, Tag, secondaryButtonClass } from "@/components/ui";
+import { Card, Field, PageHeader, Tag, inputClass, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { isUuid } from "@/lib/asset-lookup";
 import { requireTab } from "@/lib/auth";
@@ -42,7 +44,7 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
   // where this is on a map: its own outline, with the rest of the building's rooms faint around it
   const family = parent ? [parent.id, ...all.filter((l) => l.parentId === parent.id).map((l) => l.id)] : ids;
   const drawn = await db
-    .select({ id: locations.id, mapId: locations.areaMapId, dots: locations.area })
+    .select({ id: locations.id, mapId: locations.areaMapId, dots: locations.area, aliases: locations.aliases })
     .from(locations)
     .where(and(eq(locations.orgId, org.id), inArray(locations.id, family)));
   const mine = drawn.filter((d) => d.mapId && d.dots && (parent ? d.id === here.id : true));
@@ -174,6 +176,19 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
             )}
           </Card>
           </div>
+          {!hidden.includes("calendar") && (
+            <div data-aliases>
+              <Card className="p-5">
+                <h2 className="font-semibold text-slate-900">Also called</h2>
+                <ActionForm action={saveAliases.bind(null, here.id)} className="mt-2 space-y-2">
+                  <Field label="Other names for this on your calendar" hint="Separate with commas, e.g. 1st Grade, Rm 104. Used to work out which rooms each event needs cleaned.">
+                    <input name="aliases" maxLength={800} defaultValue={(drawn.find((d) => d.id === here.id)?.aliases ?? []).join(", ")} className={inputClass} />
+                  </Field>
+                  <Submit variant="secondary" className="!px-3 !py-1.5">Save</Submit>
+                </ActionForm>
+              </Card>
+            </div>
+          )}
           {rooms.length > 0 && (
             <Card className="p-5">
               <h2 className="font-semibold text-slate-900">Rooms</h2>

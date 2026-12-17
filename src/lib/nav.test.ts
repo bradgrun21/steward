@@ -7,7 +7,7 @@ const labels = (hidden: string[], siteAdmin = false) => navFor({ hidden, siteAdm
 test("everyone with full access gets five tabs", () => {
   assert.deepEqual(labels([]), [
     "Home: Home",
-    "Work: Work orders, Calendar, Walkthroughs",
+    "Work: Work orders, Calendar, Cleaning, Walkthroughs",
     "Recurring: Recurring work",
     "Buildings: Locations, Assets, Map, Thermostats, Utilities, Capital plan",
     "Vendors: Vendors, Invoices",

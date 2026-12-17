@@ -15,6 +15,7 @@ const ALL: { key: string; label: string; icon: string; screens: (NavScreen & { n
     screens: [
       { href: "/work-orders", label: "Work orders", needs: ["work-orders"] },
       { href: "/calendar", label: "Calendar", needs: ["calendar"] },
+      { href: "/cleaning", label: "Cleaning", needs: ["calendar"] },
       { href: "/walkthroughs", label: "Walkthroughs", needs: ["walkthroughs"] },
     ],
   },

@@ -23,4 +23,7 @@ export async function register() {
   // the morning brief: checked every ten minutes, sent once a day at each organisation's chosen hour
   const { briefsIfDue } = await import("@/lib/brief");
   setInterval(() => void briefsIfDue(base).catch((e) => console.error("Morning brief failed:", e)), 10 * 60 * 1000).unref();
+  // the organisation's own calendar: re-read hourly, and the cleaning list sent when due
+  const { cleaningIfDue } = await import("@/lib/cleaning");
+  setInterval(() => void cleaningIfDue(base).catch((e) => console.error("Cleaning schedule failed:", e)), 10 * 60 * 1000).unref();
 }
