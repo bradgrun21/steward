@@ -36,6 +36,7 @@ const ALL: { key: string; label: string; icon: string; screens: (NavScreen & { n
       { href: "/map", label: "Map", needs: ["map"] },
       { href: "/thermostats", label: "Thermostats", needs: ["thermostats"] },
       { href: "/utilities", label: "Utilities", needs: ["utilities"] },
+      { href: "/projects", label: "Projects", needs: ["capital"] },
       { href: "/capital", label: "Capital plan", needs: ["capital"] },
     ],
   },

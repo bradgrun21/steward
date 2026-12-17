@@ -1048,3 +1048,95 @@ export const roomGroups = pgTable(
   (t) => [index("room_groups_org_idx").on(t.orgId)],
 );
 export type RoomGroup = typeof roomGroups.$inferSelect;
+
+// A remodel, build-out or other one-off project: its quotes and bills, what it
+// was expected to cost against what it did, and its timeline.
+export const projects = pgTable(
+  "projects",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    locationId: uuid("location_id").references(() => locations.id, { onDelete: "set null" }),
+    status: text("status").$type<"planning" | "active" | "on_hold" | "done">().notNull().default("planning"),
+    startDate: date("start_date"),
+    targetDate: date("target_date"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("projects_org_idx").on(t.orgId)],
+);
+export type Project = typeof projects.$inferSelect;
+
+// One line of a project's cost breakdown ("Flooring", "Electrical").
+export const projectLines = pgTable(
+  "project_lines",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    vendorId: uuid("vendor_id").references(() => vendors.id, { onDelete: "set null" }),
+    // what it was expected to cost at the start (the quote or budget), in cents
+    initialCents: integer("initial_cents"),
+    // what it has cost, typed in; ignored once invoices are filed on the line
+    actualCents: integer("actual_cents"),
+    note: text("note").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("project_lines_project_idx").on(t.projectId)],
+);
+export type ProjectLine = typeof projectLines.$inferSelect;
+
+// Anything filed on a project: quotes, invoices, contracts, drawings, photos.
+export const projectDocs = pgTable(
+  "project_docs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    lineId: uuid("line_id").references(() => projectLines.id, { onDelete: "set null" }),
+    kind: text("kind").$type<"quote" | "invoice" | "contract" | "plan" | "photo" | "other">().notNull().default("other"),
+    // an amount can be recorded with no file behind it
+    filename: text("filename"),
+    storedName: text("stored_name"),
+    amountCents: integer("amount_cents"),
+    docDate: date("doc_date"),
+    note: text("note").notNull().default(""),
+    uploadedById: uuid("uploaded_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("project_docs_project_idx").on(t.projectId)],
+);
+export type ProjectDoc = typeof projectDocs.$inferSelect;
+
+// A step on a project's timeline ("Demo", "Permit approved", "Flooring install").
+export const projectSteps = pgTable(
+  "project_steps",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    startDate: date("start_date").notNull(),
+    endDate: date("end_date").notNull(),
+    done: boolean("done").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("project_steps_project_idx").on(t.projectId)],
+);
+export type ProjectStep = typeof projectSteps.$inferSelect;
