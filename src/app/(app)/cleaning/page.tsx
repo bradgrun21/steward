@@ -227,7 +227,7 @@ export default async function CleaningPage({ searchParams }: { searchParams: Pro
                       <p className="text-sm font-semibold text-slate-900">{e.title}</p>
                       <p className="text-xs text-slate-500">{whenOf(e)}</p>
                       {(e.location || e.description) && (
-                        <p className="mt-1 line-clamp-3 whitespace-pre-wrap rounded bg-slate-50 px-2 py-1 text-sm text-slate-700">{[e.location, e.description.replace(/<[^>]+>/g, " ")].filter(Boolean).join("\n")}</p>
+                        <p className="mt-1 line-clamp-6 whitespace-pre-wrap rounded bg-slate-50 px-2 py-1 text-sm text-slate-700">{[e.location, e.description.replace(/<[^>]+>/g, " ")].join("\n").split("\n").map((l) => l.trim()).filter(Boolean).join("\n")}</p>
                       )}
                       {e.unsure.length > 0 && <p className="mt-1 text-sm text-amber-800">“{e.unsure.join("”, “")}” is the name of more than one room. Tick the right one.</p>}
                       <RoomPicker e={e} places={places} groups={groups} remember />
