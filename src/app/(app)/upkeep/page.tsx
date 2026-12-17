@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { openTaskNow } from "@/app/actions/maintenance";
 import { ActionForm, Submit } from "@/components/action-form";
 import { Fold } from "@/components/fold";
-import { Card, Empty, PageHeader, Tag, buttonClass, secondaryButtonClass } from "@/components/ui";
+import { Card, Empty, PageHeader, Segmented, Tag, buttonClass, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
@@ -213,29 +213,15 @@ export default async function UpkeepPage({ searchParams }: { searchParams: Promi
           </>
         }
       />
-      <div className="mb-4 flex gap-2 overflow-x-auto" role="group" aria-label="Show">
-        {FILTERS.filter((f) => (f.key === "code" ? seeCode && seeRoutine : f.key === "all" ? seeRoutine : true)).map((f) => (
-          <Link
-            key={f.key}
-            href={link({ show: f.key })}
-            data-filter={f.key}
-            aria-current={show === f.key ? "true" : undefined}
-            className={`shrink-0 rounded-lg border px-3 py-2 text-sm font-semibold ${
-              show === f.key ? "border-brand bg-brand-soft text-brand-dark" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-            } ${f.key === "overdue" && n.overdue > 0 && show !== f.key ? "!text-red-700" : ""}`}
-          >
-            {f.label} <span className="font-normal">· {n[f.key]}</span>
-          </Link>
-        ))}
-      </div>
-
-      <div className="mb-4 flex items-center gap-2 text-sm" role="group" aria-label="Group by" data-group-by>
-        <span className="text-slate-500">Group by</span>
-        {(["building", "equipment"] as const).map((b) => (
-          <Link key={b} href={link({ by: b })} aria-current={by === b ? "true" : undefined} className={`rounded-lg px-2.5 py-1.5 font-semibold ${by === b ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"}`}>
-            {b === "building" ? "Building" : "Equipment"}
-          </Link>
-        ))}
+      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Segmented
+          label="Show"
+          items={FILTERS.filter((f) => (f.key === "code" ? seeCode && seeRoutine : f.key === "all" ? seeRoutine : true)).map((f) => ({ href: link({ show: f.key }), label: f.label, count: n[f.key], current: show === f.key, alert: f.key === "overdue" && n.overdue > 0, data: f.key }))}
+        />
+        <div className="flex items-center gap-2 text-sm" data-group-by>
+          <span className="text-slate-500">Group by</span>
+          <Segmented label="Group by" items={(["building", "equipment"] as const).map((b) => ({ href: link({ by: b }), label: b === "building" ? "Building" : "Equipment", current: by === b }))} />
+        </div>
       </div>
 
       {shown.length === 0 ? (

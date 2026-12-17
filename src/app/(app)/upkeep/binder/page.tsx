@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { PrintButton } from "@/components/print-button";
-import { Card, Empty, PageHeader } from "@/components/ui";
+import { Card, Empty, PageHeader, Segmented } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { requireTab } from "@/lib/auth";
 import { addDays, describeInterval, formatDate, formatDateTime, todayIn } from "@/lib/dates";
@@ -67,17 +67,8 @@ export default async function BinderPage({ searchParams }: { searchParams: Promi
           action={<PrintButton />}
         />
         {buildings.length > 1 && (
-          <div className="mb-4 flex gap-2 overflow-x-auto" role="group" aria-label="Building" data-binder-buildings>
-            {[{ id: "", name: "All buildings" }, ...buildings].map((b) => (
-              <Link
-                key={b.id}
-                href={b.id ? `/upkeep/binder?building=${b.id}` : "/upkeep/binder"}
-                aria-current={(wanted ?? "") === b.id ? "true" : undefined}
-                className={`shrink-0 rounded-lg border px-3 py-2 text-sm font-semibold ${(wanted ?? "") === b.id ? "border-brand bg-brand-soft text-brand-dark" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}
-              >
-                {b.name}
-              </Link>
-            ))}
+          <div className="mb-4" data-binder-buildings>
+            <Segmented label="Building" items={[{ id: "", name: "All buildings" }, ...buildings].map((b) => ({ href: b.id ? `/upkeep/binder?building=${b.id}` : "/upkeep/binder", label: b.name, current: (wanted ?? "") === b.id }))} />
           </div>
         )}
       </div>

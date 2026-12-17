@@ -10,6 +10,7 @@ import {
   Card,
   Empty,
   PageHeader,
+  Segmented,
   buttonClass,
   inputClass,
 } from "@/components/ui";
@@ -123,24 +124,7 @@ export default async function WorkOrdersPage({
     <>
       {header}
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <div className="flex gap-1 overflow-x-auto rounded-lg bg-slate-200/70 p-1">
-          {VIEWS.map((v) => (
-            <Link
-              key={v.key}
-              href={{
-                pathname: "/work-orders",
-                query: { view: v.key, ...(q ? { q } : {}) },
-              }}
-              className={`whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium ${
-                view === v.key
-                  ? "bg-white text-slate-900 shadow-sm"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              {v.label}
-            </Link>
-          ))}
-        </div>
+        <Segmented label="Show" items={VIEWS.map((v) => ({ href: `/work-orders?view=${v.key}${q ? `&q=${encodeURIComponent(q)}` : ""}`, label: v.label, current: view === v.key }))} />
         <form className="min-w-40 flex-1" role="search">
           <input type="hidden" name="view" value={view} />
           <input

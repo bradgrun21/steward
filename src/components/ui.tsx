@@ -34,11 +34,11 @@ export function PageHeader({
         </Link>
       )}
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1 basis-56">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">{title}</h1>
           {subtitle && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}
         </div>
-        {action && <div className="no-print flex max-w-full shrink-0 flex-wrap gap-2">{action}</div>}
+        {action && <div className="no-print flex max-w-full shrink-0 flex-wrap justify-end gap-2">{action}</div>}
       </div>
     </div>
   );
@@ -102,6 +102,28 @@ export function Detail({ label, children }: { label: string; children: ReactNode
     <div>
       <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</dt>
       <dd className="mt-0.5 text-sm text-slate-900">{children || "—"}</dd>
+    </div>
+  );
+}
+
+export type Segment = { href: string; label: ReactNode; current: boolean; count?: number; alert?: boolean; data?: string };
+
+/** The one look for "show me this slice" choices: a grey track with the current choice raised in white. */
+export function Segmented({ items, label, name, className = "" }: { items: Segment[]; label: string; name?: string; className?: string }) {
+  return (
+    <div role="group" aria-label={label} data-segmented={name} className={`flex max-w-full gap-1 overflow-x-auto rounded-lg bg-slate-200/70 p-1 ${className}`}>
+      {items.map((it) => (
+        <Link
+          key={it.href}
+          href={it.href}
+          data-filter={it.data}
+          aria-current={it.current ? "true" : undefined}
+          className={`whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium ${it.current ? "bg-white text-slate-900 shadow-sm" : it.alert ? "text-red-700 hover:text-red-900" : "text-slate-600 hover:text-slate-900"}`}
+        >
+          {it.label}
+          {it.count !== undefined && <span className={it.current ? "text-slate-500" : "opacity-80"}> · {it.count}</span>}
+        </Link>
+      ))}
     </div>
   );
 }
