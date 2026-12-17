@@ -12,7 +12,7 @@ import type { CalendarEventRow } from "@/db/schema";
 import { requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { hourLabel } from "@/lib/brief-rules";
-import { DAYS_AHEAD, SEND_HOURS, clock, dayLabel, dayLink, dayPlan, ensureDay, mapsFor, mondayOf, nextMonday, reviewOn, timing, NOTICE_HOURS, WEEKDAYS } from "@/lib/cleaning";
+import { DAYS_AHEAD, SEND_HOURS, byEvent, clock, dayLabel, dayLink, dayPlan, ensureDay, mapsFor, mondayOf, nextMonday, reviewOn, timing, NOTICE_HOURS, WEEKDAYS } from "@/lib/cleaning";
 import { addDays, formatDateTime, isValidDate, todayIn } from "@/lib/dates";
 import { localParts, zonedToUtc } from "@/lib/ics";
 import { emailConfigured } from "@/lib/notify";
@@ -166,23 +166,34 @@ export default async function CleaningPage({ searchParams }: { searchParams: Pro
               </div>
             )}
             {plan!.rooms.length > 0 && (
-              <ul className="mt-4 divide-y divide-slate-100 border-t border-slate-100" data-rooms-to-clean>
-                {plan!.rooms.map((r) => (
-                  <li key={r.id} data-room={r.name} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2.5">
-                    <div className="min-w-0">
-                      <span className="font-semibold text-slate-900">{r.label}</span>
-                      {r.added ? <span className="block text-sm text-slate-600">Added by staff</span> : r.events.map((e, i) => (<span key={i} className="block text-sm text-slate-600">{e.title} ({e.when})</span>))}
-                    </div>
-                    <span className="flex items-center gap-2 text-sm text-slate-600">
-                      {!r.added && r.freeFrom}
-                      {done.has(r.id) && <Tag>Cleaned</Tag>}
-                      {shaded.notDrawn.includes(r.id) && (
-                        <Link href="/map?type=rooms" className="no-print font-medium text-amber-800 hover:underline">Not on a map yet</Link>
-                      )}
-                    </span>
-                  </li>
+              <div className="mt-4 space-y-4 border-t border-slate-100 pt-4" data-rooms-to-clean>
+                {byEvent(plan!.rooms).map((g) => (
+                  <section key={g.key} data-event-group>
+                    <h3 className="font-semibold text-slate-900">
+                      {g.events.length === 0 && "Added by staff"}
+                      {g.events.map((e, i) => (
+                        <span key={i} className="block">
+                          {e.title} <span className="font-normal text-slate-500">· {e.when}</span>
+                        </span>
+                      ))}
+                    </h3>
+                    <ul className="mt-1.5 divide-y divide-slate-100 rounded-lg bg-slate-50 px-3">
+                      {g.rooms.map((r) => (
+                        <li key={r.id} data-room={r.name} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-1.5 text-sm">
+                          <span className="text-slate-800">{r.label}</span>
+                          <span className="flex items-center gap-2 text-slate-600">
+                            {!r.added && r.freeFrom}
+                            {done.has(r.id) && <Tag>Cleaned</Tag>}
+                            {shaded.notDrawn.includes(r.id) && (
+                              <Link href="/map?type=rooms" className="no-print font-medium text-amber-800 hover:underline">Not on a map yet</Link>
+                            )}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
                 ))}
-              </ul>
+              </div>
             )}
           </Card>
 

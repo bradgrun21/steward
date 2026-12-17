@@ -8,7 +8,7 @@ import { RoomSearch } from "@/components/room-search";
 import { Card, Empty, PageHeader, Tag } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { requireAdmin } from "@/lib/auth";
-import { DAYS_AHEAD, WEEKDAYS, dayLabel, dayPlan, mondayOf, nextMonday, reviewOn, timing } from "@/lib/cleaning";
+import { DAYS_AHEAD, WEEKDAYS, byEvent, dayLabel, dayPlan, mondayOf, nextMonday, reviewOn, timing } from "@/lib/cleaning";
 import { hourLabel } from "@/lib/brief-rules";
 import { addDays, formatDateTime, isValidDate, todayIn } from "@/lib/dates";
 import { locationOptions } from "@/lib/queries";
@@ -125,30 +125,31 @@ export default async function CleaningReviewPage({ searchParams }: { searchParam
                       </div>
                     </div>
 
-                    {p.rooms.length > 0 && (
-                      <ul className="mt-3 divide-y divide-slate-100 border-t border-slate-100">
-                        {p.rooms.map((r) => (
-                          <li key={r.id} data-review-room={r.name} className="flex items-center justify-between gap-3 py-2">
-                            <div className="min-w-0">
-                              <span className="font-medium text-slate-900">{r.label}</span>
-                              {r.added ? (
-                                <span className="block text-sm text-slate-600">Added by staff</span>
-                              ) : (
-                                <>
-                                  {r.events.map((e, i) => (
-                                    <span key={i} data-event-line className="block text-sm text-slate-600">{e.title} ({e.when})</span>
-                                  ))}
-                                  <span className="block text-sm font-medium text-slate-700">{r.freeFrom}</span>
-                                </>
-                              )}
-                            </div>
-                            <ActionForm action={setCleanRoom.bind(null, p.day, r.id, false)}>
-                              <Submit variant="link-danger">Remove</Submit>
-                            </ActionForm>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
+                    {byEvent(p.rooms).map((g) => (
+                      <section key={g.key} data-event-group className="mt-3 border-t border-slate-100 pt-3">
+                        <h3 className="font-semibold text-slate-900">
+                          {g.events.length === 0 && "Added by staff"}
+                          {g.events.map((e, i) => (
+                            <span key={i} data-event-line className="block">
+                              {e.title} <span className="font-normal text-slate-500">· {e.when}</span>
+                            </span>
+                          ))}
+                        </h3>
+                        <ul className="mt-1.5 divide-y divide-slate-100 rounded-lg bg-slate-50 px-3">
+                          {g.rooms.map((r) => (
+                            <li key={r.id} data-review-room={r.name} className="flex items-center justify-between gap-3 py-1.5 text-sm">
+                              <span className="min-w-0 text-slate-800">
+                                {r.label}
+                                {!r.added && <span className="text-slate-500"> · {r.freeFrom}</span>}
+                              </span>
+                              <ActionForm action={setCleanRoom.bind(null, p.day, r.id, false)}>
+                                <Submit variant="link-danger">Remove</Submit>
+                              </ActionForm>
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    ))}
                     {p.removed.length > 0 && (
                       <ul className="mt-2 space-y-1" data-review-removed>
                         {p.removed.map((r) => (

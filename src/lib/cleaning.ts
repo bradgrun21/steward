@@ -164,6 +164,20 @@ export async function syncCalendar(org: Pick<Organization, "id" | "timezone" | "
 export type RoomToClean = { id: string; name: string; building: string | null; label: string; events: { title: string; when: string }[]; freeFrom: string; added?: boolean };
 export type DayPlan = { day: string; rooms: RoomToClean[]; removed: RoomToClean[]; approvedAt: Date | null; toCheck: CalendarEventRow[]; events: CalendarEventRow[] };
 
+export type EventGroup = { key: string; events: { title: string; when: string }[]; rooms: RoomToClean[] };
+
+/** Rooms gathered under the event (or events) that use them, in the order the events come up; rooms added by hand go last. */
+export function byEvent(rooms: RoomToClean[]): EventGroup[] {
+  const groups = new Map<string, EventGroup>();
+  for (const r of rooms) {
+    const key = r.added ? "" : r.events.map((e) => `${e.title}|${e.when}`).join("\n");
+    const g = groups.get(key) ?? { key, events: r.added ? [] : r.events, rooms: [] };
+    g.rooms.push(r);
+    groups.set(key, g);
+  }
+  return [...groups.values()].sort((a, b) => Number(!a.key) - Number(!b.key));
+}
+
 /** Whether an admin has to approve a day's rooms before they go to the vendor. On unless switched off. */
 export const reviewOn = (s: CleaningSettings | null | undefined) => s?.review !== false;
 
