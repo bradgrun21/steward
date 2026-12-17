@@ -98,15 +98,23 @@ export async function saveLine(projectId: string, lineId: string | null, _prev: 
   if ("error" in initial) return { error: initial.error };
   const actual = money(fd, "actual", "The actual cost");
   if ("error" in actual) return { error: actual.error };
-  const values = { name, vendorId: await vendorOf(org.id, fd), initialCents: initial.value, actualCents: actual.value, note: str(fd, "note", 500) };
   const db = await getDb();
+  // a new part goes under a top-level line of this project; parts can't have parts
+  const under = str(fd, "parentId");
+  let parentId: string | null = null;
+  if (!lineId && under) {
+    const [parent] = UUID.test(under) ? await db.select().from(projectLines).where(and(eq(projectLines.id, under), eq(projectLines.projectId, p.id))) : [];
+    if (!parent || parent.parentId) return { error: "That line no longer exists." };
+    parentId = parent.id;
+  }
+  const values = { name, vendorId: await vendorOf(org.id, fd), initialCents: initial.value, actualCents: actual.value, note: str(fd, "note", 500) };
   if (lineId) {
     if (!UUID.test(lineId)) return { error: "That line no longer exists." };
     const done = await db.update(projectLines).set(values).where(and(eq(projectLines.id, lineId), eq(projectLines.projectId, p.id))).returning({ id: projectLines.id });
     if (!done.length) return { error: "That line no longer exists." };
   } else {
     if ((await db.select({ id: projectLines.id }).from(projectLines).where(eq(projectLines.projectId, p.id))).length >= 200) return { error: "That's a lot of lines for one project." };
-    await db.insert(projectLines).values({ ...values, orgId: org.id, projectId: p.id });
+    await db.insert(projectLines).values({ ...values, parentId, orgId: org.id, projectId: p.id });
   }
   revalidatePath(`/projects/${p.id}`);
   revalidatePath("/projects");
@@ -122,7 +130,7 @@ export async function removeLine(projectId: string, lineId: string, _prev: Actio
   await db.delete(projectLines).where(and(eq(projectLines.id, lineId), eq(projectLines.projectId, p.id)));
   revalidatePath(`/projects/${p.id}`);
   revalidatePath("/projects");
-  return { ok: "Line removed. Its files are still on the project." };
+  return { ok: "Removed. Its files are still on the project." };
 }
 
 /** Files quotes, invoices and anything else on a project, several at once. An amount alone can be recorded too. */

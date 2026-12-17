@@ -1,0 +1,2 @@
+ALTER TABLE "project_lines" ADD COLUMN "parent_id" uuid;--> statement-breakpoint
+ALTER TABLE "project_lines" ADD CONSTRAINT "project_lines_parent_id_project_lines_id_fk" FOREIGN KEY ("parent_id") REFERENCES "public"."project_lines"("id") ON DELETE cascade ON UPDATE no action;

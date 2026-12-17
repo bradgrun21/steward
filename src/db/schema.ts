@@ -1081,6 +1081,8 @@ export const projectLines = pgTable(
     projectId: uuid("project_id")
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
+    // set on a part of a bigger line ("Materials" under "Flooring"); one level deep
+    parentId: uuid("parent_id").references((): AnyPgColumn => projectLines.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     vendorId: uuid("vendor_id").references(() => vendors.id, { onDelete: "set null" }),
     // what it was expected to cost at the start (the quote or budget), in cents

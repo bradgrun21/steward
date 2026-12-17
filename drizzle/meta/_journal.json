@@ -288,6 +288,13 @@
       "when": 1797526552170,
       "tag": "0040_projects",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797538221541,
+      "tag": "0041_project_parts",
+      "breakpoints": true
     }
   ]
 }

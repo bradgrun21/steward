@@ -20,11 +20,12 @@ const { projects, projectLines, projectDocs, projectSteps, vendors } = schema;
 const amountOf = (c: number | null) => (c === null ? "" : (c / 100).toFixed(c % 100 ? 2 : 0));
 const money = (c: number | null) => (c === null ? "—" : dollars(c));
 
-function LineForm({ projectId, line, vendorList, fromInvoices }: { projectId: string; line: ProjectLine | null; vendorList: { id: string; name: string }[]; fromInvoices?: boolean }) {
+function LineForm({ projectId, line, vendorList, fromInvoices, parentId }: { projectId: string; line: ProjectLine | null; vendorList: { id: string; name: string }[]; fromInvoices?: boolean; parentId?: string }) {
   return (
     <ActionForm action={saveLine.bind(null, projectId, line?.id ?? null)} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
-      <Field label="What it's for">
-        <input name="name" required maxLength={120} defaultValue={line?.name ?? ""} placeholder="e.g. Flooring" className={inputClass} />
+      {parentId && <input type="hidden" name="parentId" value={parentId} />}
+      <Field label={parentId ? "Part" : "What it's for"}>
+        <input name="name" required maxLength={120} defaultValue={line?.name ?? ""} placeholder={parentId ? "e.g. Materials" : "e.g. Flooring"} className={inputClass} />
       </Field>
       <Field label="Vendor (optional)">
         <select name="vendorId" defaultValue={line?.vendorId ?? ""} className={inputClass}>
@@ -43,7 +44,7 @@ function LineForm({ projectId, line, vendorList, fromInvoices }: { projectId: st
       <Field label="Note (optional)" className="sm:col-span-2 lg:col-span-3">
         <input name="note" maxLength={500} defaultValue={line?.note ?? ""} className={inputClass} />
       </Field>
-      <Submit variant={line ? "secondary" : "primary"}>{line ? "Save" : "Add line"}</Submit>
+      <Submit variant={line ? "secondary" : "primary"}>{line ? "Save" : parentId ? "Add part" : "Add line"}</Submit>
     </ActionForm>
   );
 }
@@ -86,7 +87,13 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   const now = span ? marker(span, today) : null;
   const finish = span && p.targetDate ? marker(span, p.targetDate) : null;
   const vendorName = (vid: string | null) => vendorList.find((v) => v.id === vid)?.name ?? null;
-  const lineName = (lid: string | null) => lines.find((l) => l.id === lid)?.name ?? null;
+  const lineName = (lid: string | null) => {
+    const l = lines.find((x) => x.id === lid);
+    const parent = l?.parentId ? lines.find((x) => x.id === l.parentId) : null;
+    return l ? (parent ? `${parent.name} › ${l.name}` : l.name) : null;
+  };
+  // parts listed straight after the line they belong to
+  const ordered = lines.filter((l) => !l.parentId || !lines.some((x) => x.id === l.parentId)).flatMap((l) => [l, ...lines.filter((c) => c.parentId === l.id)]);
   const late = steps.filter((s) => !s.done && s.endDate < today).length;
   const over = sum.actual > sum.initial;
   const pct = sum.initial ? Math.round((sum.actual / sum.initial) * 100) : null;
@@ -138,30 +145,53 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 align-top">
-                  {sum.lines.map((l) => {
+                  {sum.lines.flatMap((top) => [{ l: top, part: false, of: "" }, ...top.parts.map((c) => ({ l: c, part: true, of: top.name }))]).map(({ l, part, of }) => {
                     const line = lines.find((x) => x.id === l.id) ?? null;
+                    const summed = l.parts.some((c) => c.initial !== null || c.actual !== null);
                     return (
-                      <tr key={l.id ?? "loose"} data-line={l.name}>
-                        <td className="py-2.5 pr-3">
-                          <span className="font-semibold text-slate-900">{l.name}</span>
+                      <tr key={l.id ?? "loose"} data-line={part ? undefined : l.name} data-part={part ? l.name : undefined} data-part-of={part ? of : undefined} className={part ? "bg-slate-50/60" : undefined}>
+                        <td className={`py-2.5 pr-3 ${part ? "pl-6" : ""}`}>
+                          <span className={part ? "text-slate-800" : "font-semibold text-slate-900"}>{l.name}</span>
                           <span className="block text-xs text-slate-500">
-                            {[line ? vendorName(line.vendorId) : null, l.quotes ? `${l.quotes} quote file${l.quotes === 1 ? "" : "s"}` : null, l.invoices ? `${l.invoices} invoice${l.invoices === 1 ? "" : "s"}` : null, line?.note].filter(Boolean).join(" · ")}
+                            {[
+                              line ? vendorName(line.vendorId) : null,
+                              l.parts.length ? `${l.parts.length} part${l.parts.length === 1 ? "" : "s"}${summed ? ", added up" : ""}` : null,
+                              l.quotes ? `${l.quotes} quote file${l.quotes === 1 ? "" : "s"}` : null,
+                              l.invoices ? `${l.invoices} invoice${l.invoices === 1 ? "" : "s"}` : null,
+                              line?.note,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
                           </span>
                           {line && (
-                            <details className="no-print mt-1">
-                              <summary className="cursor-pointer text-xs font-medium text-brand">Change</summary>
-                              <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
-                                <LineForm projectId={p.id} line={line} vendorList={vendorList} fromInvoices={l.invoices > 0} />
-                                <ActionForm action={removeLine.bind(null, p.id, line.id)} className="mt-2">
-                                  <Submit variant="link-danger" confirm={`Remove “${line.name}” from the breakdown? Its files stay on the project.`}>Remove line</Submit>
-                                </ActionForm>
-                              </div>
-                            </details>
+                            <div className="no-print mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                              <details>
+                                <summary className="cursor-pointer text-xs font-medium text-brand">Change</summary>
+                                <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                                  {summed && <p className="mb-2 text-xs text-slate-600">This line&apos;s prices come from its parts. The figures typed here are kept but not counted while the parts have prices.</p>}
+                                  <LineForm projectId={p.id} line={line} vendorList={vendorList} fromInvoices={l.invoices > 0 && !l.parts.length} />
+                                  <ActionForm action={removeLine.bind(null, p.id, line.id)} className="mt-2">
+                                    <Submit variant="link-danger" confirm={`Remove “${line.name}”${l.parts.length ? ` and its ${l.parts.length} part${l.parts.length === 1 ? "" : "s"}` : ""} from the breakdown? Files stay on the project.`}>
+                                      {part ? "Remove part" : "Remove line"}
+                                    </Submit>
+                                  </ActionForm>
+                                </div>
+                              </details>
+                              {!part && (
+                                <details data-break-out>
+                                  <summary className="cursor-pointer text-xs font-medium text-brand">Break it out</summary>
+                                  <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                                    <p className="mb-2 text-xs text-slate-600">Add the parts that make up {line.name}, such as materials and labor. Once a part has a price, {line.name} shows the total of its parts.</p>
+                                    <LineForm projectId={p.id} line={null} parentId={line.id} vendorList={vendorList} />
+                                  </div>
+                                </details>
+                              )}
+                            </div>
                           )}
                         </td>
-                        <td className="whitespace-nowrap px-3 py-2.5 text-right text-slate-800">{money(l.initial)}</td>
-                        <td className="whitespace-nowrap px-3 py-2.5 text-right text-slate-800">{money(l.actual)}</td>
-                        <td className={`whitespace-nowrap py-2.5 pl-3 text-right font-medium ${l.over === null ? "text-slate-400" : l.over > 0 ? "text-red-700" : "text-emerald-700"}`}>
+                        <td className={`whitespace-nowrap px-3 py-2.5 text-right ${part ? "text-slate-600" : "text-slate-800"}`}>{money(l.initial)}</td>
+                        <td className={`whitespace-nowrap px-3 py-2.5 text-right ${part ? "text-slate-600" : "text-slate-800"}`}>{money(l.actual)}</td>
+                        <td className={`whitespace-nowrap py-2.5 pl-3 text-right ${part ? "" : "font-medium"} ${l.over === null ? "text-slate-400" : l.over > 0 ? "text-red-700" : "text-emerald-700"}`}>
                           {l.over === null ? "—" : l.over === 0 ? "On price" : `${dollars(Math.abs(l.over))} ${l.over > 0 ? "over" : "under"}`}
                         </td>
                       </tr>
@@ -299,8 +329,8 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
             <Field label="Which line">
               <select name="lineId" defaultValue={lines.length ? "" : "new"} className={inputClass}>
                 <option value="">The project as a whole</option>
-                {lines.map((l) => (
-                  <option key={l.id} value={l.id}>{l.name}</option>
+                {ordered.map((l) => (
+                  <option key={l.id} value={l.id}>{lineName(l.id)}</option>
                 ))}
                 <option value="new">A new line (name it here)</option>
               </select>
