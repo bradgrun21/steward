@@ -4,6 +4,7 @@ import { disconnectCalendar, readCalendarNow, saveCleaning, sendCleaningDay, sen
 import { ActionForm, Submit } from "@/components/action-form";
 import { AreaMap } from "@/components/area-map";
 import { CopyButton } from "@/components/copy-button";
+import { CleaningWeeks } from "@/components/cleaning-weeks";
 import { PrintButton } from "@/components/print-button";
 import { Card, Empty, Field, PageHeader, Tag, inputClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
@@ -60,7 +61,7 @@ function RoomPicker({ e, places, groups, remember }: { e: CalendarEventRow; plac
   );
 }
 
-export default async function CleaningPage({ searchParams }: { searchParams: Promise<{ day?: string }> }) {
+export default async function CleaningPage({ searchParams }: { searchParams: Promise<{ day?: string; weeks?: string }> }) {
   const { org, user } = await requireTab("calendar");
   const admin = user.role === "admin";
   const sp = await searchParams;
@@ -76,22 +77,9 @@ export default async function CleaningPage({ searchParams }: { searchParams: Pro
   ]);
   const groups = (await db.select().from(roomGroups).where(eq(roomGroups.orgId, org.id)).orderBy(asc(roomGroups.name))).map((g) => ({ id: g.id, name: g.name, count: g.roomIds.filter((id) => places.some((p) => p.id === id)).length }));
   const vendor = vendorList.find((v) => v.id === s.vendorId) ?? null;
-  // the day strip: today to the end of next week first, then a week at a time
-  const firstEnd = addDays(nextMonday(today), 6);
-  const stripStart = day <= firstEnd ? today : mondayOf(day);
-  const stripEnd = stripStart === today ? firstEnd : addDays(stripStart, 6);
-  const week: string[] = [];
-  for (let d = stripStart; d <= stripEnd && d <= addDays(today, DAYS_AHEAD); d = addDays(d, 1)) week.push(d);
-  const earlier = stripStart === today ? null : addDays(stripStart, -7) <= firstEnd ? today : addDays(stripStart, -7);
-  const later = addDays(stripEnd, 1) <= addDays(today, DAYS_AHEAD) ? addDays(stripEnd, 1) : null;
   const tm = timing(s);
-  const [plans, upcoming] = connected
-    ? await Promise.all([
-        Promise.all(week.map((d) => dayPlan(org, d))),
-        db.select().from(calendarEvents).where(and(eq(calendarEvents.orgId, org.id), gte(calendarEvents.endsAt, zonedToUtc(today, "00:00", org.timezone)))).orderBy(asc(calendarEvents.startsAt)),
-      ])
-    : [[], []];
-  const plan = connected ? (plans.find((p) => p.day === day) ?? (await dayPlan(org, day))) : null;
+  const upcoming = connected ? await db.select().from(calendarEvents).where(and(eq(calendarEvents.orgId, org.id), gte(calendarEvents.endsAt, zonedToUtc(today, "00:00", org.timezone)))).orderBy(asc(calendarEvents.startsAt)) : [];
+  const plan = connected ? await dayPlan(org, day) : null;
   const toCheck = upcoming.filter((e) => !e.roomIds.length && !e.fixed);
   const shaded = plan ? await mapsFor(org.id, plan.rooms.map((r) => r.id)) : { maps: [], notDrawn: [] };
   const row = plan && plan.rooms.length ? await ensureDay(org.id, day) : null;
@@ -138,27 +126,9 @@ export default async function CleaningPage({ searchParams }: { searchParams: Pro
               <Link href={day < monday ? "/cleaning/review?week=this" : `/cleaning/review?from=${mondayOf(day)}`} className="font-semibold text-brand hover:underline">Review, add or remove rooms</Link>
             </p>
           )}
-          <nav aria-label="Day" className="no-print mb-4 flex gap-2 overflow-x-auto pb-1" data-days>
-            {earlier && <Link href={`/cleaning?day=${earlier}`} data-earlier className="shrink-0 self-stretch rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">‹ Earlier</Link>}
-            {week.map((d, i) => {
-              const n = plans[i]?.rooms.length ?? 0;
-              return (
-                <Link
-                  key={d}
-                  href={`/cleaning?day=${d}`}
-                  aria-current={d === day ? "date" : undefined}
-                  data-day={d}
-                  className={`shrink-0 rounded-lg border px-3 py-2 text-center text-sm ${d === day ? "border-brand bg-brand-soft text-brand-dark" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}
-                >
-                  <span className="block font-semibold">{d === today ? "Today" : dayLabel(d)}</span>
-                  <span className="block text-xs">{n ? `${n} room${n === 1 ? "" : "s"}` : "None"}</span>
-                </Link>
-              );
-            })}
-            {later && <Link href={`/cleaning?day=${later}`} data-later className="shrink-0 self-stretch rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Later ›</Link>}
-          </nav>
+          <CleaningWeeks org={org} activeWeek={mondayOf(day)} activeDay={day} all={sp.weeks === "all"} moreHref={`/cleaning?day=${day}&weeks=all`} />
 
-          <div data-cleaning-day={day}>
+          <div data-cleaning-day={day} id="map" className="scroll-mt-60">
           <Card className="p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>

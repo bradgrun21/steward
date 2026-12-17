@@ -2,6 +2,7 @@ import Link from "next/link";
 import { eq } from "drizzle-orm";
 import { addCleanRoom, approveCleaning, setCleanRoom } from "@/app/actions/cleaning";
 import { ActionForm, Submit } from "@/components/action-form";
+import { CleaningWeeks } from "@/components/cleaning-weeks";
 import { Card, Empty, PageHeader, Tag, inputClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { requireAdmin } from "@/lib/auth";
@@ -14,7 +15,7 @@ export const metadata = { title: "Review cleaning" };
 
 // Where an admin looks over the rooms Steward suggests for each day, adds or
 // removes rooms, and approves them before anything goes to the vendor.
-export default async function CleaningReviewPage({ searchParams }: { searchParams: Promise<{ week?: string; from?: string }> }) {
+export default async function CleaningReviewPage({ searchParams }: { searchParams: Promise<{ week?: string; from?: string; weeks?: string }> }) {
   const { org } = await requireAdmin();
   const sp = await searchParams;
   const s = org.cleaning ?? {};
@@ -50,6 +51,7 @@ export default async function CleaningReviewPage({ searchParams }: { searchParam
         <Empty title="Connect your calendar first">Add the calendar link under Cleaning, then come back here.</Empty>
       ) : (
         <div data-review>
+          <CleaningWeeks org={org} activeWeek={monday} all={sp.weeks === "all"} moreHref={`${weekHref(monday)}${weekHref(monday).includes("?") ? "&" : "?"}weeks=all`} />
           <nav aria-label="Week" className="mb-4 flex flex-wrap items-center gap-2" data-week-nav>
             {thisWeek ? <span className={`${tab(false)} opacity-40`}>‹ Earlier</span> : <Link href={weekHref(addDays(monday, -7))} className={tab(false)} data-prev-week>‹ Earlier</Link>}
             <span className={tab(true)} data-week-label>
@@ -85,7 +87,7 @@ export default async function CleaningReviewPage({ searchParams }: { searchParam
               const free = places.filter((pl) => !p.rooms.some((r) => r.id === pl.id));
               return (
                 <Card key={p.day} className="p-5">
-                  <div data-review-day={p.day}>
+                  <div data-review-day={p.day} id={`d-${p.day}`} className="scroll-mt-60">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
                         <h2 className="font-bold text-slate-900">{p.day === today ? `Today · ${dayLabel(p.day)}` : dayLabel(p.day, true)}</h2>
@@ -99,6 +101,8 @@ export default async function CleaningReviewPage({ searchParams }: { searchParam
                           )}
                         </p>
                       </div>
+                      <div className="flex flex-wrap items-center gap-3">
+                      {p.rooms.length > 0 && <Link href={`/cleaning?day=${p.day}#map`} data-view-map className="text-sm font-medium text-brand hover:underline">View map</Link>}
                       {p.approvedAt ? (
                         <span data-approved><Tag>Approved {formatDateTime(p.approvedAt, org.timezone)}</Tag></span>
                       ) : (
@@ -106,6 +110,7 @@ export default async function CleaningReviewPage({ searchParams }: { searchParam
                           <Submit variant="secondary" className="!px-3 !py-1.5">Approve this day</Submit>
                         </ActionForm>
                       )}
+                      </div>
                     </div>
 
                     {p.rooms.length > 0 && (

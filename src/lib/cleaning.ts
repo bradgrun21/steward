@@ -233,6 +233,36 @@ export async function dayPlan(org: Pick<Organization, "id" | "timezone">, day: s
   };
 }
 
+export type DayCount = { day: string; rooms: number; toCheck: number; approved: boolean };
+
+/** Room counts for a run of days in one go, for the weeks table. */
+export async function rangeCounts(org: Pick<Organization, "id" | "timezone">, from: string, days: number): Promise<DayCount[]> {
+  const db = await getDb();
+  const to = addDays(from, days);
+  const [events, locs, rows] = await Promise.all([
+    db.select({ startsAt: calendarEvents.startsAt, endsAt: calendarEvents.endsAt, roomIds: calendarEvents.roomIds, fixed: calendarEvents.fixed }).from(calendarEvents).where(and(eq(calendarEvents.orgId, org.id), lt(calendarEvents.startsAt, zonedToUtc(to, "00:00", org.timezone)), gt(calendarEvents.endsAt, zonedToUtc(from, "00:00", org.timezone)))),
+    db.select({ id: locations.id }).from(locations).where(eq(locations.orgId, org.id)),
+    db.select().from(cleaningDays).where(and(eq(cleaningDays.orgId, org.id), gte(cleaningDays.day, from), lt(cleaningDays.day, to))),
+  ]);
+  const real = new Set(locs.map((l) => l.id));
+  return Array.from({ length: days }, (_, i) => {
+    const day = addDays(from, i);
+    const lo = zonedToUtc(day, "00:00", org.timezone);
+    const hi = zonedToUtc(addDays(day, 1), "00:00", org.timezone);
+    const row = rows.find((r) => r.day === day);
+    const ids = new Set<string>();
+    let toCheck = 0;
+    for (const e of events) {
+      if (!(e.startsAt < hi && e.endsAt > lo)) continue;
+      if (!e.roomIds.length && !e.fixed) toCheck++;
+      for (const id of e.roomIds) if (real.has(id)) ids.add(id);
+    }
+    for (const id of row?.removed ?? []) ids.delete(id);
+    for (const id of row?.added ?? []) if (real.has(id)) ids.add(id);
+    return { day, rooms: ids.size, toCheck, approved: !!row?.approvedAt };
+  });
+}
+
 export type ShadedMap = { map: SiteMap; areas: { id: string; name: string; dots: Dot[] }[] };
 
 /** The map pictures that show any of these rooms, each with the rooms to shade. */
