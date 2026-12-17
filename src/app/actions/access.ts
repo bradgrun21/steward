@@ -22,12 +22,14 @@ async function emailTaken(email: string): Promise<boolean> {
 // ---- invitations ----
 
 export async function invite(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const { org, user } = await requireAdmin();
+  const { org, user, siteAdmin } = await requireAdmin();
   const name = str(fd, "name", 120) || null;
   const email = str(fd, "email", 200).toLowerCase();
   const role = oneOf(fd, "role", ["admin", "staff"] as const, "staff");
   if (!EMAIL_RE.test(email)) return { error: "Enter a valid email address." };
   if (await emailTaken(email)) return { error: "Someone already has an account with that email." };
+  // the address named as the site's administrator can't be handed out by a client
+  if (email === process.env.SITE_ADMIN_EMAIL?.trim().toLowerCase() && !siteAdmin) return { error: "That email address can't be invited." };
   const { link, emailed } = await createInvite({
     orgId: org.id,
     orgName: org.name,

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { and, asc, count, eq, inArray, isNull, lt, lte } from "drizzle-orm";
 import { NavIcon } from "@/components/nav";
 import { WorkOrderList } from "@/components/work-order-list";
-import { Card, Empty, PageHeader, buttonClass } from "@/components/ui";
+import { Card, Empty, PageHeader, buttonClass, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
@@ -89,11 +89,18 @@ export default async function Dashboard() {
         title={`Hello, ${user.name.split(" ")[0]}`}
         subtitle={org.name}
         action={
-          can("/work-orders") && (
-            <Link href="/work-orders/new" className={buttonClass}>
-              New work order
-            </Link>
-          )
+          <>
+            {user.role === "admin" && (
+              <Link href="/reports/monthly" data-monthly-link className={secondaryButtonClass}>
+                Monthly report
+              </Link>
+            )}
+            {can("/work-orders") && (
+              <Link href="/work-orders/new" className={buttonClass}>
+                New work order
+              </Link>
+            )}
+          </>
         }
       />
       {stats.length > 0 && (

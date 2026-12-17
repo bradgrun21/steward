@@ -1,7 +1,7 @@
 import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import QRCode from "qrcode";
 import { invite, revokeInvite } from "@/app/actions/access";
-import { addTrade, changePassword, removeTrade, saveMyPhone, setMemberActive, updateOrg } from "@/app/actions/settings";
+import { addTrade, backupNow, changePassword, removeTrade, saveMyPhone, setMemberActive, updateOrg } from "@/app/actions/settings";
 import { ActionForm, Submit } from "@/components/action-form";
 import { TabChecks } from "@/components/tab-checks";
 import Link from "next/link";
@@ -9,6 +9,9 @@ import { Card, Field, PageHeader, Tag, inputClass, secondaryButtonClass } from "
 import { getDb, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
+import { listBackups } from "@/lib/auto-backup";
+import { KEEP_DAYS } from "@/lib/backup-keep";
+import { formatDate, formatDateTime } from "@/lib/dates";
 import { emailConfigured } from "@/lib/notify";
 import { prettyPhone } from "@/lib/inbox";
 import { LEGAL } from "@/lib/legal";
@@ -21,6 +24,7 @@ export const metadata = { title: "Settings" };
 export default async function SettingsPage() {
   const { org, user } = await requireSession();
   const admin = user.role === "admin";
+  const backups = admin ? await listBackups(org.id) : [];
   const db = await getDb();
   const team = await db.select().from(schema.users).where(eq(schema.users.orgId, org.id)).orderBy(asc(schema.users.name));
   const pending = admin
@@ -171,14 +175,42 @@ export default async function SettingsPage() {
 
         {admin && (
           <Card className="h-fit p-5">
-            <h2 className="font-semibold text-slate-900">Backup</h2>
-            <p className="mt-1 text-sm text-slate-600">
-              Download a copy of everything for {org.name}: every record, plus all photos, invoices and floor plans. Keep it
-              somewhere off this server. Doing this monthly is a sensible habit.
-            </p>
-            <a href="/settings/backup" className={`${secondaryButtonClass} mt-3 inline-flex`}>
-              Download backup
-            </a>
+            <div data-backups>
+              <h2 className="font-semibold text-slate-900">Backup</h2>
+              <p className="mt-1 text-sm text-slate-600">
+                Every night a copy of all of {org.name}&apos;s records is saved on the server: {KEEP_DAYS} days of daily copies, then one a month for a year.
+              </p>
+              <p className="mt-2 text-sm font-medium text-slate-900" data-last-backup>
+                {backups.length ? `Last copy: ${formatDateTime(backups[0].madeAt, org.timezone)}` : "No automatic copy yet. The first is made within a few minutes of the site starting."}
+              </p>
+              <ActionForm action={backupNow} className="mt-2">
+                <Submit variant="secondary">Back up now</Submit>
+              </ActionForm>
+              {backups.length > 0 && (
+                <details className="mt-3 text-sm">
+                  <summary className="cursor-pointer font-medium text-brand">Saved copies ({backups.length})</summary>
+                  <ul className="mt-2 divide-y divide-slate-100 border-y border-slate-100">
+                    {backups.map((b) => (
+                      <li key={b.date} className="flex items-center justify-between gap-3 py-1.5">
+                        <span className="text-slate-700">
+                          {formatDate(b.date)} <span className="text-slate-400">· {b.size < 1_000_000 ? `${Math.max(1, Math.round(b.size / 1000))} KB` : `${(b.size / 1_000_000).toFixed(1)} MB`}</span>
+                        </span>
+                        <a href={`/settings/backup/auto/${b.date}`} className="font-medium text-brand hover:underline">Download</a>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+              <div className="mt-4 border-t border-slate-100 pt-4">
+                <h3 className="text-sm font-semibold text-slate-900">A copy that leaves the server</h3>
+                <p className="mt-1 text-sm text-slate-600">
+                  The nightly copies sit on the same server as the site, and they hold records only. This download has everything, photos, invoices and floor plans included. Keep one somewhere else, monthly.
+                </p>
+                <a href="/settings/backup" className={`${secondaryButtonClass} mt-3 inline-flex`}>
+                  Download everything
+                </a>
+              </div>
+            </div>
           </Card>
         )}
 

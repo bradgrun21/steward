@@ -9,6 +9,7 @@ import { createSession, requireAdmin, requireSession, requireTab } from "@/lib/a
 import { tradesFor } from "@/lib/constants";
 import { int, str, type ActionState } from "@/lib/form";
 import { ownedId } from "@/lib/queries";
+import { backupOrg } from "@/lib/auto-backup";
 
 const { locations, users, organizations, assets } = schema;
 
@@ -134,4 +135,17 @@ export async function removeTrade(name: string, _prev: ActionState): Promise<Act
   await db.update(organizations).set({ customTrades: org.customTrades.filter((t) => t !== name) }).where(eq(organizations.id, org.id));
   revalidatePath("/", "layout");
   return { ok: `Removed ${name}` };
+}
+
+/** Makes the automatic copy now instead of waiting for tonight. */
+export async function backupNow(_prev: ActionState): Promise<ActionState> {
+  const { org } = await requireAdmin();
+  try {
+    await backupOrg(org);
+  } catch (e) {
+    console.error("Backup failed:", e);
+    return { error: "The backup couldn't be made. Try again, and tell support if it keeps failing." };
+  }
+  revalidatePath("/settings");
+  return { ok: "Backed up just now" };
 }

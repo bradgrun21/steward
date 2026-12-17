@@ -16,7 +16,7 @@ const REDACT: Record<string, string[]> = {
   integrations: ["accessToken", "refreshToken"],
 };
 
-async function orgData(org: Organization) {
+export async function orgData(org: Organization) {
   const db = await getDb();
   const tables: Record<string, unknown[]> = {};
   for (const t of Object.values(schema)) {

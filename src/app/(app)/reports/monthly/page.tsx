@@ -1,0 +1,200 @@
+import Link from "next/link";
+import { PrintButton } from "@/components/print-button";
+import { secondaryButtonClass } from "@/components/ui";
+import { requireAdmin } from "@/lib/auth";
+import { formatDate } from "@/lib/dates";
+import { dollars } from "@/lib/money";
+import { monthlyReport } from "@/lib/monthly-report";
+import { MONTH, lastFullMonth, monthName, shiftMonth } from "@/lib/report-math";
+import { todayIn } from "@/lib/dates";
+
+export const metadata = { title: "Monthly report" };
+
+const money = (n: number) => dollars(Math.round(n * 100));
+const SOURCES: Record<string, string> = { text: "By text", public: "From the request page", staff: "Entered by the team", monitor: "From a thermostat alert", pm: "Recurring" };
+
+function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
+  return (
+    <div className="rounded-lg border border-slate-200 p-3">
+      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</p>
+      <p className="mt-0.5 text-2xl font-bold text-slate-900">{value}</p>
+      {note && <p className="text-xs text-slate-500">{note}</p>}
+    </div>
+  );
+}
+
+function Split({ title, rows }: { title: string; rows: { name: string; amount: number; count: number }[] }) {
+  if (!rows.length) return null;
+  return (
+    <div className="break-inside-avoid">
+      <h3 className="mb-1 text-sm font-semibold text-slate-900">{title}</h3>
+      <table className="w-full text-sm">
+        <tbody>
+          {rows.slice(0, 8).map((r) => (
+            <tr key={r.name} className="border-t border-slate-100">
+              <td className="py-1 pr-2 text-slate-700">{r.name}</td>
+              <td className="py-1 text-right font-medium tabular-nums text-slate-900">{money(r.amount)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export default async function MonthlyReportPage({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
+  const { org } = await requireAdmin();
+  const sp = await searchParams;
+  const today = todayIn(org.timezone);
+  const latest = lastFullMonth(today);
+  const month = sp.m && MONTH.test(sp.m) && sp.m <= today.slice(0, 7) ? sp.m : latest;
+  const r = await monthlyReport(org, month);
+  const s = r.summary;
+  const partial = month === today.slice(0, 7);
+  const change = s.lastMonth > 0 ? Math.round(((s.spend - s.lastMonth) / s.lastMonth) * 100) : null;
+  const quiet = !s.opened && !s.completed && !s.bills;
+
+  return (
+    <div data-monthly-report className="mx-auto max-w-3xl">
+      <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <Link href={`/reports/monthly?m=${shiftMonth(month, -1)}`} className={secondaryButtonClass} aria-label="Earlier month">←</Link>
+          <span className="min-w-36 text-center font-semibold text-slate-900">{monthName(month)}</span>
+          {month < today.slice(0, 7) ? (
+            <Link href={`/reports/monthly?m=${shiftMonth(month, 1)}`} className={secondaryButtonClass} aria-label="Later month">→</Link>
+          ) : (
+            <span className={`${secondaryButtonClass} opacity-40`} aria-hidden>→</span>
+          )}
+        </div>
+        <PrintButton />
+      </div>
+      <p className="no-print mb-4 text-sm text-slate-500">Print it, or choose “Save as PDF” in the print window to send it.</p>
+
+      <article className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm print:border-0 print:p-0 print:shadow-none">
+        <header className="border-b border-slate-200 pb-4">
+          <p className="text-sm font-semibold uppercase tracking-wide text-slate-500">Facilities report</p>
+          <h1 className="text-2xl font-bold text-slate-900">{org.name}</h1>
+          <p className="text-slate-600">
+            {monthName(month)}
+            {partial && " (month in progress)"}
+          </p>
+        </header>
+
+        {quiet && <p className="mt-4 text-sm text-slate-600">Nothing was opened, finished or billed this month.</p>}
+
+        <section className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Stat label="Finished" value={String(s.completed)} note={s.visits ? `${s.visits} recurring ${s.visits === 1 ? "visit" : "visits"}` : undefined} />
+          <Stat label="New requests" value={String(s.opened)} />
+          <Stat label="Still open" value={String(s.carried)} note="at month end" />
+          <Stat label="Days to finish" value={s.avgDays === null ? "—" : String(s.avgDays)} note={s.completed ? `${s.sameDay} within a day` : "average"} />
+        </section>
+
+        <section className="mt-6 break-inside-avoid">
+          <h2 className="mb-2 font-semibold text-slate-900">Spending</h2>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Stat label="This month" value={money(s.spend)} note={`${s.bills} ${s.bills === 1 ? "bill" : "bills"}`} />
+            <Stat label="Month before" value={money(s.lastMonth)} note={change === null ? undefined : `${change > 0 ? "up" : change < 0 ? "down" : "no change,"} ${change === 0 ? "" : `${Math.abs(change)}%`}`.trim()} />
+            <Stat label="Year to date" value={money(s.yearToDate)} />
+            {r.utilities !== null && <Stat label="Utilities" value={money(r.utilities)} note="bills ending this month" />}
+          </div>
+          {s.bills > 0 && (
+            <div className="mt-4 grid gap-5 sm:grid-cols-3">
+              <Split title="By type of work" rows={s.byTrade} />
+              <Split title="By building" rows={s.byBuilding} />
+              <Split title="By vendor" rows={s.byVendor} />
+            </div>
+          )}
+        </section>
+
+        {s.done.length > 0 && (
+          <section className="mt-6">
+            <h2 className="mb-2 font-semibold text-slate-900">What was done</h2>
+            <table className="w-full text-sm">
+              <tbody>
+                {s.done.slice(0, 40).map((j) => (
+                  <tr key={j.id} className="break-inside-avoid border-t border-slate-100 align-top">
+                    <td className="py-1.5 pr-2 text-slate-500">{formatDate(j.closed)}</td>
+                    <td className="py-1.5 pr-2">
+                      <Link href={`/work-orders/${j.id}`} className="font-medium text-slate-900 hover:underline">{j.title}</Link>
+                      <span className="block text-xs text-slate-500">{[j.building, j.vendor, j.required ? "Required inspection" : j.recurring ? "Recurring" : null].filter(Boolean).join(" · ")}</span>
+                    </td>
+                    <td className="py-1.5 text-right font-medium tabular-nums text-slate-900">{j.billed !== null ? money(j.billed) : ""}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {s.done.length > 40 && <p className="mt-1 text-xs text-slate-500">And {s.done.length - 40} more.</p>}
+          </section>
+        )}
+
+        {s.requests.length > 0 && (
+          <section className="mt-6 break-inside-avoid">
+            <h2 className="mb-1 font-semibold text-slate-900">How requests came in</h2>
+            <p className="text-sm text-slate-700">{s.requests.map((q) => `${SOURCES[q.name] ?? q.name}: ${q.count}`).join(" · ")}</p>
+          </section>
+        )}
+
+        {s.oldest.length > 0 && (
+          <section className="mt-6 break-inside-avoid">
+            <h2 className="mb-1 font-semibold text-slate-900">Longest waiting</h2>
+            <ul className="text-sm text-slate-700">
+              {s.oldest.map((j) => (
+                <li key={j.id} className="border-t border-slate-100 py-1">
+                  <Link href={`/work-orders/${j.id}`} className="font-medium text-slate-900 hover:underline">{j.title}</Link>
+                  <span className="text-slate-500"> · opened {formatDate(j.opened)}{j.building ? ` · ${j.building}` : ""}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {(r.overdue.length > 0 || r.comingUp.length > 0) && (
+          <section className="mt-6 break-inside-avoid">
+            <h2 className="mb-1 font-semibold text-slate-900">Coming up</h2>
+            <p className="mb-1 text-xs text-slate-500">Recurring work and required inspections due in the next 60 days, as of {formatDate(r.today)}.</p>
+            <ul className="text-sm">
+              {[...r.overdue, ...r.comingUp].slice(0, 20).map((t) => (
+                <li key={t.id} className="flex justify-between gap-3 border-t border-slate-100 py-1">
+                  <span className="text-slate-800">
+                    {t.title}
+                    {t.compliance && <span className="text-slate-500"> · required{t.authority ? ` by ${t.authority}` : ""}</span>}
+                  </span>
+                  <span className={t.nextDueDate < r.today ? "font-semibold text-red-700" : "text-slate-600"}>{t.nextDueDate < r.today ? "Overdue, " : ""}{formatDate(t.nextDueDate)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {(r.equipment.pastLife.length > 0 || r.equipment.soon.length > 0 || r.equipment.watch.length > 0) && (
+          <section className="mt-6 break-inside-avoid">
+            <h2 className="mb-1 font-semibold text-slate-900">Equipment to plan for</h2>
+            <ul className="text-sm text-slate-800">
+              {r.equipment.pastLife.length > 0 && (
+                <li className="border-t border-slate-100 py-1">
+                  <span className="font-medium">{r.equipment.pastLife.length} past expected life</span>
+                  {r.equipment.pastLife.some((u) => u.replacement) && ` (about ${money(r.equipment.pastLife.reduce((n, u) => n + (u.replacement ?? 0), 0))} to replace)`}: {r.equipment.pastLife.slice(0, 6).map((u) => u.name).join(", ")}
+                  {r.equipment.pastLife.length > 6 && ` and ${r.equipment.pastLife.length - 6} more`}
+                </li>
+              )}
+              {r.equipment.soon.length > 0 && (
+                <li className="border-t border-slate-100 py-1">
+                  <span className="font-medium">{r.equipment.soon.length} due within two years</span>
+                  {r.equipment.soon.some((u) => u.replacement) && ` (about ${money(r.equipment.soon.reduce((n, u) => n + (u.replacement ?? 0), 0))})`}: {r.equipment.soon.slice(0, 6).map((u) => `${u.name} (${u.due})`).join(", ")}
+                  {r.equipment.soon.length > 6 && ` and ${r.equipment.soon.length - 6} more`}
+                </li>
+              )}
+              {r.equipment.watch.length > 0 && (
+                <li className="border-t border-slate-100 py-1">
+                  <span className="font-medium">Costing a lot to keep running:</span> {r.equipment.watch.slice(0, 6).map((u) => `${u.name} (${money(u.repairs3)} in three years)`).join(", ")}
+                </li>
+              )}
+            </ul>
+          </section>
+        )}
+
+        <footer className="mt-6 border-t border-slate-200 pt-3 text-xs text-slate-500">Prepared {formatDate(r.today)}.</footer>
+      </article>
+    </div>
+  );
+}

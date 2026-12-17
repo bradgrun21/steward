@@ -15,4 +15,9 @@ export async function register() {
   const base = (process.env.APP_URL ?? "").replace(/\/$/, "");
   const reminders = setInterval(() => void sendDueReminders(base).catch((e) => console.error("Reminders failed:", e)), 60 * 60 * 1000);
   reminders.unref();
+  // a copy of every organisation's records each night, kept on the server's disk
+  const { backupsIfDue } = await import("@/lib/auto-backup");
+  const backup = () => void backupsIfDue().catch((e) => console.error("Automatic backup failed:", e));
+  setTimeout(backup, 2 * 60 * 1000).unref();
+  setInterval(backup, 60 * 60 * 1000).unref();
 }

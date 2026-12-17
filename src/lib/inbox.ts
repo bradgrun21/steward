@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, isNotNull } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { User, Vendor } from "@/db/schema";
 import { LEGAL } from "./legal";
@@ -39,11 +39,21 @@ export type Sender =
 export async function whoTexted(number: string): Promise<Sender | null> {
   const db = await getDb();
   const digits = number.slice(1);
-  const staff = (await db.select().from(users).where(and(isNotNull(users.phone), isNotNull(users.smsConsentAt), eq(users.active, true)))).filter(
-    (u) => toE164(u.phone) === number,
-  );
-  if (staff.length) return { kind: "staff", orgId: staff[0].orgId, user: staff[0] };
   const vs = (await db.select().from(vendors).where(isNotNull(vendors.phone))).filter((v) => toE164(v.phone) === number);
+  const [firstIn] = await db
+    .select({ orgId: smsMessages.orgId, at: smsMessages.createdAt })
+    .from(smsMessages)
+    .where(and(eq(smsMessages.phone, digits), eq(smsMessages.direction, "in")))
+    .orderBy(asc(smsMessages.createdAt))
+    .limit(1);
+  // Typing a number into Settings doesn't prove it's yours. A number another
+  // client already had on file (as a vendor, or as someone who texted in)
+  // before then stays with that client.
+  const staff = (await db.select().from(users).where(and(isNotNull(users.phone), isNotNull(users.smsConsentAt), eq(users.active, true))))
+    .filter((u) => toE164(u.phone) === number)
+    .filter((u) => !vs.some((v) => v.orgId !== u.orgId && v.createdAt < u.smsConsentAt!) && !(firstIn && firstIn.orgId !== u.orgId && firstIn.at < u.smsConsentAt!))
+    .sort((a, b) => a.smsConsentAt!.getTime() - b.smsConsentAt!.getTime());
+  if (staff.length) return { kind: "staff", orgId: staff[0].orgId, user: staff[0] };
   if (vs.length) {
     // the same vendor can work for several clients: go with whoever texted them last
     const [last] = await db
@@ -55,7 +65,9 @@ export async function whoTexted(number: string): Promise<Sender | null> {
     const vendor = vs.find((v) => v.id === last?.vendorId) ?? vs.find((v) => v.smsConsentAt) ?? vs[0];
     return { kind: "vendor", orgId: vendor.orgId, vendor };
   }
-  const [before] = await db.select({ orgId: smsMessages.orgId }).from(smsMessages).where(eq(smsMessages.phone, digits)).orderBy(desc(smsMessages.createdAt)).limit(1);
+  // someone not on file goes where they last texted in; a text sent *to* them by another client doesn't move them
+  const [lastIn] = await db.select({ orgId: smsMessages.orgId }).from(smsMessages).where(and(eq(smsMessages.phone, digits), eq(smsMessages.direction, "in"))).orderBy(desc(smsMessages.createdAt)).limit(1);
+  const [before] = lastIn ? [lastIn] : await db.select({ orgId: smsMessages.orgId }).from(smsMessages).where(eq(smsMessages.phone, digits)).orderBy(desc(smsMessages.createdAt)).limit(1);
   const orgId = before?.orgId ?? (await operatorOrgId());
   return orgId ? { kind: "other", orgId } : null;
 }
