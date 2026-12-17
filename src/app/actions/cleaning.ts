@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
 import { requireAdmin, requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
-import { DAYS_AHEAD, SEND_HOURS, approveDays, changeCleaning, cleanFeedUrl, dayLabel, ensureDay, loadDay, sealFeed, sendDay, sendWeek, syncCalendar } from "@/lib/cleaning";
+import { DAYS_AHEAD, NOTICE_HOURS, SEND_HOURS, approveDays, changeCleaning, cleanFeedUrl, dayLabel, ensureDay, loadDay, sealFeed, sendDay, sendWeek, syncCalendar } from "@/lib/cleaning";
 import { addDays, isValidDate, todayIn } from "@/lib/dates";
 import { int, rateLimited, str, type ActionState } from "@/lib/form";
 import { parseAliases, plain } from "@/lib/room-match";
@@ -15,7 +15,7 @@ const UUID = /^[0-9a-f-]{36}$/;
 
 const readOut = (r: Awaited<ReturnType<typeof syncCalendar>>): ActionState =>
   r.ok
-    ? { ok: `Read ${r.events} event${r.events === 1 ? "" : "s"} for the next three weeks: ${r.withRooms} with rooms found${r.toCheck ? `, ${r.toCheck} to check` : ""}.` }
+    ? { ok: `Read ${r.events} event${r.events === 1 ? "" : "s"} for the next ${DAYS_AHEAD / 7} weeks: ${r.withRooms} with rooms found${r.toCheck ? `, ${r.toCheck} to check` : ""}.` }
     : { error: r.error };
 
 export async function saveCleaning(_prev: ActionState, fd: FormData): Promise<ActionState> {
@@ -34,7 +34,9 @@ export async function saveCleaning(_prev: ActionState, fd: FormData): Promise<Ac
   const weekly = fd.get("weekly") === "on";
   if ((auto || weekly) && !v) return { error: "Choose the cleaning vendor to send it to." };
   const hour = int(fd, "hour");
-  const next = await changeCleaning(org.id, (s) => ({ ...s, ...(feed ? { feed, syncedAt: undefined, syncError: null } : {}), vendorId: v?.id ?? null, auto, weekly, review: fd.get("review") === "on", hour: SEND_HOURS.find((h) => h === hour) ?? 7 }));
+  const day7 = (k: string, d: number) => { const n = int(fd, k); return n !== null && n >= 0 && n <= 6 ? n : d; };
+  const hourOf = (k: string, d: number) => { const n = int(fd, k); return NOTICE_HOURS.find((h) => h === n) ?? d; };
+  const next = await changeCleaning(org.id, (s) => ({ ...s, ...(feed ? { feed, syncedAt: undefined, syncError: null } : {}), vendorId: v?.id ?? null, auto, weekly, review: fd.get("review") === "on", askDay: day7("askDay", 5), askHour: hourOf("askHour", 9), weekDay: day7("weekDay", 0), weekHour: hourOf("weekHour", 17), hour: SEND_HOURS.find((h) => h === hour) ?? 7 }));
   revalidatePath("/", "layout");
   if (!feed) return { ok: "Saved" };
   const r = await syncCalendar({ id: org.id, timezone: org.timezone, cleaning: next });
@@ -216,8 +218,8 @@ export async function approveCleaning(from: string, count: number, _prev: Action
   const db = await getDb();
   const [fresh] = await db.select().from(organizations).where(eq(organizations.id, org.id));
   const s = fresh.cleaning ?? {};
-  // only next week's plan is emailed, and only once
-  if (!s.weekly || !s.vendorId || from <= todayIn(org.timezone) || s.weekSentFor === from) return { ok: "Approved. Each day's list goes to the vendor on its day." };
+  // the week-ahead email keeps to its set time; it only goes now when that time has passed and it was held for approval
+  if (!s.weekly || !s.vendorId || s.weekRemindedFor !== from || s.weekSentFor === from) return { ok: "Approved." };
   const r = await sendWeek(fresh, await baseUrl(), from);
   if (!r.emailed) return { error: `Approved, but the week-ahead email didn't go. ${r.problem ?? ""}` };
   await changeCleaning(org.id, (c) => ({ ...c, weekSentFor: from }));

@@ -987,6 +987,11 @@ export type CleaningSettings = {
   weekAskedFor?: string;
   weekRemindedFor?: string;
   weekSentFor?: string;
+  /** when admins are asked to look over next week, and when the week-ahead email goes: weekday (0 = Sunday) and hour */
+  askDay?: number;
+  askHour?: number;
+  weekDay?: number;
+  weekHour?: number;
   /** the day admins were told today's list is waiting */
   dayHeldOn?: string;
   /** fixes to remember: what an event's location says -> the rooms it means */

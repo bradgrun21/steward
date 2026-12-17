@@ -5,22 +5,29 @@ import { ActionForm, Submit } from "@/components/action-form";
 import { Card, Empty, PageHeader, Tag, inputClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { requireAdmin } from "@/lib/auth";
-import { dayLabel, dayPlan, nextMonday, reviewOn } from "@/lib/cleaning";
-import { addDays, formatDateTime, todayIn } from "@/lib/dates";
+import { DAYS_AHEAD, WEEKDAYS, dayLabel, dayPlan, mondayOf, nextMonday, reviewOn, timing } from "@/lib/cleaning";
+import { hourLabel } from "@/lib/brief-rules";
+import { addDays, formatDateTime, isValidDate, todayIn } from "@/lib/dates";
 import { locationOptions } from "@/lib/queries";
 
 export const metadata = { title: "Review cleaning" };
 
 // Where an admin looks over the rooms Steward suggests for each day, adds or
 // removes rooms, and approves them before anything goes to the vendor.
-export default async function CleaningReviewPage({ searchParams }: { searchParams: Promise<{ week?: string }> }) {
+export default async function CleaningReviewPage({ searchParams }: { searchParams: Promise<{ week?: string; from?: string }> }) {
   const { org } = await requireAdmin();
   const sp = await searchParams;
   const s = org.cleaning ?? {};
   const today = todayIn(org.timezone);
-  const monday = nextMonday(today);
-  const thisWeek = sp.week === "this";
-  const days = thisWeek ? Array.from({ length: 7 }, (_, i) => addDays(today, i)).filter((d) => d < monday) : Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+  const next = nextMonday(today);
+  const last = mondayOf(addDays(today, DAYS_AHEAD - 6));
+  // any week from this one to twelve weeks out
+  const asked = sp.from && isValidDate(sp.from) ? mondayOf(sp.from) : null;
+  const thisWeek = sp.week === "this" || (asked !== null && asked < next);
+  const monday = thisWeek ? mondayOf(today) : asked && asked <= last ? asked : next;
+  const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i)).filter((d) => d >= today);
+  const tm = timing(s);
+  const weekHref = (m: string) => (m < next ? "/cleaning/review?week=this" : m === next ? "/cleaning/review" : `/cleaning/review?from=${m}`);
   const db = await getDb();
   const [places, plans, [vendor]] = await Promise.all([
     locationOptions(org.id),
@@ -29,7 +36,7 @@ export default async function CleaningReviewPage({ searchParams }: { searchParam
   ]);
   const waiting = plans.filter((p) => !p.approvedAt).length;
   const total = plans.reduce((n, p) => n + p.rooms.length, 0);
-  const willEmail = !thisWeek && !!s.weekly && !!vendor && s.weekSentFor !== monday;
+  const willEmail = !!s.weekly && !!vendor && s.weekRemindedFor === monday && s.weekSentFor !== monday;
   const tab = (on: boolean) => `rounded-lg border px-3 py-1.5 text-sm font-medium ${on ? "border-brand bg-brand-soft text-brand-dark" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`;
 
   return (
@@ -43,9 +50,13 @@ export default async function CleaningReviewPage({ searchParams }: { searchParam
         <Empty title="Connect your calendar first">Add the calendar link under Cleaning, then come back here.</Empty>
       ) : (
         <div data-review>
-          <nav aria-label="Week" className="mb-4 flex flex-wrap items-center gap-2">
-            <Link href="/cleaning/review" className={tab(!thisWeek)} aria-current={!thisWeek ? "page" : undefined}>Next week · {dayLabel(monday)} to {dayLabel(addDays(monday, 6))}</Link>
-            <Link href="/cleaning/review?week=this" className={tab(thisWeek)} aria-current={thisWeek ? "page" : undefined}>Rest of this week</Link>
+          <nav aria-label="Week" className="mb-4 flex flex-wrap items-center gap-2" data-week-nav>
+            {thisWeek ? <span className={`${tab(false)} opacity-40`}>‹ Earlier</span> : <Link href={weekHref(addDays(monday, -7))} className={tab(false)} data-prev-week>‹ Earlier</Link>}
+            <span className={tab(true)} data-week-label>
+              {thisWeek ? "This week" : monday === next ? "Next week" : `In ${Math.round((new Date(monday).getTime() - new Date(next).getTime()) / 604800000) + 1} weeks`} · {dayLabel(days[0])} to {dayLabel(addDays(monday, 6))}
+            </span>
+            {monday >= last ? <span className={`${tab(false)} opacity-40`}>Later ›</span> : <Link href={weekHref(addDays(monday, 7))} className={tab(false)} data-next-week>Later ›</Link>}
+            {monday !== next && <Link href="/cleaning/review" className="text-sm font-medium text-brand hover:underline">Back to next week</Link>}
           </nav>
           {!reviewOn(s) && <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">Approval is switched off in Cleaning settings, so lists go without waiting. Rooms you add or remove here still apply.</p>}
 
@@ -58,11 +69,14 @@ export default async function CleaningReviewPage({ searchParams }: { searchParam
               {(waiting > 0 || willEmail) && (
                 <ActionForm action={approveCleaning.bind(null, days[0], 7)}>
                   <Submit confirm={willEmail ? `Approve these days and email the week ahead to ${vendor!.name}?` : "Approve all of these days?"}>
-                    {willEmail ? `Approve the week and email ${vendor!.name}` : thisWeek ? "Approve the rest of this week" : "Approve the week"}
+                    {willEmail ? `Approve the week and email ${vendor!.name} now` : thisWeek ? "Approve the rest of this week" : "Approve the week"}
                   </Submit>
                 </ActionForm>
               )}
             </div>
+            {!thisWeek && s.weekly && vendor && s.weekSentFor !== monday && !willEmail && (
+              <p className="mt-2 text-sm text-slate-500" data-week-when>The week-ahead email for this week goes to {vendor.name} on the {WEEKDAYS[tm.weekDay]} before, at {hourLabel(tm.weekHour)}, once every day is approved.</p>
+            )}
             {!thisWeek && s.weekSentFor === monday && <p className="mt-2 text-sm text-slate-500">The week-ahead email for this week has been sent. Changes you make now still show on each day&apos;s link.</p>}
           </Card>
 

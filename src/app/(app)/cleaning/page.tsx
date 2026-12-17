@@ -11,7 +11,7 @@ import type { CalendarEventRow } from "@/db/schema";
 import { requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { hourLabel } from "@/lib/brief-rules";
-import { DAYS_AHEAD, SEND_HOURS, clock, dayLabel, dayLink, dayPlan, ensureDay, mapsFor, nextMonday, reviewOn } from "@/lib/cleaning";
+import { DAYS_AHEAD, SEND_HOURS, clock, dayLabel, dayLink, dayPlan, ensureDay, mapsFor, mondayOf, nextMonday, reviewOn, timing, NOTICE_HOURS, WEEKDAYS } from "@/lib/cleaning";
 import { addDays, formatDateTime, isValidDate, todayIn } from "@/lib/dates";
 import { localParts, zonedToUtc } from "@/lib/ics";
 import { emailConfigured } from "@/lib/notify";
@@ -76,7 +76,15 @@ export default async function CleaningPage({ searchParams }: { searchParams: Pro
   ]);
   const groups = (await db.select().from(roomGroups).where(eq(roomGroups.orgId, org.id)).orderBy(asc(roomGroups.name))).map((g) => ({ id: g.id, name: g.name, count: g.roomIds.filter((id) => places.some((p) => p.id === id)).length }));
   const vendor = vendorList.find((v) => v.id === s.vendorId) ?? null;
-  const week = Array.from({ length: 8 }, (_, i) => addDays(today, i));
+  // the day strip: today to the end of next week first, then a week at a time
+  const firstEnd = addDays(nextMonday(today), 6);
+  const stripStart = day <= firstEnd ? today : mondayOf(day);
+  const stripEnd = stripStart === today ? firstEnd : addDays(stripStart, 6);
+  const week: string[] = [];
+  for (let d = stripStart; d <= stripEnd && d <= addDays(today, DAYS_AHEAD); d = addDays(d, 1)) week.push(d);
+  const earlier = stripStart === today ? null : addDays(stripStart, -7) <= firstEnd ? today : addDays(stripStart, -7);
+  const later = addDays(stripEnd, 1) <= addDays(today, DAYS_AHEAD) ? addDays(stripEnd, 1) : null;
+  const tm = timing(s);
   const [plans, upcoming] = connected
     ? await Promise.all([
         Promise.all(week.map((d) => dayPlan(org, d))),
@@ -127,10 +135,11 @@ export default async function CleaningPage({ searchParams }: { searchParams: Pro
                     : "Next week is approved."}
                 {reviewOn(s) && plan && !plan.approvedAt && day >= today && ` ${day === today ? "Today" : dayLabel(day)} isn't approved yet.`}
               </span>
-              <Link href={day < monday ? "/cleaning/review?week=this" : "/cleaning/review"} className="font-semibold text-brand hover:underline">Review, add or remove rooms</Link>
+              <Link href={day < monday ? "/cleaning/review?week=this" : `/cleaning/review?from=${mondayOf(day)}`} className="font-semibold text-brand hover:underline">Review, add or remove rooms</Link>
             </p>
           )}
           <nav aria-label="Day" className="no-print mb-4 flex gap-2 overflow-x-auto pb-1" data-days>
+            {earlier && <Link href={`/cleaning?day=${earlier}`} data-earlier className="shrink-0 self-stretch rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">‹ Earlier</Link>}
             {week.map((d, i) => {
               const n = plans[i]?.rooms.length ?? 0;
               return (
@@ -146,6 +155,7 @@ export default async function CleaningPage({ searchParams }: { searchParams: Pro
                 </Link>
               );
             })}
+            {later && <Link href={`/cleaning?day=${later}`} data-later className="shrink-0 self-stretch rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Later ›</Link>}
           </nav>
 
           <div data-cleaning-day={day}>
@@ -286,14 +296,40 @@ export default async function CleaningPage({ searchParams }: { searchParams: Pro
                 <input type="checkbox" name="auto" defaultChecked={!!s.auto} className="mt-0.5 h-4 w-4 rounded border-slate-300" />
                 <span>Send each day&apos;s list on its own. Leave this off to look it over and press Send yourself.</span>
               </label>
-              <label className="flex items-start gap-2 text-sm text-slate-800">
-                <input type="checkbox" name="review" defaultChecked={reviewOn(s)} className="mt-0.5 h-4 w-4 rounded border-slate-300" />
-                <span>An admin approves the rooms first. Admins get an email on Friday morning to look over next week, and nothing is sent on its own until a day is approved.</span>
-              </label>
-              <label className="flex items-start gap-2 text-sm text-slate-800">
-                <input type="checkbox" name="weekly" defaultChecked={!!s.weekly} className="mt-0.5 h-4 w-4 rounded border-slate-300" />
-                <span>Email the week ahead every Sunday at 5:00 pm, so the vendor can plan heavier days.</span>
-              </label>
+              <fieldset className="rounded-lg border border-slate-200 p-3" data-auto-settings>
+                <legend className="px-1 text-sm font-semibold text-slate-900">Approval</legend>
+                <label className="flex items-start gap-2 text-sm text-slate-800">
+                  <input type="checkbox" name="review" defaultChecked={reviewOn(s)} className="mt-0.5 h-4 w-4 rounded border-slate-300" />
+                  <span>An admin approves the rooms first. Nothing is sent on its own until a day is approved.</span>
+                </label>
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-slate-800">
+                  <span>Email admins to look over next week every</span>
+                  <select name="askDay" defaultValue={String(tm.askDay)} aria-label="Day admins are asked" className={`${inputClass} !w-auto`}>
+                    {WEEKDAYS.map((w, i) => (<option key={w} value={i}>{w}</option>))}
+                  </select>
+                  <span>at</span>
+                  <select name="askHour" defaultValue={String(tm.askHour)} aria-label="Hour admins are asked" className={`${inputClass} !w-auto`}>
+                    {NOTICE_HOURS.map((h) => (<option key={h} value={h}>{hourLabel(h)}</option>))}
+                  </select>
+                </div>
+              </fieldset>
+              <fieldset className="rounded-lg border border-slate-200 p-3">
+                <legend className="px-1 text-sm font-semibold text-slate-900">Week ahead</legend>
+                <label className="flex items-start gap-2 text-sm text-slate-800">
+                  <input type="checkbox" name="weekly" defaultChecked={!!s.weekly} className="mt-0.5 h-4 w-4 rounded border-slate-300" />
+                  <span>Email the vendor the coming week (Monday to Sunday), so they can plan heavier days.</span>
+                </label>
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-slate-800">
+                  <span>Send it every</span>
+                  <select name="weekDay" defaultValue={String(tm.weekDay)} aria-label="Day the week ahead is sent" className={`${inputClass} !w-auto`}>
+                    {WEEKDAYS.map((w, i) => (<option key={w} value={i}>{w}</option>))}
+                  </select>
+                  <span>at</span>
+                  <select name="weekHour" defaultValue={String(tm.weekHour)} aria-label="Hour the week ahead is sent" className={`${inputClass} !w-auto`}>
+                    {NOTICE_HOURS.map((h) => (<option key={h} value={h}>{hourLabel(h)}</option>))}
+                  </select>
+                </div>
+              </fieldset>
               {vendor && !vendor.email && <p className="text-sm text-amber-800">{vendor.name} has no email address saved, so only texts can go.</p>}
               {vendor && vendor.phone && !vendor.smsConsentAt && <p className="text-sm text-amber-800">{vendor.name} hasn&apos;t agreed to texts yet, so the list goes by email only.</p>}
               {!emailConfigured() && <p className="text-sm text-amber-800">Email isn&apos;t set up on this server, so emails won&apos;t go.</p>}

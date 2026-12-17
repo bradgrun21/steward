@@ -18,9 +18,16 @@ import { LEGAL } from "./legal";
 const { organizations, locations, calendarEvents, cleaningDays, siteMaps, vendors, roomGroups, users } = schema;
 
 export const DAYS_BACK = 1;
-export const DAYS_AHEAD = 21;
+export const DAYS_AHEAD = 84; // twelve weeks, so future weeks can be planned
 export const SEND_HOURS = [5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20] as const;
-const WEEK_HOUR = 17; // Sunday evening
+export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+export const NOTICE_HOURS = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] as const;
+/** When admins are asked to review (Friday 9 am unless changed) and when the week-ahead email goes (Sunday 5 pm unless changed). */
+export const timing = (s: CleaningSettings | null | undefined) => ({ askDay: s?.askDay ?? 5, askHour: s?.askHour ?? 9, weekDay: s?.weekDay ?? 0, weekHour: s?.weekHour ?? 17 });
+/** The Monday of the week this day is in. */
+export function mondayOf(day: string): string {
+  return addDays(day, -((new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7));
+}
 const MAX_FEED = 5 * 1024 * 1024;
 
 export function dayLabel(day: string, long = false): string {
@@ -359,8 +366,11 @@ export async function cleaningIfDue(base: string): Promise<void> {
       const review = reviewOn(s);
       const monday = nextMonday(now.date);
       const reviewLink = `${base}/cleaning/review`;
-      // Friday morning: next week is ready to look over
-      if (review && base && s.vendorId && (s.auto || s.weekly) && (weekday === 5 || weekday === 6 || weekday === 0) && now.hour >= 9 && s.weekAskedFor !== monday && !(await approvedAll(org.id, Array.from({ length: 7 }, (_, i) => addDays(monday, i))))) {
+      const tm = timing(s);
+      const iso = (d: number) => d || 7;
+      const askDue = iso(weekday) > iso(tm.askDay) || (weekday === tm.askDay && now.hour >= tm.askHour);
+      // next week is ready to look over
+      if (review && base && s.vendorId && (s.auto || s.weekly) && askDue && s.weekAskedFor !== monday && !(await approvedAll(org.id, Array.from({ length: 7 }, (_, i) => addDays(monday, i))))) {
         await saveSettings(org.id, (c) => ({ ...c, weekAskedFor: monday }));
         await askAdmins(org, `Next week's cleaning is ready to look over`, [`Next week's cleaning list at ${org.name} is ready for you to look over before it goes to the vendor.`, "", ...(await weekSummary(org, monday)), "", `Add or remove rooms, then approve: ${reviewLink}`]);
       }
@@ -377,7 +387,7 @@ export async function cleaningIfDue(base: string): Promise<void> {
           await sendDay(fresh, now.date, base);
         }
       }
-      if (s.weekly && s.vendorId && base && weekday === 0 && now.hour >= WEEK_HOUR && now.hour < 22 && s.weekSentOn !== now.date && s.weekSentFor !== monday) {
+      if (s.weekly && s.vendorId && base && weekday === tm.weekDay && now.hour >= tm.weekHour && now.hour < 22 && s.weekSentOn !== now.date && s.weekSentFor !== monday) {
         if (review && !(await approvedAll(org.id, Array.from({ length: 7 }, (_, i) => addDays(monday, i))))) {
           if (s.weekRemindedFor !== monday) {
             await saveSettings(org.id, (c) => ({ ...c, weekRemindedFor: monday }));
@@ -385,7 +395,7 @@ export async function cleaningIfDue(base: string): Promise<void> {
           }
         } else {
           await saveSettings(org.id, (c) => ({ ...c, weekSentOn: now.date, weekSentFor: monday }));
-          await sendWeek(org, base);
+          await sendWeek(org, base, monday);
         }
       }
     } catch (e) {
