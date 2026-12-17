@@ -1,4 +1,3 @@
-import { Mic } from "@/components/mic";
 import { createWorkOrderAction } from "@/app/actions/work-orders";
 import { ActionForm, Submit } from "@/components/action-form";
 import { PhotoInput } from "@/components/photo-input";
@@ -33,7 +32,6 @@ export default async function NewWorkOrder({ searchParams }: { searchParams: Pro
           </Field>
           <Field label="Details">
             <textarea id="wo-description" name="description" rows={4} className={inputClass} />
-            <Mic targetId="wo-description" className="mt-2" />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Location">

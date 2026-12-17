@@ -12,7 +12,6 @@ import { ApprovalCard, PriceGuide } from "@/components/approval-card";
 import { DispatchCard } from "@/components/dispatch-card";
 import { DocumentsCard } from "@/components/documents-card";
 import { FocusCard } from "@/components/focus-card";
-import { Mic } from "@/components/mic";
 import { reporterToText } from "@/lib/done-text";
 import { SuggestionList, openSuggestions } from "@/components/suggestion-list";
 import { VisitCard } from "@/components/visit-card";
@@ -349,7 +348,6 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               <div className="p-4">
                 <ActionForm key={events.length} action={addComment.bind(null, wo.id)} className="space-y-3">
                   <textarea id="note-body" name="body" rows={2} placeholder="Add a note…" aria-label="Add a note" className={inputClass} />
-                  <Mic targetId="note-body" className="mt-2" />
                   <div className="flex flex-wrap items-center gap-3">
                     <PhotoInput name="photos" />
                     <Submit variant="secondary">Add note</Submit>

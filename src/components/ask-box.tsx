@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useActionState, type ReactNode } from "react";
 import { askSteward, type AskState } from "@/app/actions/ask";
-import { Mic } from "./mic";
 import { Card, buttonClass, inputClass } from "./ui";
 
 const TRY = ["What did we spend on HVAC this year?", "What's open right now and oldest?", "Which unit has cost the most?"];
@@ -34,7 +33,6 @@ export function AskBox() {
           <p className="text-xs text-slate-500">Answers come from your own records. It reads; it never changes anything.</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <input id="ask-question" name="question" maxLength={1000} required defaultValue={state?.question ?? ""} placeholder={TRY[0]} className={`${inputClass} min-w-0 flex-1`} />
-            <Mic targetId="ask-question" />
             <button type="submit" disabled={pending} className={buttonClass}>
               {pending ? "Looking…" : "Ask"}
             </button>
