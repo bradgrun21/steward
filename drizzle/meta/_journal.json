@@ -239,6 +239,13 @@
       "when": 1797474465663,
       "tag": "0033_extras",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797509195083,
+      "tag": "0034_brief",
+      "breakpoints": true
     }
   ]
 }

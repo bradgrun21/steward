@@ -8,7 +8,7 @@ test("everyone with full access gets five tabs", () => {
   assert.deepEqual(labels([]), [
     "Home: Home",
     "Work: Work orders, Calendar, Walkthroughs",
-    "Upkeep: Upkeep",
+    "Recurring: Recurring work",
     "Buildings: Locations, Assets, Map, Thermostats, Utilities, Capital plan",
     "Vendors: Vendors, Invoices",
   ]);
@@ -19,8 +19,8 @@ test("a tab disappears when every screen in it is switched off", () => {
   const all = ["calendar", "walkthroughs", "map", "assets", "maintenance", "compliance", "vendors", "invoices", "capital", "utilities", "thermostats", "locations"];
   assert.deepEqual(labels(all), ["Home: Home", "Work: Work orders"]);
   // Upkeep stays while either half of it is on
-  assert.ok(labels(["maintenance"]).includes("Upkeep: Upkeep"));
-  assert.ok(!labels(["maintenance", "compliance"]).some((l) => l.startsWith("Upkeep")));
+  assert.ok(labels(["maintenance"]).includes("Recurring: Recurring work"));
+  assert.ok(!labels(["maintenance", "compliance"]).some((l) => l.startsWith("Recurring")));
 });
 
 test("a tab opens on the first screen the person can use", () => {

@@ -28,7 +28,7 @@ export default async function NewTask({ searchParams }: { searchParams: Promise<
       <PageHeader
         title={inspection ? "Add required inspection" : "Add recurring task"}
         subtitle={template ? "Check the schedule and set when it's next due." : sticker ? "Start from a photo of the inspection sticker or certificate." : undefined}
-        back={inspection ? { href: "/upkeep?show=code", label: "Upkeep" } : { href: "/upkeep", label: "Upkeep" }}
+        back={{ href: inspection ? "/upkeep?show=code" : "/upkeep", label: "Recurring work" }}
       />
       <Card className="p-5">
         {sticker ? (

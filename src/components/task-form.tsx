@@ -127,7 +127,7 @@ export function TaskForm({
         </label>
       )}
       <div>
-        <Submit>{task ? "Save changes" : "Add task"}</Submit>
+        <Submit>{task ? "Save changes" : "Add recurring work"}</Submit>
       </div>
     </ActionForm>
   );

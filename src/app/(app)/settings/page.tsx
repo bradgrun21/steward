@@ -2,7 +2,7 @@ import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import { EXTRAS } from "@/lib/tabs";
 import QRCode from "qrcode";
 import { invite, revokeInvite } from "@/app/actions/access";
-import { addTrade, backupNow, changePassword, removeTrade, saveMyPhone, setMemberActive, updateOrg } from "@/app/actions/settings";
+import { addTrade, backupNow, changePassword, removeTrade, saveBrief, saveMyPhone, setMemberActive, updateOrg } from "@/app/actions/settings";
 import { ActionForm, Submit } from "@/components/action-form";
 import { TabChecks } from "@/components/tab-checks";
 import Link from "next/link";
@@ -14,6 +14,8 @@ import { listBackups } from "@/lib/auto-backup";
 import { KEEP_DAYS } from "@/lib/backup-keep";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { emailConfigured } from "@/lib/notify";
+import { BRIEF_HOURS, hourLabel, showPhone } from "@/lib/brief-rules";
+import { smsConfigured } from "@/lib/sms";
 import { prettyPhone } from "@/lib/inbox";
 import { LEGAL } from "@/lib/legal";
 import { SmsConsent } from "@/components/sms-consent";
@@ -25,6 +27,8 @@ export const metadata = { title: "Settings" };
 export default async function SettingsPage() {
   const { org, user } = await requireSession();
   const admin = user.role === "admin";
+  const textsOn = smsConfigured();
+  const emailOn = emailConfigured();
   const backups = admin ? await listBackups(org.id) : [];
   const db = await getDb();
   const team = await db.select().from(schema.users).where(eq(schema.users.orgId, org.id)).orderBy(asc(schema.users.name));
@@ -186,6 +190,50 @@ export default async function SettingsPage() {
             </ActionForm>
           )}
         </Card>
+
+        {admin && (
+          <Card className="h-fit p-5">
+            <div data-brief>
+              <h2 className="font-semibold text-slate-900">Morning brief</h2>
+              <p className="mt-1 text-sm text-slate-600">
+                One short message each morning: what is on today, what is waiting on you, what has gone quiet and what recurring
+                work is due. The text gives the counts and a link; the email lists every item.
+              </p>
+              <ActionForm action={saveBrief} className="mt-3 space-y-3">
+                <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+                  <input type="checkbox" name="on" defaultChecked={!!org.brief?.on} className="h-4 w-4 rounded border-slate-300" />
+                  Send the morning brief
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Send at">
+                    <select name="hour" defaultValue={org.brief?.hour ?? 7} className={inputClass}>
+                      {BRIEF_HOURS.map((h) => (
+                        <option key={h} value={h}>{hourLabel(h)}</option>
+                      ))}
+                    </select>
+                  </Field>
+                  <label className="flex items-center gap-2 self-end pb-2.5 text-sm text-slate-700">
+                    <input type="checkbox" name="weekdays" defaultChecked={!!org.brief?.weekdays} className="h-4 w-4 rounded border-slate-300" />
+                    Weekdays only
+                  </label>
+                </div>
+                <Field label="Text it to" hint="Mobile numbers, one per line. Only add people who have agreed to get this text.">
+                  <textarea name="phones" rows={2} defaultValue={(org.brief?.phones ?? []).map(showPhone).join("\n")} placeholder="(956) 555-0100" className={inputClass} />
+                </Field>
+                <Field label="Email it to" hint="Email addresses, one per line.">
+                  <textarea name="emails" rows={2} defaultValue={(org.brief?.emails ?? []).join("\n")} placeholder="you@example.com" className={inputClass} />
+                </Field>
+                {!textsOn && <p className="text-xs text-amber-800">Texting isn&apos;t switched on for this site yet, so only the email will go out.</p>}
+                {!emailOn && <p className="text-xs text-amber-800">Email isn&apos;t set up for this site yet, so only the text will go out.</p>}
+                <div className="flex flex-wrap items-center gap-3">
+                  <Submit>Save</Submit>
+                  <Submit variant="secondary" name="send" value="1">Save and send one now</Submit>
+                  <Link href="/brief" className="text-sm font-semibold text-brand hover:underline">See today&apos;s brief</Link>
+                </div>
+              </ActionForm>
+            </div>
+          </Card>
+        )}
 
         {admin && (
           <Card className="h-fit p-5">

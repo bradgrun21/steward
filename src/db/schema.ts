@@ -41,6 +41,10 @@ export const organizations = pgTable("organizations", {
   customTrades: jsonb("custom_trades").$type<string[]>().notNull().default([]),
   // screens most clients never need (thermostats, utilities), switched on per organisation
   extras: jsonb("extras").$type<string[]>().notNull().default([]),
+  // the morning brief: who gets it and when (see lib/brief-rules)
+  brief: jsonb("brief").$type<{ on?: boolean; hour?: number; weekdays?: boolean; phones?: string[]; emails?: string[] }>().notNull().default({}),
+  // the local date the brief last went out, so it goes once a day
+  briefSentOn: date("brief_sent_on"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

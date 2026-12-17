@@ -46,7 +46,12 @@ export function Submit({
   variant = "primary",
   className = "",
   confirm,
+  name,
+  value,
 }: {
+  /** sent with the form when this button is the one pressed */
+  name?: string;
+  value?: string;
   children: ReactNode;
   variant?: "primary" | "secondary" | "link-danger";
   className?: string;
@@ -62,6 +67,8 @@ export function Submit({
   return (
     <button
       type="submit"
+      name={name}
+      value={value}
       disabled={pending}
       className={`${base} ${className}`}
       onClick={

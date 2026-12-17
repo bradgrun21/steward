@@ -50,7 +50,7 @@ export default async function QuickAsset({ searchParams }: { searchParams: Promi
               <label className="flex items-start gap-2 rounded-lg border border-slate-200 p-3 text-sm text-slate-700">
                 <input type="checkbox" name="yearly" defaultChecked className="mt-0.5 h-4 w-4 rounded border-slate-300" />
                 <span>
-                  <span className="font-medium text-slate-900">Set up the yearly extinguisher service as a required inspection.</span> One recurring task covers every extinguisher, due a year after this tag was last punched. You can change it under Upkeep.
+                  <span className="font-medium text-slate-900">Set up the yearly extinguisher service as a required inspection.</span> One recurring task covers every extinguisher, due a year after this tag was last punched. You can change it under Recurring work.
                 </span>
               </label>
             )

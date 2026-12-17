@@ -146,7 +146,7 @@ export default async function Dashboard() {
                 <span className="text-brand"><NavIcon name={t.icon} className="h-6 w-6" /></span>
                 {t.label}
               </Link>
-              <p className="mb-2 mt-0.5 text-xs text-slate-500">{t.key === "upkeep" ? "Recurring tasks and inspections" : HINT[t.key]}</p>
+              <p className="mb-2 mt-0.5 text-xs text-slate-500">{t.key === "upkeep" ? "Inspections and work that repeats" : HINT[t.key]}</p>
               {t.key === "upkeep" ? (
                 <>
                   <TileLink href="/upkeep" label="All tasks" value={String(taskCount)} />
@@ -194,7 +194,7 @@ export default async function Dashboard() {
         </section>
         <section className="min-w-0 lg:col-span-2">
           <div className="mb-2 flex items-baseline justify-between">
-            <h2 className="font-semibold text-slate-900">Upcoming upkeep</h2>
+            <h2 className="font-semibold text-slate-900">Upcoming recurring work</h2>
             <Link href="/upkeep" className="text-sm font-medium text-brand hover:underline">Schedule</Link>
           </div>
           {upcoming.length ? (

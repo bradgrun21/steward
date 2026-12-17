@@ -20,10 +20,10 @@ const ALL: { key: string; label: string; icon: string; screens: (NavScreen & { n
   },
   {
     key: "upkeep",
-    label: "Upkeep",
+    label: "Recurring",
     icon: "upkeep",
     // one screen for recurring tasks and required inspections
-    screens: [{ href: "/upkeep", label: "Upkeep", needs: ["maintenance", "compliance"], also: ["/maintenance", "/compliance"] }],
+    screens: [{ href: "/upkeep", label: "Recurring work", needs: ["maintenance", "compliance"], also: ["/maintenance", "/compliance"] }],
   },
   {
     key: "buildings",

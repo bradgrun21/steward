@@ -2,6 +2,7 @@ import Link from "next/link";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { openTaskNow } from "@/app/actions/maintenance";
 import { ActionForm, Submit } from "@/components/action-form";
+import { Fold } from "@/components/fold";
 import { Card, Empty, PageHeader, Tag, buttonClass, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { requireTab } from "@/lib/auth";
@@ -12,7 +13,7 @@ import { addDays, describeInterval, dueLabel, formatDate, formatDateTime, todayI
 import { locationOptions } from "@/lib/queries";
 import { generateDueMaintenance } from "@/lib/work-orders";
 
-export const metadata = { title: "Upkeep" };
+export const metadata = { title: "Recurring work" };
 
 const { pmTasks, workOrders, documents, assets, users } = schema;
 
@@ -24,14 +25,14 @@ const STATE = {
 
 const FILTERS = [
   { key: "all", label: "All" },
-  { key: "code", label: "Required by code" },
+  { key: "code", label: "Inspections only" },
   { key: "overdue", label: "Overdue" },
   { key: "soon", label: "Due in 30 days" },
 ] as const;
 
 // Recurring tasks and required inspections on one screen. Every task opens
 // its own work order shortly before it is due.
-export default async function UpkeepPage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
+export default async function UpkeepPage({ searchParams }: { searchParams: Promise<{ show?: string; by?: string }> }) {
   const { org, hidden } = await requireTab("maintenance", "compliance");
   await generateDueMaintenance(org, await baseUrl());
   const db = await getDb();
@@ -39,7 +40,9 @@ export default async function UpkeepPage({ searchParams }: { searchParams: Promi
   // someone with only one of the two switched on sees only that kind
   const seeRoutine = !hidden.includes("maintenance");
   const seeCode = !hidden.includes("compliance");
-  const wanted = (await searchParams).show;
+  const sp = await searchParams;
+  const wanted = sp.show;
+  const by = sp.by === "equipment" ? "equipment" : "building";
   const asked = FILTERS.find((f) => f.key === wanted)?.key ?? "all";
   const show = !seeRoutine ? (asked === "all" ? "code" : asked) : asked;
 
@@ -62,14 +65,19 @@ export default async function UpkeepPage({ searchParams }: { searchParams: Promi
       : [],
     locationOptions(org.id),
   ]);
-  const doneIds = wos.filter((w) => w.status === "done").map((w) => w.id);
-  const reports = doneIds.length
+  const woIds = wos.map((w) => w.id);
+  const docs = woIds.length
     ? await db
         .select()
         .from(documents)
-        .where(and(inArray(documents.workOrderId, doneIds), eq(documents.kind, "report")))
+        .where(and(eq(documents.orgId, org.id), inArray(documents.workOrderId, woIds)))
         .orderBy(desc(documents.createdAt))
     : [];
+  const reports = docs.filter((d) => d.kind === "report");
+  const building = (id: string | null) => {
+    const l = locs.find((x) => x.id === id);
+    return (l?.parentId ? locs.find((x) => x.id === l.parentId)?.name : l?.name) ?? null;
+  };
 
   const rows = mine.map(({ t, asset, assignee }) => {
     const history = wos.filter((w) => w.pmTaskId === t.id);
@@ -82,6 +90,8 @@ export default async function UpkeepPage({ searchParams }: { searchParams: Promi
       open: history.find((w) => ACTIVE_STATUSES.includes(w.status)) ?? null,
       last,
       report: last ? (reports.find((r) => r.workOrderId === last.id) ?? null) : null,
+      files: docs.filter((d) => history.some((w) => w.id === d.workOrderId)).length,
+      group: (by === "equipment" ? asset : building(t.locationId)) ?? (by === "equipment" ? "No equipment chosen" : "No building chosen"),
       location: locs.find((l) => l.id === t.locationId)?.label,
     };
   });
@@ -99,46 +109,9 @@ export default async function UpkeepPage({ searchParams }: { searchParams: Promi
   const have = new Set(all.filter(({ t }) => t.compliance).map(({ t }) => t.title.toLowerCase()));
   const suggestions = seeCode && show === "code" ? COMPLIANCE_TEMPLATES.filter((t) => !have.has(t.title.toLowerCase())) : [];
 
-  return (
-    <>
-      <PageHeader
-        title="Upkeep"
-        subtitle="Recurring tasks and required inspections. Each opens a work order shortly before it is due."
-        action={
-          <>
-            {seeCode && <Link href="/maintenance/new?from=sticker" data-from-sticker className={secondaryButtonClass}>From a sticker photo</Link>}
-            {seeCode && <Link href="/maintenance/new?compliance=1" className={seeRoutine ? secondaryButtonClass : buttonClass}>Add inspection</Link>}
-            {seeRoutine && <Link href="/maintenance/new" className={buttonClass}>Add task</Link>}
-          </>
-        }
-      />
-      <div className="mb-4 flex gap-2 overflow-x-auto" role="group" aria-label="Show">
-        {FILTERS.filter((f) => (f.key === "code" ? seeCode && seeRoutine : f.key === "all" ? seeRoutine : true)).map((f) => (
-          <Link
-            key={f.key}
-            href={f.key === "all" ? "/upkeep" : `/upkeep?show=${f.key}`}
-            data-filter={f.key}
-            aria-current={show === f.key ? "true" : undefined}
-            className={`shrink-0 rounded-lg border px-3 py-2 text-sm font-semibold ${
-              show === f.key ? "border-brand bg-brand-soft text-brand-dark" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-            } ${f.key === "overdue" && n.overdue > 0 && show !== f.key ? "!text-red-700" : ""}`}
-          >
-            {f.label} <span className="font-normal">· {n[f.key]}</span>
-          </Link>
-        ))}
-      </div>
+  type Row = (typeof rows)[number];
+  const row = ({ t, state, open, last, report, location, asset, assignee, files }: Row) => (
 
-      {shown.length === 0 ? (
-        <Empty title={rows.length === 0 ? "Nothing scheduled yet" : show === "overdue" ? "Nothing is overdue" : "Nothing here"}>
-          {rows.length === 0
-            ? "Good first ones: HVAC filters, fire extinguisher checks, backflow testing, gutter cleaning."
-            : show === "code"
-              ? "Pick from the common inspections below, or add your own."
-              : "Try a different filter above."}
-        </Empty>
-      ) : (
-        <Card className="divide-y divide-slate-100 overflow-hidden">
-          {shown.map(({ t, state, open, last, report, location, asset, assignee }) => (
             <div key={t.id} data-task={t.title} data-code={t.compliance || undefined} className="px-4 py-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -187,6 +160,9 @@ export default async function UpkeepPage({ searchParams }: { searchParams: Promi
                   ) : (
                     last && t.requiresDocument && <span className="font-medium text-amber-800">! No report on file</span>
                   )}
+                  <Link href={`/maintenance/${t.id}#files`} data-row-files className="font-medium text-brand hover:underline">
+                    {files ? `${files} file${files === 1 ? "" : "s"}` : t.compliance ? "Add a report" : "Add a file"}
+                  </Link>
                   {open ? (
                     <Link href={`/work-orders/${open.id}`} className="font-medium text-brand hover:underline">
                       Work order #{open.number} is open
@@ -199,8 +175,86 @@ export default async function UpkeepPage({ searchParams }: { searchParams: Promi
                 </div>
               )}
             </div>
+  );
+  // two kinds, each split by building or by equipment; every heading folds
+  const kinds = [
+    { key: "inspections", title: "Inspections", rows: shown.filter((r) => r.t.compliance) },
+    { key: "recurring", title: "Recurring work", rows: shown.filter((r) => !r.t.compliance) },
+  ].filter((k) => k.rows.length);
+  const groupsOf = (list: Row[]) => {
+    const names = [...new Set(list.map((r) => r.group))].sort((a, b) => Number(a.startsWith("No ")) - Number(b.startsWith("No ")) || a.localeCompare(b));
+    return names.map((name) => ({ name, rows: list.filter((r) => r.group === name) }));
+  };
+  const link = (o: { show?: string; by?: string }) => {
+    const q = new URLSearchParams();
+    const sh = o.show ?? show;
+    const b = o.by ?? by;
+    if (sh !== "all") q.set("show", sh);
+    if (b !== "building") q.set("by", b);
+    return q.size ? `/upkeep?${q}` : "/upkeep";
+  };
+  return (
+    <>
+      <PageHeader
+        title="Recurring work"
+        subtitle="Inspections and the work that repeats. Each opens its own work order shortly before it is due."
+        action={
+          <>
+            {seeCode && <Link href="/maintenance/new?from=sticker" data-from-sticker className={secondaryButtonClass}>From a sticker photo</Link>}
+            {seeCode && <Link href="/maintenance/new?compliance=1" className={seeRoutine ? secondaryButtonClass : buttonClass}>Add inspection</Link>}
+            {seeRoutine && <Link href="/maintenance/new" className={buttonClass}>Add recurring work</Link>}
+          </>
+        }
+      />
+      <div className="mb-4 flex gap-2 overflow-x-auto" role="group" aria-label="Show">
+        {FILTERS.filter((f) => (f.key === "code" ? seeCode && seeRoutine : f.key === "all" ? seeRoutine : true)).map((f) => (
+          <Link
+            key={f.key}
+            href={link({ show: f.key })}
+            data-filter={f.key}
+            aria-current={show === f.key ? "true" : undefined}
+            className={`shrink-0 rounded-lg border px-3 py-2 text-sm font-semibold ${
+              show === f.key ? "border-brand bg-brand-soft text-brand-dark" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            } ${f.key === "overdue" && n.overdue > 0 && show !== f.key ? "!text-red-700" : ""}`}
+          >
+            {f.label} <span className="font-normal">· {n[f.key]}</span>
+          </Link>
+        ))}
+      </div>
+
+      <div className="mb-4 flex items-center gap-2 text-sm" role="group" aria-label="Group by" data-group-by>
+        <span className="text-slate-500">Group by</span>
+        {(["building", "equipment"] as const).map((b) => (
+          <Link key={b} href={link({ by: b })} aria-current={by === b ? "true" : undefined} className={`rounded-lg px-2.5 py-1.5 font-semibold ${by === b ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"}`}>
+            {b === "building" ? "Building" : "Equipment"}
+          </Link>
+        ))}
+      </div>
+
+      {shown.length === 0 ? (
+        <Empty title={rows.length === 0 ? "Nothing scheduled yet" : show === "overdue" ? "Nothing is overdue" : "Nothing here"}>
+          {rows.length === 0
+            ? "Good first ones: HVAC filters, fire extinguisher checks, backflow testing, gutter cleaning."
+            : show === "code"
+              ? "Pick from the common inspections below, or add your own."
+              : "Try a different filter above."}
+        </Empty>
+      ) : (
+        <div className="space-y-6">
+          {kinds.map((k) => (
+            <Fold key={k.key} id={`recurring:${k.key}`} title={k.title} count={k.rows.length}>
+              <div className="space-y-4" data-kind={k.key}>
+                {groupsOf(k.rows).map((g) => (
+                  <Fold key={g.name} id={`recurring:${k.key}:${by}:${g.name}`} title={g.name} count={g.rows.length} level={2}>
+                    <div data-group={g.name}>
+                      <Card className="divide-y divide-slate-100 overflow-hidden">{g.rows.map(row)}</Card>
+                    </div>
+                  </Fold>
+                ))}
+              </div>
+            </Fold>
           ))}
-        </Card>
+        </div>
       )}
 
       {suggestions.length > 0 && (

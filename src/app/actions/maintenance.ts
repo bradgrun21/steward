@@ -8,13 +8,16 @@ import { requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { ACTIVE_STATUSES, INTERVAL_UNITS } from "@/lib/constants";
 import { isValidDate } from "@/lib/dates";
-import { int, oneOf, optional, str, type ActionState, stillOn } from "@/lib/form";
+import { cents, int, oneOf, optional, str, type ActionState, stillOn } from "@/lib/form";
+import { dollars } from "@/lib/money";
 import { ownedId } from "@/lib/queries";
 import { parseReminder } from "@/lib/reminders";
-import { readPhoto } from "@/lib/uploads";
-import { createWorkOrder } from "@/lib/work-orders";
+import { readPhoto, saveDocument, type StoredFile } from "@/lib/uploads";
+import { requestClosed } from "@/lib/visit-requests";
+import { checkBill } from "@/lib/watchdog";
+import { advanceSchedule, closeBlocker, createWorkOrder, rollFocusItems } from "@/lib/work-orders";
 
-const { pmTasks, assets, locations, users, workOrders, vendors } = schema;
+const { pmTasks, assets, locations, users, workOrders, vendors, documents, workOrderEvents } = schema;
 
 export async function saveTask(id: string | null, _prev: ActionState, fd: FormData): Promise<ActionState> {
   const { org } = await requireTab("maintenance", "compliance");
@@ -112,4 +115,107 @@ export async function deleteTask(id: string) {
   await db.delete(pmTasks).where(and(eq(pmTasks.id, id), eq(pmTasks.orgId, org.id)));
   revalidatePath("/", "layout");
   redirect("/upkeep");
+}
+
+const MAX_FILES = 10;
+
+/**
+ * Inspection reports, invoices and other files added from the recurring work
+ * screen. They are kept on the work order for that visit (the open one, an
+ * earlier one, or a new one made here), so they show in both places.
+ */
+export async function addTaskFiles(taskId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { org, user } = await requireTab("maintenance", "compliance");
+  const db = await getDb();
+  const [t] = await db
+    .select()
+    .from(pmTasks)
+    .where(and(eq(pmTasks.id, taskId), eq(pmTasks.orgId, org.id)));
+  if (!t) return { error: "That no longer exists." };
+
+  const kind = oneOf(fd, "kind", ["invoice", "report", "other"] as const, "report");
+  const invoiceDate = str(fd, "invoiceDate");
+  if (invoiceDate && !isValidDate(invoiceDate)) return { error: "The invoice date isn't valid." };
+  const exact = kind === "invoice" ? cents(fd, "amount") : null;
+  if (kind === "invoice" && str(fd, "amount") && exact === null) return { error: "The amount isn't a valid number." };
+  const chosen = fd.getAll("file").filter((f) => f instanceof File && f.size > 0);
+  if (chosen.length > MAX_FILES) return { error: `Up to ${MAX_FILES} files at a time.` };
+  if (!chosen.length && !(kind === "invoice" && exact !== null)) return { error: "Choose at least one file." };
+  // save the files before touching any records, so a bad file changes nothing
+  const files: StoredFile[] = [];
+  try {
+    for (const f of chosen) {
+      const saved = await saveDocument(org.id, f);
+      if (saved) files.push(saved);
+    }
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+
+  const visit = str(fd, "visit", 40);
+  let [wo] = /^[0-9a-f-]{36}$/.test(visit)
+    ? await db
+        .select()
+        .from(workOrders)
+        .where(and(eq(workOrders.id, visit), eq(workOrders.orgId, org.id), eq(workOrders.pmTaskId, t.id)))
+    : [];
+  if (!wo) {
+    // no address is passed on purpose: filing paperwork must never send a vendor out
+    const made = await createWorkOrder({
+      orgId: org.id,
+      title: t.title,
+      description: t.instructions,
+      source: "pm",
+      pmTaskId: t.id,
+      assetId: t.assetId,
+      locationId: t.locationId,
+      assignedToId: t.assignedToId ?? user.id,
+      dueDate: t.nextDueDate,
+      category: t.category,
+    });
+    [wo] = await db.update(workOrders).set({ vendorId: t.vendorId }).where(eq(workOrders.id, made.id)).returning();
+  }
+
+  if (files.length) {
+    await db.insert(documents).values(files.map((f) => ({ orgId: org.id, workOrderId: wo.id, kind, ...f, uploadedById: user.id })));
+  }
+  if (kind === "invoice") {
+    await db
+      .update(workOrders)
+      .set({
+        invoiceAmount: exact === null ? wo.invoiceAmount : Math.round(exact / 100),
+        invoiceCents: exact ?? wo.invoiceCents,
+        invoiceNumber: optional(fd, "invoiceNumber", 60) ?? wo.invoiceNumber,
+        invoiceDate: invoiceDate || wo.invoiceDate,
+      })
+      .where(eq(workOrders.id, wo.id));
+  }
+  const names = files.map((f) => f.filename).join(", ");
+  await db.insert(workOrderEvents).values({
+    orgId: org.id,
+    workOrderId: wo.id,
+    userId: user.id,
+    type: "comment",
+    body:
+      kind === "invoice"
+        ? `Recorded an invoice${exact !== null ? ` for ${dollars(exact)}` : ""}${names ? ` (${names})` : ""}`
+        : `Attached ${kind === "report" ? (files.length === 1 ? "an inspection report" : `${files.length} inspection report files`) : files.length === 1 ? "a file" : `${files.length} files`}: ${names}`,
+  });
+  if (kind === "invoice") await checkBill(org.id, wo.id);
+
+  let closed = "";
+  if (fd.get("finished") === "on" && ACTIVE_STATUSES.includes(wo.status)) {
+    const blocker = await closeBlocker(wo);
+    if (blocker) closed = " The visit is still open: the inspection report has to be attached before it can close.";
+    else {
+      await db.update(workOrders).set({ status: "done", completedAt: new Date() }).where(eq(workOrders.id, wo.id));
+      await db.insert(workOrderEvents).values({ orgId: org.id, workOrderId: wo.id, userId: user.id, type: "status", body: "Status changed to Done" });
+      await advanceSchedule(org, t.id);
+      await rollFocusItems(org.id, wo.id, user.id);
+      await requestClosed(wo.id, "done");
+      closed = " The visit is marked done and the next due date has moved forward.";
+    }
+  }
+  revalidatePath("/", "layout");
+  return { ok: `Saved on work order #${wo.number}.${closed}` };
 }

@@ -19,7 +19,7 @@ export const DONE_DAYS = 14;
 export const SOURCE_LABEL: Record<WorkOrder["source"], string> = {
   staff: "Staff",
   public: "Public report",
-  pm: "Scheduled upkeep",
+  pm: "Recurring work",
   monitor: "Thermostat alert",
   text: "Texted in",
 };

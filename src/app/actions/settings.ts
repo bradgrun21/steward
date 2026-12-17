@@ -8,7 +8,10 @@ import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
 import { createSession, requireAdmin, requireSession, requireTab } from "@/lib/auth";
 import { tradesFor } from "@/lib/constants";
-import { int, str, type ActionState } from "@/lib/form";
+import { int, rateLimited, str, type ActionState } from "@/lib/form";
+import { baseUrl } from "@/lib/base-url";
+import { sendBrief } from "@/lib/brief";
+import { BRIEF_HOURS, MAX_PEOPLE, parseEmails, parsePhones } from "@/lib/brief-rules";
 import { ownedId } from "@/lib/queries";
 import { backupOrg } from "@/lib/auto-backup";
 
@@ -156,4 +159,29 @@ export async function backupNow(_prev: ActionState): Promise<ActionState> {
   }
   revalidatePath("/settings");
   return { ok: "Backed up just now" };
+}
+
+/** Saves who gets the morning brief and when. With `send`, also sends one right now as a test. */
+export async function saveBrief(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { org } = await requireAdmin();
+  const send = fd.get("send") === "1";
+  const { phones, bad: badPhones } = parsePhones(str(fd, "phones", 600));
+  const { emails, bad: badEmails } = parseEmails(str(fd, "emails", 1500));
+  if (badPhones.length) return { error: `This isn't a 10-digit US mobile number: ${badPhones[0]}` };
+  if (badEmails.length) return { error: `This isn't an email address: ${badEmails[0]}` };
+  if (phones.length > MAX_PEOPLE || emails.length > MAX_PEOPLE) return { error: `Up to ${MAX_PEOPLE} numbers and ${MAX_PEOPLE} email addresses.` };
+  const on = fd.get("on") === "on";
+  if (on && !phones.length && !emails.length) return { error: "Add at least one mobile number or email address to send it to." };
+  const hour = int(fd, "hour");
+  const brief = { on, hour: BRIEF_HOURS.find((h) => h === hour) ?? 7, weekdays: fd.get("weekdays") === "on", phones, emails };
+  const db = await getDb();
+  await db.update(organizations).set({ brief }).where(eq(organizations.id, org.id));
+  revalidatePath("/", "layout");
+  if (!send) return { ok: "Saved" };
+  if (!phones.length && !emails.length) return { error: "Add a mobile number or email address first." };
+  if (await rateLimited(`brief:${org.id}`, 5, 60 * 60 * 1000)) return { error: "That's a lot of test briefs. Try again in an hour." };
+  const r = await sendBrief({ ...org, brief }, await baseUrl());
+  const sent = [r.texted ? `${r.texted} text${r.texted === 1 ? "" : "s"}` : null, r.emailed ? `${r.emailed} email${r.emailed === 1 ? "" : "s"}` : null].filter(Boolean).join(" and ");
+  if (r.problems.length) return { error: `${sent ? `Sent ${sent}. ` : ""}${r.problems.join(" ")}` };
+  return { ok: `Saved, and sent ${sent}.` };
 }

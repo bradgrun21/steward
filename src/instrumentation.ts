@@ -20,4 +20,7 @@ export async function register() {
   const backup = () => void backupsIfDue().catch((e) => console.error("Automatic backup failed:", e));
   setTimeout(backup, 2 * 60 * 1000).unref();
   setInterval(backup, 60 * 60 * 1000).unref();
+  // the morning brief: checked every ten minutes, sent once a day at each organisation's chosen hour
+  const { briefsIfDue } = await import("@/lib/brief");
+  setInterval(() => void briefsIfDue(base).catch((e) => console.error("Morning brief failed:", e)), 10 * 60 * 1000).unref();
 }
