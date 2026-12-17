@@ -15,7 +15,7 @@ import { sendSmsDetailed } from "./sms";
 import { FOOTER, senderName } from "./sms-templates";
 import { LEGAL } from "./legal";
 
-const { organizations, locations, calendarEvents, cleaningDays, siteMaps, vendors } = schema;
+const { organizations, locations, calendarEvents, cleaningDays, siteMaps, vendors, roomGroups } = schema;
 
 export const DAYS_BACK = 1;
 export const DAYS_AHEAD = 21;
@@ -123,6 +123,7 @@ export async function syncCalendar(org: Pick<Organization, "id" | "timezone" | "
   const to = addDays(today, DAYS_AHEAD);
   const occs = occurrences(parseIcs(text), from, to, org.timezone).slice(0, 3000);
   const rooms = await db.select({ id: locations.id, name: locations.name, parentId: locations.parentId, aliases: locations.aliases }).from(locations).where(eq(locations.orgId, org.id));
+  const groups = await db.select().from(roomGroups).where(eq(roomGroups.orgId, org.id));
   const known = new Set(rooms.map((r) => r.id));
   const learned = org.cleaning.learned ?? {};
   const lo = zonedToUtc(from, "00:00", org.timezone);
@@ -135,9 +136,9 @@ export async function syncCalendar(org: Pick<Organization, "id" | "timezone" | "
     if (seen.has(o.key)) continue;
     seen.add(o.key);
     const remembered = learned[plain(o.location) || plain(o.title)]?.filter((id) => known.has(id));
-    let found = remembered?.length ? { ids: remembered, unsure: [] as string[] } : matchRooms([o.location, o.description], rooms);
+    let found = remembered?.length ? { ids: remembered, unsure: [] as string[] } : matchRooms([o.location, o.description], rooms, groups);
     // nothing in the location or notes: the title sometimes names the room ("Gym rental")
-    if (!found.ids.length && !found.unsure.length) found = matchRooms([o.title], rooms);
+    if (!found.ids.length && !found.unsure.length) found = matchRooms([o.title], rooms, groups);
     const facts = { title: o.title, location: o.location, description: o.description, startsAt: o.start, endsAt: o.end, allDay: o.allDay };
     const had = byKey.get(o.key);
     const roomIds = had?.fixed ? had.roomIds.filter((id) => known.has(id)) : found.ids;

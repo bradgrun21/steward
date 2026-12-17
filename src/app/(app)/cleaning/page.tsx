@@ -20,14 +20,24 @@ import { smsConfigured } from "@/lib/sms";
 
 export const metadata = { title: "Cleaning" };
 
-const { calendarEvents, vendors } = schema;
+const { calendarEvents, vendors, roomGroups } = schema;
 
 type Place = { id: string; label: string };
 
 /** Tick the rooms an event uses. Shown for events to check, and behind "Change rooms" for the rest. */
-function RoomPicker({ e, places, remember }: { e: CalendarEventRow; places: Place[]; remember: boolean }) {
+function RoomPicker({ e, places, groups, remember }: { e: CalendarEventRow; places: Place[]; groups: { id: string; name: string; count: number }[]; remember: boolean }) {
   return (
     <ActionForm action={setEventRooms.bind(null, e.id)} className="mt-2 space-y-2">
+      {groups.length > 0 && (
+        <div className="flex flex-wrap gap-x-4 gap-y-1 rounded-lg border border-slate-200 bg-white p-3" data-pick-groups>
+          {groups.map((g) => (
+            <label key={g.id} className="flex items-center gap-2 text-sm font-medium text-slate-800">
+              <input type="checkbox" name="group" value={g.id} className="h-4 w-4 rounded border-slate-300" />
+              {g.name} <span className="font-normal text-slate-500">({g.count} room{g.count === 1 ? "" : "s"})</span>
+            </label>
+          ))}
+        </div>
+      )}
       <div className="grid max-h-56 gap-x-4 gap-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-2">
         {places.map((p) => (
           <label key={p.id} className="flex items-center gap-2 text-sm text-slate-800">
@@ -64,6 +74,7 @@ export default async function CleaningPage({ searchParams }: { searchParams: Pro
     db.select({ id: vendors.id, name: vendors.name, email: vendors.email, phone: vendors.phone, smsConsentAt: vendors.smsConsentAt }).from(vendors).where(eq(vendors.orgId, org.id)).orderBy(asc(vendors.name)),
     baseUrl(),
   ]);
+  const groups = (await db.select().from(roomGroups).where(eq(roomGroups.orgId, org.id)).orderBy(asc(roomGroups.name))).map((g) => ({ id: g.id, name: g.name, count: g.roomIds.filter((id) => places.some((p) => p.id === id)).length }));
   const vendor = vendorList.find((v) => v.id === s.vendorId) ?? null;
   const week = Array.from({ length: 8 }, (_, i) => addDays(today, i));
   const [plans, upcoming] = connected
@@ -194,7 +205,7 @@ export default async function CleaningPage({ searchParams }: { searchParams: Pro
                     </p>
                     <details className="mt-1">
                       <summary className="cursor-pointer text-sm font-medium text-brand">Change rooms</summary>
-                      <RoomPicker e={e} places={places} remember={false} />
+                      <RoomPicker e={e} places={places} groups={groups} remember={false} />
                     </details>
                   </li>
                 ))}
@@ -208,7 +219,7 @@ export default async function CleaningPage({ searchParams }: { searchParams: Pro
               <div data-to-check>
                 <h2 className="font-semibold text-slate-900">Check these · {toCheck.length}</h2>
                 <p className="mt-1 text-sm text-slate-500">
-                  No room name was recognised in these events. Tick the rooms once and Steward remembers the wording. If a room is just called something else on the calendar, add that name to the room under Buildings.
+                  No room name was recognised in these events. Tick the rooms once and Steward remembers the wording. If a room is just called something else on the calendar, add that name to the room under Buildings, or make a <Link href="/locations/groups" className="font-medium text-brand hover:underline">group</Link> for names like “Kids wing” that mean several rooms.
                 </p>
                 <ul className="mt-3 divide-y divide-slate-100 border-t border-slate-100">
                   {toCheck.slice(0, 15).map((e) => (
@@ -219,7 +230,7 @@ export default async function CleaningPage({ searchParams }: { searchParams: Pro
                         <p className="mt-1 line-clamp-3 whitespace-pre-wrap rounded bg-slate-50 px-2 py-1 text-sm text-slate-700">{[e.location, e.description.replace(/<[^>]+>/g, " ")].filter(Boolean).join("\n")}</p>
                       )}
                       {e.unsure.length > 0 && <p className="mt-1 text-sm text-amber-800">“{e.unsure.join("”, “")}” is the name of more than one room. Tick the right one.</p>}
-                      <RoomPicker e={e} places={places} remember />
+                      <RoomPicker e={e} places={places} groups={groups} remember />
                     </li>
                   ))}
                 </ul>

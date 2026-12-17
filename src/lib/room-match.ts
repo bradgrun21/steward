@@ -2,6 +2,8 @@
 // A room is found by its name or any of its nicknames, as whole words.
 
 export type RoomName = { id: string; name: string; parentId: string | null; aliases: string[] };
+/** A named set of rooms; naming it means all of them. */
+export type GroupName = { id: string; name: string; aliases: string[]; roomIds: string[] };
 export type RoomMatch = { ids: string[]; unsure: string[] };
 
 /** Lower case, words only: "Rm. 104 – 1st Grade" becomes "rm 104 1st grade". */
@@ -11,6 +13,7 @@ export function plain(s: string): string {
     .replace(/&nbsp;/gi, " ")
     .replace(/&amp;|&/gi, " and ")
     .toLowerCase()
+    .replace(/['’]/g, "") // "Children's" and "Childrens" are the same name
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 }
@@ -24,13 +27,20 @@ export function parseAliases(text: string): string[] {
   return out.slice(0, 12);
 }
 
-export function matchRooms(texts: string[], rooms: RoomName[]): RoomMatch {
+export function matchRooms(texts: string[], rooms: RoomName[], sets: GroupName[] = []): RoomMatch {
   const hay = ` ${plain(texts.join(" \n "))} `;
   type Hit = { id: string; needle: string; at: number; end: number };
   const hits: Hit[] = [];
   for (const r of rooms) {
     for (const needle of new Set([r.name, ...r.aliases].map(plain).filter((n) => n.length >= 2))) {
       for (let at = hay.indexOf(` ${needle} `); at >= 0; at = hay.indexOf(` ${needle} `, at + 1)) hits.push({ id: r.id, needle, at: at + 1, end: at + 1 + needle.length });
+    }
+  }
+  // a group is found the same way; its id stands in for its rooms until the end
+  const groupOf = new Map(sets.map((g) => [`group:${g.id}`, g]));
+  for (const g of sets) {
+    for (const needle of new Set([g.name, ...g.aliases].map(plain).filter((n) => n.length >= 2))) {
+      for (let at = hay.indexOf(` ${needle} `); at >= 0; at = hay.indexOf(` ${needle} `, at + 1)) hits.push({ id: `group:${g.id}`, needle, at: at + 1, end: at + 1 + needle.length });
     }
   }
   // "Kids Lobby" must not also count as "Lobby": a name inside a longer matched name is dropped
@@ -42,6 +52,12 @@ export function matchRooms(texts: string[], rooms: RoomName[]): RoomMatch {
   for (const h of kept) groups.set(h.needle, (groups.get(h.needle) ?? new Set()).add(h.id));
   const named = new Set(kept.map((h) => h.id));
   for (const [needle, set] of groups) {
+    // a group's name wins over a room that happens to share it
+    const asGroups = [...set].filter((id) => groupOf.has(id));
+    if (asGroups.length) {
+      for (const g of asGroups) for (const id of groupOf.get(g)!.roomIds) if (byId.has(id)) ids.add(id);
+      continue;
+    }
     if (set.size === 1) {
       ids.add([...set][0]);
       continue;

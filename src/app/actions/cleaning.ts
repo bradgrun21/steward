@@ -10,7 +10,7 @@ import { isValidDate } from "@/lib/dates";
 import { int, rateLimited, str, type ActionState } from "@/lib/form";
 import { parseAliases, plain } from "@/lib/room-match";
 
-const { organizations, vendors, locations, calendarEvents, cleaningDays } = schema;
+const { organizations, vendors, locations, calendarEvents, cleaningDays, roomGroups } = schema;
 const UUID = /^[0-9a-f-]{36}$/;
 
 const readOut = (r: Awaited<ReturnType<typeof syncCalendar>>): ActionState =>
@@ -69,8 +69,11 @@ export async function setEventRooms(eventId: string, _prev: ActionState, fd: For
   const [e] = await db.select().from(calendarEvents).where(and(eq(calendarEvents.id, eventId), eq(calendarEvents.orgId, org.id)));
   if (!e) return { error: "That event is no longer on the calendar." };
   const none = fd.get("none") === "1";
-  const picked = none ? [] : [...new Set(fd.getAll("room").map(String).filter((id) => UUID.test(id)))];
-  if (!none && !picked.length) return { error: "Tick the rooms it uses, or choose “Nothing to clean”." };
+  // ticking a group ticks every room in it
+  const groupIds = none ? [] : fd.getAll("group").map(String).filter((id) => UUID.test(id));
+  const fromGroups = groupIds.length ? (await db.select().from(roomGroups).where(eq(roomGroups.orgId, org.id))).filter((g) => groupIds.includes(g.id)).flatMap((g) => g.roomIds) : [];
+  const picked = none ? [] : [...new Set([...fd.getAll("room").map(String), ...fromGroups].filter((id) => UUID.test(id)))];
+  if (!none && !picked.length) return { error: "Tick the rooms or a group it uses, or choose “Nothing to clean”." };
   const mine = picked.length ? (await db.select({ id: locations.id }).from(locations).where(eq(locations.orgId, org.id))).map((l) => l.id) : [];
   const roomIds = picked.filter((id) => mine.includes(id));
   await db.update(calendarEvents).set({ roomIds, unsure: [], fixed: true }).where(eq(calendarEvents.id, e.id));
@@ -136,4 +139,35 @@ export async function toggleCleaned(token: string, roomId: string, _prev: Action
   revalidatePath(`/c/${token}`);
   revalidatePath("/cleaning");
   return {};
+}
+
+/** Adds or changes a named set of rooms. */
+export async function saveGroup(id: string | null, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { org } = await requireTab("locations");
+  const name = str(fd, "name", 60);
+  if (plain(name).length < 2) return { error: "Give the group a name, like “Kids wing”." };
+  const db = await getDb();
+  const mine = (await db.select({ id: locations.id }).from(locations).where(eq(locations.orgId, org.id))).map((l) => l.id);
+  const roomIds = [...new Set(fd.getAll("room").map(String))].filter((r) => mine.includes(r)).slice(0, 200);
+  if (!roomIds.length) return { error: "Tick at least one room for the group." };
+  const others = (await db.select().from(roomGroups).where(eq(roomGroups.orgId, org.id))).filter((g) => g.id !== id);
+  if (others.some((g) => plain(g.name) === plain(name))) return { error: "There is already a group with that name." };
+  if (!id && others.length >= 60) return { error: "That's a lot of groups. Remove one you no longer use first." };
+  const values = { name, aliases: parseAliases(str(fd, "aliases", 800)), roomIds };
+  if (id) {
+    if (!UUID.test(id)) return { error: "That group no longer exists." };
+    const done = await db.update(roomGroups).set(values).where(and(eq(roomGroups.id, id), eq(roomGroups.orgId, org.id))).returning({ id: roomGroups.id });
+    if (!done.length) return { error: "That group no longer exists." };
+  } else await db.insert(roomGroups).values({ ...values, orgId: org.id });
+  revalidatePath("/", "layout");
+  return { ok: id ? "Saved" : `${name} added` };
+}
+
+export async function removeGroup(id: string, _prev: ActionState): Promise<ActionState> {
+  const { org } = await requireTab("locations");
+  if (!UUID.test(id)) return { error: "That group no longer exists." };
+  const db = await getDb();
+  await db.delete(roomGroups).where(and(eq(roomGroups.id, id), eq(roomGroups.orgId, org.id)));
+  revalidatePath("/", "layout");
+  return { ok: "Group removed" };
 }

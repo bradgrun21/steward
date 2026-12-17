@@ -1030,3 +1030,21 @@ export const cleaningDays = pgTable(
   (t) => [uniqueIndex("cleaning_days_day_idx").on(t.orgId, t.day), uniqueIndex("cleaning_days_token_idx").on(t.token)],
 );
 export type CleaningDay = typeof cleaningDays.$inferSelect;
+
+// A named set of rooms ("Kids wing", "Sunday setup"). An event that names the
+// group uses every room in it.
+export const roomGroups = pgTable(
+  "room_groups",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    aliases: jsonb("aliases").$type<string[]>().notNull().default([]),
+    roomIds: jsonb("room_ids").$type<string[]>().notNull().default([]),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("room_groups_org_idx").on(t.orgId)],
+);
+export type RoomGroup = typeof roomGroups.$inferSelect;

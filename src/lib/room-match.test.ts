@@ -41,3 +41,11 @@ test("nicknames are tidied", () => {
   assert.deepEqual(parseAliases("1st Grade, Rm 104\n1st  grade\n-"), ["1st Grade", "Rm 104"]);
   assert.equal(plain("Parking lot & grounds"), "parking lot and grounds");
 });
+
+test("a group name means every room in it", () => {
+  const groups = [{ id: "kw", name: "Kids wing", aliases: ["Children's ministry area"], roomIds: ["g1", "nn", "klobby", "gone"] }];
+  assert.deepEqual(matchRooms(["North Building", "Kids Wing and Room 10"], rooms, groups).ids.sort(), ["g1", "klobby", "nn", "r10"]);
+  assert.deepEqual(matchRooms(["childrens ministry area"], rooms, groups).ids.sort(), ["g1", "klobby", "nn"]);
+  assert.deepEqual(matchRooms(["Children's Ministry Area"], rooms, groups).ids.sort(), ["g1", "klobby", "nn"]);
+  assert.deepEqual(matchRooms(["Lobby only"], rooms, groups).ids, ["lobby"]);
+});
