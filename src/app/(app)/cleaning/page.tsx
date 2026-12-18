@@ -180,7 +180,10 @@ export default async function CleaningPage({ searchParams }: { searchParams: Pro
                     <ul className="mt-1.5 divide-y divide-slate-100 rounded-lg bg-slate-50 px-3">
                       {g.rooms.map((r) => (
                         <li key={r.id} data-room={r.name} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-1.5 text-sm">
-                          <span className="text-slate-800">{r.label}</span>
+                          <span className="text-slate-800">
+                            {r.label}
+                            {r.tasks.length > 0 && <span className="block text-xs text-slate-500">{r.tasks.join(" · ")}</span>}
+                          </span>
                           <span className="flex items-center gap-2 text-slate-600">
                             {!r.added && r.freeFrom}
                             {done.has(r.id) && <Tag>Cleaned</Tag>}

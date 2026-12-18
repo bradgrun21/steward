@@ -1,0 +1,1 @@
+ALTER TABLE "locations" ADD COLUMN "clean_tasks" jsonb DEFAULT '[]'::jsonb NOT NULL;

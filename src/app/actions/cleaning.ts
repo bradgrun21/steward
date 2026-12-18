@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
 import { requireAdmin, requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
-import { DAYS_AHEAD, NOTICE_HOURS, SEND_HOURS, approveDays, changeCleaning, cleanFeedUrl, dayLabel, dayPlan, ensureDay, loadDay, sealFeed, sendDay, sendWeek, syncCalendar } from "@/lib/cleaning";
+import { CLEAN_TASKS, DAYS_AHEAD, MAX_CLEAN_TASKS, NOTICE_HOURS, cleanOptions, SEND_HOURS, approveDays, changeCleaning, cleanFeedUrl, dayLabel, dayPlan, ensureDay, loadDay, sealFeed, sendDay, sendWeek, syncCalendar } from "@/lib/cleaning";
 import { addDays, isValidDate, todayIn } from "@/lib/dates";
 import { int, rateLimited, str, type ActionState } from "@/lib/form";
 import { parseAliases, plain } from "@/lib/room-match";
@@ -128,6 +128,45 @@ export async function saveAliases(locationId: string, _prev: ActionState, fd: Fo
   if (!done.length) return { error: "That room no longer exists." };
   revalidatePath("/", "layout");
   return { ok: aliases.length ? "Saved. They are used the next time the calendar is read." : "Saved" };
+}
+
+/** What a room needs each time it's cleaned, ticked from the organisation's one list; a new option joins that list for every room. */
+export async function saveCleanTasks(locationId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { org } = await requireTab("locations");
+  if (!UUID.test(locationId)) return { error: "That room no longer exists." };
+  const db = await getDb();
+  let options = cleanOptions(org.cleaning);
+  const same = (a: string, b: string) => plain(a) === plain(b);
+  // new options, separated by commas
+  const fresh: string[] = [];
+  for (const part of str(fd, "more", 300).split(/[,\n]+/)) {
+    const name = part.replace(/\s+/g, " ").trim().slice(0, 40);
+    if (plain(name).length < 2) continue;
+    const have = [...options, ...fresh].find((o) => same(o, name));
+    fresh.push(have ?? name.charAt(0).toUpperCase() + name.slice(1));
+  }
+  const added = fresh.filter((f) => !options.includes(f));
+  if (options.length + added.length > MAX_CLEAN_TASKS) return { error: `Up to ${MAX_CLEAN_TASKS} options. Remove one first.` };
+  if (added.length) {
+    options = [...options, ...added];
+    await changeCleaning(org.id, (s) => ({ ...s, tasks: options }));
+  }
+  const ticked = new Set([...fd.getAll("task").map(String), ...fresh]);
+  const cleanTasks = options.filter((o) => ticked.has(o));
+  const done = await db.update(locations).set({ cleanTasks }).where(and(eq(locations.id, locationId), eq(locations.orgId, org.id))).returning({ id: locations.id });
+  if (!done.length) return { error: "That room no longer exists." };
+  revalidatePath("/", "layout");
+  return { ok: added.length ? `Saved. ${added.join(", ")} can now be ticked on every room.` : "Saved" };
+}
+
+/** Takes an option off the list for every room. */
+export async function removeCleanOption(name: string, _prev: ActionState): Promise<ActionState> {
+  const { org } = await requireAdmin();
+  const options = cleanOptions(org.cleaning);
+  if (!options.includes(name)) return {};
+  await changeCleaning(org.id, (s) => ({ ...s, tasks: options.filter((o) => o !== name) }));
+  revalidatePath("/", "layout");
+  return { ok: `${name} was taken off the list.` };
 }
 
 /** The cleaning vendor ticks a room off (or un-ticks it) from their link. */

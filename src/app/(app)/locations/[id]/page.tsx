@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, eq, inArray } from "drizzle-orm";
-import { saveAliases } from "@/app/actions/cleaning";
+import { removeCleanOption, saveAliases, saveCleanTasks } from "@/app/actions/cleaning";
+import { cleanOptions, roomTasks } from "@/lib/cleaning";
 import { ActionForm, Submit } from "@/components/action-form";
 import { AreaMap } from "@/components/area-map";
 import { Card, Field, PageHeader, Tag, inputClass, secondaryButtonClass } from "@/components/ui";
@@ -17,7 +18,7 @@ export const metadata = { title: "Location" };
 const { assets, thermostats, locations, siteMaps } = schema;
 
 export default async function LocationPage({ params }: { params: Promise<{ id: string }> }) {
-  const { org, hidden } = await requireTab("locations");
+  const { org, hidden, user } = await requireTab("locations");
   const { id } = await params;
   if (!isUuid(id)) notFound();
   const all = await locationOptions(org.id);
@@ -44,13 +45,16 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
   // where this is on a map: its own outline, with the rest of the building's rooms faint around it
   const family = parent ? [parent.id, ...all.filter((l) => l.parentId === parent.id).map((l) => l.id)] : ids;
   const drawn = await db
-    .select({ id: locations.id, mapId: locations.areaMapId, dots: locations.area, aliases: locations.aliases })
+    .select({ id: locations.id, mapId: locations.areaMapId, dots: locations.area, aliases: locations.aliases, cleanTasks: locations.cleanTasks })
     .from(locations)
     .where(and(eq(locations.orgId, org.id), inArray(locations.id, family)));
   const mine = drawn.filter((d) => d.mapId && d.dots && (parent ? d.id === here.id : true));
   const mapIds = [...new Set(mine.map((d) => d.mapId!))];
   const onMaps = mapIds.length ? await db.select().from(siteMaps).where(and(eq(siteMaps.orgId, org.id), inArray(siteMaps.id, mapIds))) : [];
   const canMap = !hidden.includes("map");
+  const options = cleanOptions(org.cleaning);
+  const ticked = roomTasks(options, drawn.find((d) => d.id === here.id)?.cleanTasks);
+  const roomNeeds = new Map(drawn.map((d) => [d.id, roomTasks(options, d.cleanTasks)]));
   const room = (locationId: string | null) => (locationId && locationId !== here.id ? (rooms.find((r) => r.id === locationId)?.name ?? null) : null);
   const seeAssets = !hidden.includes("assets");
 
@@ -189,6 +193,43 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
               </Card>
             </div>
           )}
+          {!hidden.includes("calendar") && (
+            <div data-clean-tasks>
+              <Card className="p-5">
+                <h2 className="font-semibold text-slate-900">Cleaning</h2>
+                <p className="mt-1 text-sm text-slate-600">Tick what needs doing here each time it&apos;s cleaned. The cleaning vendor sees this under the room on their list.</p>
+                <ActionForm action={saveCleanTasks.bind(null, here.id)} className="mt-3 space-y-3">
+                  <div className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
+                    {options.map((o) => (
+                      <label key={o} className="flex items-center gap-2 py-1 text-sm text-slate-800">
+                        <input type="checkbox" name="task" value={o} defaultChecked={ticked.includes(o)} className="h-4 w-4 rounded border-slate-300" />
+                        {o}
+                      </label>
+                    ))}
+                  </div>
+                  <Field label="Add another option" hint="It is added to the list for every room, and ticked here. Separate several with commas.">
+                    <input name="more" maxLength={300} placeholder="e.g. Wipe tables" autoComplete="off" className={inputClass} />
+                  </Field>
+                  <Submit variant="secondary" className="!px-3 !py-1.5">Save</Submit>
+                </ActionForm>
+                {user.role === "admin" && options.length > 0 && (
+                  <details className="mt-3 text-sm" data-clean-options>
+                    <summary className="cursor-pointer font-medium text-slate-600">Take an option off the list</summary>
+                    <p className="mt-1 text-slate-500">This removes it from every room.</p>
+                    <ul className="mt-1 flex flex-wrap gap-2">
+                      {options.map((o) => (
+                        <li key={o}>
+                          <ActionForm action={removeCleanOption.bind(null, o)}>
+                            <Submit variant="link-danger" confirm={`Take "${o}" off the list for every room?`}>{o} ×</Submit>
+                          </ActionForm>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </Card>
+            </div>
+          )}
           {rooms.length > 0 && (
             <Card className="p-5">
               <h2 className="font-semibold text-slate-900">Rooms</h2>
@@ -198,6 +239,7 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
                     <Link href={`/locations/${r.id}`} className="font-medium text-brand hover:underline">
                       {r.name}
                     </Link>
+                    {!hidden.includes("calendar") && (roomNeeds.get(r.id)?.length ?? 0) > 0 && <span className="text-slate-500"> · {roomNeeds.get(r.id)!.join(", ")}</span>}
                   </li>
                 ))}
               </ul>

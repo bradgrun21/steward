@@ -141,6 +141,14 @@ export default async function CleaningReviewPage({ searchParams }: { searchParam
                               <span className="min-w-0 text-slate-800">
                                 {r.label}
                                 {!r.added && <span className="text-slate-500"> · {r.freeFrom}</span>}
+                                <span className="block text-xs text-slate-500" data-room-tasks>
+                                  {r.tasks.length ? r.tasks.join(" · ") : (
+                                    <Link href={`/locations/${r.id}`} className="font-medium text-brand hover:underline">Choose what to clean</Link>
+                                  )}
+                                  {r.tasks.length > 0 && (
+                                    <Link href={`/locations/${r.id}`} className="ml-2 font-medium text-brand hover:underline">Change</Link>
+                                  )}
+                                </span>
                               </span>
                               <ActionForm action={setCleanRoom.bind(null, p.day, r.id, false)}>
                                 <Submit variant="link-danger">Remove</Submit>

@@ -70,6 +70,13 @@ export default async function CleaningDayPage({ params }: { params: Promise<{ to
                     <p className={`font-semibold ${done.has(r.id) ? "text-slate-400 line-through" : "text-slate-900"}`}>{r.name}</p>
                     <p className="text-sm text-slate-600">{[sec.map ? null : r.building, r.added ? null : r.freeFrom].filter(Boolean).join(" · ")}</p>
                     {r.events.map((e, i) => (<p key={i} className="mt-0.5 text-xs text-slate-500">{e.title} ({e.when})</p>))}
+                    {r.tasks.length > 0 && (
+                      <ul className="mt-1.5 flex flex-wrap gap-1.5" data-room-tasks>
+                        {r.tasks.map((t) => (
+                          <li key={t} className={`rounded-full border px-2 py-0.5 text-xs font-medium ${done.has(r.id) ? "border-slate-200 text-slate-400" : "border-slate-300 bg-slate-50 text-slate-700"}`}>{t}</li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
                   <ActionForm action={toggleCleaned.bind(null, token, r.id)}>
                     <Submit variant={done.has(r.id) ? "secondary" : "primary"} className="!px-3 !py-2">

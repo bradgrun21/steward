@@ -161,7 +161,14 @@ export async function syncCalendar(org: Pick<Organization, "id" | "timezone" | "
   return { ok: true, events: seen.size, withRooms, toCheck };
 }
 
-export type RoomToClean = { id: string; name: string; building: string | null; label: string; events: { title: string; when: string }[]; freeFrom: string; added?: boolean };
+export type RoomToClean = { id: string; name: string; building: string | null; label: string; events: { title: string; when: string }[]; freeFrom: string; added?: boolean; tasks: string[] };
+
+export const CLEAN_TASKS = ["Floors", "Floor mats", "Trash", "Toilets", "Restock paper products", "Windows", "Mirrors"];
+export const MAX_CLEAN_TASKS = 40;
+/** The organisation's list of things a room can need, in the order they were added. */
+export const cleanOptions = (s: CleaningSettings): string[] => s.tasks ?? CLEAN_TASKS;
+/** A room's ticked tasks, in the list's order, without any that were since taken off the list. */
+export const roomTasks = (options: string[], ticked: string[] | null | undefined): string[] => options.filter((o) => (ticked ?? []).includes(o));
 export type DayPlan = { day: string; rooms: RoomToClean[]; removed: RoomToClean[]; approvedAt: Date | null; toCheck: CalendarEventRow[]; events: CalendarEventRow[] };
 
 export type EventGroup = { key: string; events: { title: string; when: string }[]; rooms: RoomToClean[] };
@@ -200,16 +207,19 @@ function when(e: CalendarEventRow, day: string, tz: string): { text: string; fre
 }
 
 /** The rooms used on one day, with what was in each and when it is free. */
-export async function dayPlan(org: Pick<Organization, "id" | "timezone">, day: string): Promise<DayPlan> {
+export async function dayPlan(org: Pick<Organization, "id" | "timezone"> & { cleaning?: CleaningSettings }, day: string): Promise<DayPlan> {
   const db = await getDb();
   const lo = zonedToUtc(day, "00:00", org.timezone);
   const hi = zonedToUtc(addDays(day, 1), "00:00", org.timezone);
   const [events, locs, [row]] = await Promise.all([
     db.select().from(calendarEvents).where(and(eq(calendarEvents.orgId, org.id), lt(calendarEvents.startsAt, hi), gt(calendarEvents.endsAt, lo))).orderBy(asc(calendarEvents.startsAt)),
-    db.select({ id: locations.id, name: locations.name, parentId: locations.parentId }).from(locations).where(eq(locations.orgId, org.id)),
+    db.select({ id: locations.id, name: locations.name, parentId: locations.parentId, cleanTasks: locations.cleanTasks }).from(locations).where(eq(locations.orgId, org.id)),
     db.select().from(cleaningDays).where(and(eq(cleaningDays.orgId, org.id), eq(cleaningDays.day, day))),
   ]);
   const byId = new Map(locs.map((l) => [l.id, l]));
+  // callers that pass a cut-down organisation get the list looked up here
+  const settings = org.cleaning ?? (await db.select({ c: organizations.cleaning }).from(organizations).where(eq(organizations.id, org.id)))[0]?.c ?? {};
+  const options = cleanOptions(settings);
   const rooms = new Map<string, RoomToClean & { sort: string }>();
   for (const e of events) {
     const w = when(e, day, org.timezone);
@@ -217,7 +227,7 @@ export async function dayPlan(org: Pick<Organization, "id" | "timezone">, day: s
       const l = byId.get(id);
       if (!l) continue;
       const building = l.parentId ? (byId.get(l.parentId)?.name ?? null) : null;
-      const r = rooms.get(id) ?? { id, name: l.name, building, label: building ? `${building} › ${l.name}` : l.name, events: [], freeFrom: "", sort: "" };
+      const r = rooms.get(id) ?? { id, name: l.name, building, label: building ? `${building} › ${l.name}` : l.name, events: [], freeFrom: "", sort: "", tasks: roomTasks(options, l.cleanTasks) };
       r.events.push({ title: e.title, when: w.text });
       if (w.sort >= r.sort) {
         r.sort = w.sort;
@@ -234,7 +244,7 @@ export async function dayPlan(org: Pick<Organization, "id" | "timezone">, day: s
     const l = byId.get(id);
     if (!l || rooms.has(id)) continue;
     const building = l.parentId ? (byId.get(l.parentId)?.name ?? null) : null;
-    rooms.set(id, { id, name: l.name, building, label: building ? `${building} › ${l.name}` : l.name, events: [], freeFrom: "Added by staff", sort: "", added: true });
+    rooms.set(id, { id, name: l.name, building, label: building ? `${building} › ${l.name}` : l.name, events: [], freeFrom: "Added by staff", sort: "", added: true, tasks: roomTasks(options, l.cleanTasks) });
   }
   const byLabel = (a: RoomToClean, b: RoomToClean) => a.label.localeCompare(b.label, undefined, { numeric: true });
   return {
@@ -334,7 +344,10 @@ export async function sendDay(org: Organization, day: string, base: string): Pro
   } else if (v.phone) out.problems.push(`${v.name} hasn't agreed to texts yet, so no text was sent.`);
   if (v.email) {
     const lines = [`Cleaning list for ${org.name}, ${dayLabel(day, true)}`, "", n ? `${n} room${n === 1 ? "" : "s"}:` : "No rooms are on the calendar for this day.", ""];
-    for (const r of plan.rooms) lines.push(r.events.length ? `- ${r.label}: ${r.events.map((e) => `${e.title} (${e.when})`).join("; ")}. ${r.freeFrom}.` : `- ${r.label}`);
+    for (const r of plan.rooms) {
+      lines.push(r.events.length ? `- ${r.label}: ${r.events.map((e) => `${e.title} (${e.when})`).join("; ")}. ${r.freeFrom}.` : `- ${r.label}`);
+      if (r.tasks.length) lines.push(`  Cleaning: ${r.tasks.join(", ")}`);
+    }
     lines.push("", `Map and list, where you can tick rooms off as you go: ${link}`);
     if (await sendEmail({ to: v.email, subject: `Cleaning list for ${dayLabel(day)}: ${summary}`, text: lines.join("\n") })) out.emailed = true;
     else out.problems.push("The email didn't go (email isn't set up, or it was refused).");
@@ -359,7 +372,7 @@ export async function sendWeek(org: Organization, base: string, from = addDays(t
     const row = await ensureDay(org.id, day);
     total += plan.rooms.length;
     lines.push(`${dayLabel(day, true)}: ${plan.rooms.length ? `${plan.rooms.length} room${plan.rooms.length === 1 ? "" : "s"}` : "nothing to clean"}`);
-    for (const r of plan.rooms) lines.push(`  - ${r.label}${r.added ? "" : ` (${r.freeFrom.toLowerCase()})`}`);
+    for (const r of plan.rooms) lines.push(`  - ${r.label}${r.added ? "" : ` (${r.freeFrom.toLowerCase()})`}${r.tasks.length ? `: ${r.tasks.join(", ")}` : ""}`);
     lines.push(`  ${dayLink(base, row.token)}`, "");
   }
   const emailed = await sendEmail({ to: v.email, subject: `Week ahead: ${total} room cleaning${total === 1 ? "" : "s"} at ${org.name}`, text: lines.join("\n") });

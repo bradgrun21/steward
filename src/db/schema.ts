@@ -133,6 +133,8 @@ export const locations = pgTable(
     // each 0..1 across and down the picture
     // other names the calendar uses for this room ("1st Grade", "Rm 104")
     aliases: jsonb("aliases").$type<string[]>().notNull().default([]),
+    // what cleaning this room needs each time (floors, trash...), from the organisation's list of options
+    cleanTasks: jsonb("clean_tasks").$type<string[]>().notNull().default([]),
     areaMapId: uuid("area_map_id").references((): AnyPgColumn => siteMaps.id, { onDelete: "set null" }),
     area: jsonb("area").$type<{ x: number; y: number }[]>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -997,6 +999,8 @@ export type CleaningSettings = {
   weekHour?: number;
   /** the day admins were told today's list is waiting */
   dayHeldOn?: string;
+  /** what a room can need when it's cleaned; every room ticks from this one list (unset = the starter list) */
+  tasks?: string[];
   /** fixes to remember: what an event's location says -> the rooms it means */
   learned?: Record<string, string[]>;
 };
