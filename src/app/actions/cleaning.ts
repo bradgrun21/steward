@@ -159,6 +159,25 @@ export async function saveCleanTasks(locationId: string, _prev: ActionState, fd:
   return { ok: added.length ? `Saved. ${added.join(", ")} can now be ticked on every room.` : "Saved" };
 }
 
+/** Renames an option on the list; every room that has it ticked keeps it under the new name. */
+export async function renameCleanOption(old: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { org } = await requireAdmin();
+  const options = cleanOptions(org.cleaning);
+  if (!options.includes(old)) return { error: "That option is no longer on the list." };
+  const name = str(fd, "name", 40).replace(/\s+/g, " ").trim();
+  if (plain(name).length < 2) return { error: "Give it a name." };
+  if (name === old) return { ok: "Saved" };
+  if (options.some((o) => o !== old && plain(o) === plain(name))) return { error: "That is already on the list." };
+  await changeCleaning(org.id, (s) => ({ ...s, tasks: options.map((o) => (o === old ? name : o)) }));
+  const db = await getDb();
+  const rooms = await db.select({ id: locations.id, cleanTasks: locations.cleanTasks }).from(locations).where(eq(locations.orgId, org.id));
+  for (const r of rooms.filter((r) => r.cleanTasks.includes(old))) {
+    await db.update(locations).set({ cleanTasks: r.cleanTasks.map((t) => (t === old ? name : t)) }).where(eq(locations.id, r.id));
+  }
+  revalidatePath("/", "layout");
+  return { ok: "Saved" };
+}
+
 /** Takes an option off the list for every room. */
 export async function removeCleanOption(name: string, _prev: ActionState): Promise<ActionState> {
   const { org } = await requireAdmin();

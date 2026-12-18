@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, eq, inArray } from "drizzle-orm";
-import { removeCleanOption, saveAliases, saveCleanTasks } from "@/app/actions/cleaning";
+import { removeCleanOption, renameCleanOption, saveAliases, saveCleanTasks } from "@/app/actions/cleaning";
 import { cleanOptions, roomTasks } from "@/lib/cleaning";
 import { ActionForm, Submit } from "@/components/action-form";
 import { AreaMap } from "@/components/area-map";
@@ -214,13 +214,19 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
                 </ActionForm>
                 {user.role === "admin" && options.length > 0 && (
                   <details className="mt-3 text-sm" data-clean-options>
-                    <summary className="cursor-pointer font-medium text-slate-600">Take an option off the list</summary>
-                    <p className="mt-1 text-slate-500">This removes it from every room.</p>
-                    <ul className="mt-1 flex flex-wrap gap-2">
+                    <summary className="cursor-pointer font-medium text-slate-600">Edit the list of options</summary>
+                    <p className="mt-1 text-slate-500">Changes here apply to every room. A renamed option stays ticked where it was.</p>
+                    <ul className="mt-2 space-y-2">
                       {options.map((o) => (
-                        <li key={o}>
+                        <li key={o} data-clean-option={o} className="flex flex-wrap items-start gap-2">
+                          <ActionForm action={renameCleanOption.bind(null, o)} className="min-w-0 flex-1">
+                            <div className="flex gap-2">
+                              <input name="name" defaultValue={o} maxLength={40} required aria-label={`Name for ${o}`} className={`${inputClass} !py-1.5`} />
+                              <Submit variant="secondary" className="!px-3 !py-1.5">Save</Submit>
+                            </div>
+                          </ActionForm>
                           <ActionForm action={removeCleanOption.bind(null, o)}>
-                            <Submit variant="link-danger" confirm={`Take "${o}" off the list for every room?`}>{o} ×</Submit>
+                            <Submit variant="link-danger" confirm={`Take "${o}" off the list for every room?`} className="!py-1.5">Remove</Submit>
                           </ActionForm>
                         </li>
                       ))}
