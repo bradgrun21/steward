@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Organization, Vendor, WorkOrder } from "@/db/schema";
 import { ACTIVE_STATUSES } from "./constants";
+import { localNow } from "./brief-rules";
 import { addDays, formatSchedule, todayIn } from "./dates";
 import { vendorLink } from "./dispatch";
 import { sendEmail } from "./notify";
@@ -72,6 +73,9 @@ export async function sendReminder(org: Organization, wo: WorkOrder, vendor: Ven
   return emailed || texted;
 }
 
+/** Reminders wait for this hour, so nobody is texted in the middle of the night. */
+export const REMINDER_HOUR = 7;
+
 /**
  * Sends every reminder that has come due. Safe to call often: each work
  * order is reminded once.
@@ -98,6 +102,8 @@ export async function sendDueReminders(base: string, orgId?: string): Promise<nu
     const visit = visitDate(wo);
     if (!visit) continue;
     const today = todayIn(org.timezone);
+    const hour = localNow(org.timezone).hour;
+    if (hour < REMINDER_HOUR || hour >= 21) continue;
     // not before the reminder day, and not for visits that are already well past
     if (addDays(visit, -wo.reminderDays!) > today || visit < addDays(today, -1)) continue;
     await sendReminder(org, wo, vendor, base);
