@@ -1,13 +1,14 @@
 "use client";
 
 import type { BillItem } from "@/app/actions/invoice-upload";
+import { RoomPicker, type RoomChoice } from "./room-picker";
 import { UnitPicker, type Unit } from "./unit-picker";
 
 const toNumber = (s: string) => (s.trim() ? Number(s.replace(/[$,\s]/g, "")) : NaN);
 const cell = "w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm";
 
 /** The bill's line items as the vendor wrote them, editable before saving. */
-export function Items({ items, total, assets, onChange, open }: { items: BillItem[]; total: string; assets: Unit[]; onChange: (items: BillItem[]) => void; open?: boolean }) {
+export function Items({ items, total, assets, rooms = [], onChange, open }: { items: BillItem[]; total: string; assets: Unit[]; rooms?: RoomChoice[]; onChange: (items: BillItem[]) => void; open?: boolean }) {
   const set = (i: number, patch: Partial<BillItem>) => onChange(items.map((it, j) => (j === i ? { ...it, ...patch } : it)));
   const sum = items.reduce((s, it) => s + (Number.isFinite(toNumber(it.amount)) ? toNumber(it.amount) : 0), 0);
   const off = items.length > 0 && Number.isFinite(toNumber(total)) && Math.abs(sum - toNumber(total)) > 0.005;
@@ -30,6 +31,7 @@ export function Items({ items, total, assets, onChange, open }: { items: BillIte
                   hint={it.unitName ? `The bill says “${it.unitName}”. Pick the unit if it's in your list.` : undefined}
                 />
               )}
+              {rooms.length > 0 && <RoomPicker rooms={rooms} value={it.roomIds ?? []} onChange={(ids) => set(i, { roomIds: ids })} />}
               <textarea aria-label="Line detail" value={it.detail} onChange={(e) => set(i, { detail: e.target.value })} maxLength={1000} rows={it.detail.length > 90 ? 2 : 1} placeholder="Detail (optional)" className={`${cell} text-xs text-slate-600`} />
             </div>
             <input aria-label="Quantity" value={it.quantity} onChange={(e) => set(i, { quantity: e.target.value })} inputMode="decimal" placeholder="Qty" className={`${cell} text-right`} />

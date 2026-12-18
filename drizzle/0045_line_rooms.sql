@@ -1,0 +1,1 @@
+ALTER TABLE "invoice_lines" ADD COLUMN "room_ids" jsonb DEFAULT '[]'::jsonb NOT NULL;

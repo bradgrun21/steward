@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { removeCleanOption, renameCleanOption, saveAliases, saveCleanTasks } from "@/app/actions/cleaning";
 import { cleanOptions, roomTasks } from "@/lib/cleaning";
 import { ActionForm, Submit } from "@/components/action-form";
@@ -11,11 +11,14 @@ import { isUuid } from "@/lib/asset-lookup";
 import { requireTab } from "@/lib/auth";
 import { CAPTURE_KINDS, captureKind } from "@/lib/capture";
 import { notesAt } from "@/lib/capture-queries";
+import { formatDate } from "@/lib/dates";
 import { locationOptions } from "@/lib/queries";
 
 export const metadata = { title: "Location" };
 
-const { assets, thermostats, locations, siteMaps } = schema;
+const { assets, thermostats, locations, siteMaps, invoiceLines, workOrders, vendors } = schema;
+
+const dollars = (cents: number) => `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export default async function LocationPage({ params }: { params: Promise<{ id: string }> }) {
   const { org, hidden, user } = await requireTab("locations");
@@ -51,6 +54,26 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
   const mine = drawn.filter((d) => d.mapId && d.dots && (parent ? d.id === here.id : true));
   const mapIds = [...new Set(mine.map((d) => d.mapId!))];
   const onMaps = mapIds.length ? await db.select().from(siteMaps).where(and(eq(siteMaps.orgId, org.id), inArray(siteMaps.id, mapIds))) : [];
+  // invoice lines for work done in this room (or, for a building, in any of its rooms)
+  const billed = hidden.includes("invoices")
+    ? []
+    : (
+        await db
+          .select({ l: invoiceLines, woId: workOrders.id, number: workOrders.number, date: workOrders.invoiceDate, vendor: vendors.name })
+          .from(invoiceLines)
+          .innerJoin(workOrders, eq(workOrders.id, invoiceLines.workOrderId))
+          .leftJoin(vendors, eq(vendors.id, workOrders.vendorId))
+          .where(and(eq(invoiceLines.orgId, org.id), sql`jsonb_array_length(${invoiceLines.roomIds}) > 0`))
+          .orderBy(desc(workOrders.invoiceDate), asc(invoiceLines.position))
+      )
+        .map((r) => {
+          const here = r.l.roomIds.filter((x) => ids.includes(x));
+          // the line's cost is shared evenly between its rooms
+          const share = r.l.amountCents === null ? null : Math.round((r.l.amountCents * here.length) / r.l.roomIds.length);
+          return { ...r, here, share };
+        })
+        .filter((r) => r.here.length > 0);
+  const billedTotal = billed.reduce((t, r) => t + (r.share ?? 0), 0);
   const canMap = !hidden.includes("map");
   const options = cleanOptions(org.cleaning);
   const ticked = roomTasks(options, drawn.find((d) => d.id === here.id)?.cleanTasks);
@@ -250,6 +273,29 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
                 ))}
               </ul>
             </Card>
+          )}
+          {billed.length > 0 && (
+            <div data-room-invoices>
+              <Card className="p-5">
+                <h2 className="font-semibold text-slate-900">
+                  Invoice work here<span className="font-normal text-slate-500"> · {dollars(billedTotal)}</span>
+                </h2>
+                <ul className="mt-2 divide-y divide-slate-100 text-sm">
+                  {billed.slice(0, 30).map((r) => (
+                    <li key={r.l.id} className="flex items-start justify-between gap-3 py-2">
+                      <span className="min-w-0">
+                        <Link href={`/work-orders/${r.woId}`} className="font-medium text-brand hover:underline">{r.l.description}</Link>
+                        <span className="block text-xs text-slate-500">
+                          {[r.date ? formatDate(r.date) : null, r.vendor, `#${r.number}`, room(r.here.length === 1 ? r.here[0] : null), r.l.roomIds.length > 1 ? `shared between ${r.l.roomIds.length} rooms` : null].filter(Boolean).join(" · ")}
+                        </span>
+                      </span>
+                      <span className="shrink-0 font-medium tabular-nums text-slate-900">{r.share !== null ? dollars(r.share) : ""}</span>
+                    </li>
+                  ))}
+                </ul>
+                {billed.length > 30 && <p className="mt-2 text-xs text-slate-500">Showing the latest 30 of {billed.length}.</p>}
+              </Card>
+            </div>
           )}
           <Card className="p-5">
             <h2 className="font-semibold text-slate-900">

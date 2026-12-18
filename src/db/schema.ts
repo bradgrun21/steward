@@ -425,6 +425,8 @@ export const invoiceLines = pgTable(
     position: integer("position").notNull().default(0),
     description: text("description").notNull(),
     detail: text("detail"), // the smaller print under the line, if any
+    // the rooms this line's work was done in (carpet cleaning in five rooms); the cost is shared evenly between them
+    roomIds: jsonb("room_ids").$type<string[]>().notNull().default([]),
     quantity: doublePrecision("quantity"),
     unitCents: integer("unit_cents"),
     amountCents: integer("amount_cents"),

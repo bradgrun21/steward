@@ -14,7 +14,7 @@ import { dollars } from "@/lib/money";
 import { aiConfigured } from "@/lib/nameplate";
 import { documentExists, readDocument, removeStored, saveDocument } from "@/lib/uploads";
 
-const { organizations, workOrders, workOrderEvents, vendors, documents, invoiceLines, invoiceLineAssets, assets, inboundFiles, billDrafts } = schema;
+const { organizations, workOrders, workOrderEvents, vendors, documents, invoiceLines, invoiceLineAssets, assets, inboundFiles, billDrafts, locations } = schema;
 
 const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
@@ -51,6 +51,8 @@ export type BillItem = {
   unitName: string;
   /** each unit's own amount, when the line is not split evenly */
   shares?: Record<string, string>;
+  /** the rooms this line's work was done in */
+  roomIds?: string[];
   /** the saved line this is, when a recorded bill is being edited */
   id?: string;
 };
@@ -252,6 +254,7 @@ export async function saveBill(fd: FormData): Promise<BillSaved> {
     ? new Map((await db.select({ id: assets.id, locationId: assets.locationId }).from(assets).where(eq(assets.orgId, org.id))).map((a) => [a.id, a.locationId]))
     : new Map<string, string | null>();
   ownOnly(lines, owned);
+  await ownRooms(lines, org.id);
   // when every line that names a unit names the same one, the whole job is about that unit
   const units = [...new Set(lines.flatMap((l) => l.assetIds))];
   const soleAsset = units.length === 1 ? units[0] : null;
@@ -341,7 +344,7 @@ export async function saveBill(fd: FormData): Promise<BillSaved> {
 /** What each unit of a line is charged: the amounts given, or an even split. */
 const sharesOf = (l: Line) => (l.shareCents ? l.assetIds.map((assetId, i) => ({ assetId, shareCents: l.shareCents![i] })) : evenShares(l.amountCents, l.assetIds));
 
-const lineValues = (l: Line) => ({ assetId: l.assetId, position: l.position, description: l.description, detail: l.detail, quantity: l.quantity, unitCents: l.unitCents, amountCents: l.amountCents });
+const lineValues = (l: Line) => ({ roomIds: l.roomIds, assetId: l.assetId, position: l.position, description: l.description, detail: l.detail, quantity: l.quantity, unitCents: l.unitCents, amountCents: l.amountCents });
 
 type Tx = Parameters<Parameters<Awaited<ReturnType<typeof getDb>>["transaction"]>[0]>[0];
 
@@ -367,6 +370,14 @@ function evenShares(amountCents: number | null, assetIds: string[]) {
   return assetIds.map((assetId, i) => ({ assetId, shareCents: each === null ? null : each + (i < extra ? 1 : 0) }));
 }
 
+/** Drops any room that isn't this organisation's. */
+async function ownRooms(lines: Line[], orgId: string) {
+  if (!lines.some((l) => l.roomIds.length)) return;
+  const db = await getDb();
+  const mine = new Set((await db.select({ id: locations.id }).from(locations).where(eq(locations.orgId, orgId))).map((r) => r.id));
+  for (const l of lines) l.roomIds = l.roomIds.filter((id) => mine.has(id));
+}
+
 /** Drops any unit that isn't this organisation's. A split that named one goes back to even. */
 function ownOnly(lines: Line[], owned: Map<string, unknown>) {
   for (const l of lines) {
@@ -389,6 +400,7 @@ export async function saveInvoiceLines(workOrderId: string, _prev: ActionState, 
   if (wo.invoiceAmount === null) return { error: "Record the invoice total first, then add its lines." };
   const owned = new Map((await db.select({ id: assets.id }).from(assets).where(eq(assets.orgId, org.id))).map((a) => [a.id, true]));
   ownOnly(lines, owned);
+  await ownRooms(lines, org.id);
   const sum = lines.reduce((t, l) => t + (l.amountCents ?? 0), 0);
   const setTotal = fd.get("setTotal") === "1" && lines.length > 0 && sum >= 0;
   await db.transaction(async (tx) => {
@@ -428,6 +440,7 @@ type Line = {
   id: string | null;
   assetId: string | null;
   assetIds: string[];
+  roomIds: string[];
   /** each unit's cents, in the order of assetIds, when the split is not even */
   shareCents: number[] | null;
   position: number;
@@ -486,6 +499,7 @@ function parseItems(json: string): Line[] | string {
       id: /^[0-9a-f-]{36}$/.test(String(i.id ?? "")) ? String(i.id) : null,
       assetId: assetIds.length === 1 ? assetIds[0] : null,
       assetIds,
+      roomIds: Array.isArray(i.roomIds) ? [...new Set(i.roomIds.map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x)))].slice(0, 200) : [],
       shareCents,
       position: out.length,
       description: description || "(no description)",

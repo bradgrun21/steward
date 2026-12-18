@@ -8,6 +8,7 @@ import type { BillTarget } from "@/lib/invoices";
 import { shrink } from "./photo-input";
 import { Items } from "./bill-items";
 import type { Unit } from "./unit-picker";
+import type { RoomChoice } from "./room-picker";
 import { Field, buttonClass, inputClass, secondaryButtonClass } from "./ui";
 
 type Line = BillRow & {
@@ -43,6 +44,7 @@ export function InvoiceBulk({
   targets,
   vendors,
   assets,
+  rooms = [],
   ai,
   trades = ASSET_CATEGORIES,
   emailed = [],
@@ -53,6 +55,7 @@ export function InvoiceBulk({
   targets: BillTarget[];
   vendors: string[];
   assets: Unit[];
+  rooms?: RoomChoice[];
   ai: boolean;
   trades?: string[];
   /** files that came in by email and are waiting to be checked */
@@ -352,7 +355,7 @@ export function InvoiceBulk({
                     </>
                   )}
                 </div>
-                <Items items={l.items} total={l.amount} assets={assets} onChange={(items) => edit(l.key, { items })} />
+                <Items items={l.items} total={l.amount} assets={assets} rooms={rooms} onChange={(items) => edit(l.key, { items })} />
                 {l.error && (
                   <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
                     {l.error}

@@ -6,6 +6,7 @@ import { ActionForm, Submit } from "./action-form";
 import { InvoiceLinesEditor } from "./invoice-lines-editor";
 import { Card, Field, inputClass } from "./ui";
 import type { Unit } from "./unit-picker";
+import type { RoomChoice } from "./room-picker";
 
 const KIND_LABEL = { invoice: "Invoice", report: "Inspection report", other: "File" } as const;
 
@@ -19,6 +20,8 @@ export function DocumentsCard({
   needsReport,
   today,
   allUnits,
+  allRooms,
+  roomNames = {},
 }: {
   wo: WorkOrder;
   docs: Document[];
@@ -27,6 +30,9 @@ export function DocumentsCard({
   today: string;
   /** every unit, given when this person may change which units a line is for */
   allUnits?: Unit[];
+  allRooms?: RoomChoice[];
+  /** room id -> its name, for the rooms a line was for */
+  roomNames?: Record<string, string>;
 }) {
   const hasReport = docs.some((d) => d.kind === "report");
   return (
@@ -78,6 +84,17 @@ export function DocumentsCard({
                         </span>
                       </details>
                     )}
+                    {l.roomIds.some((id) => roomNames[id]) && (
+                      <span className="mt-1 flex flex-wrap gap-1.5 text-xs" data-line-rooms>
+                        {l.roomIds
+                          .filter((id) => roomNames[id])
+                          .map((id) => (
+                            <a key={id} href={`/locations/${id}`} className="rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-900 hover:underline">
+                              {roomNames[id]}
+                            </a>
+                          ))}
+                      </span>
+                    )}
                     {l.detail && <span className="mt-0.5 block text-xs text-slate-500">{l.detail}</span>}
                   </td>
                   <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums text-slate-600">{l.quantity ?? ""}</td>
@@ -91,10 +108,11 @@ export function DocumentsCard({
       )}
       {allUnits && wo.invoiceAmount !== null && (
         <InvoiceLinesEditor
-          key={lines.map((l) => [l.id, l.description, l.amountCents, l.assetId, ...(l.units ?? []).flatMap((u) => [u.id, u.shareCents])].join()).join("|") + wo.invoiceCents}
+          key={lines.map((l) => [l.id, l.description, l.amountCents, l.assetId, ...l.roomIds, ...(l.units ?? []).flatMap((u) => [u.id, u.shareCents])].join()).join("|") + wo.invoiceCents}
           workOrderId={wo.id}
           total={((wo.invoiceCents ?? wo.invoiceAmount * 100) / 100).toFixed(2)}
           units={allUnits}
+          rooms={allRooms}
           initial={lines.map((l) => {
             const ids = l.units?.length ? l.units.map((u) => u.id) : l.assetId ? [l.assetId] : [];
             const money = (c: number | null) => (c === null ? "" : (c / 100).toFixed(2));
@@ -110,6 +128,7 @@ export function DocumentsCard({
               amount: money(l.amountCents),
               assetId: ids.length === 1 ? ids[0] : "",
               assetIds: ids,
+              roomIds: l.roomIds,
               unitName: "",
               shares: uneven ? Object.fromEntries(l.units!.map((u) => [u.id, money(u.shareCents ?? 0)])) : undefined,
             };

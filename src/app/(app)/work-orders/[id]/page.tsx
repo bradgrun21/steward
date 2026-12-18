@@ -233,7 +233,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               )}
             </Card>
           )}
-          <DocumentsCard wo={wo} docs={docs} lines={invoiceLines} allUnits={allUnits} needsReport={!!task?.requiresDocument && active} today={todayIn(org.timezone)} />
+          <DocumentsCard wo={wo} docs={docs} lines={invoiceLines} allUnits={allUnits} allRooms={allUnits ? locs.map((l) => ({ id: l.id, label: l.label, building: l.parentId ? (locs.find((x) => x.id === l.parentId)?.name ?? l.name) : l.name })) : undefined} roomNames={Object.fromEntries(locs.map((l) => [l.id, l.name]))} needsReport={!!task?.requiresDocument && active} today={todayIn(org.timezone)} />
           <Card className="p-5">
             <ActionForm
               key={`${wo.status}|${wo.priority}|${wo.assignedToId}|${wo.dueDate}|${wo.category}|${wo.reminderDays}|${wo.title}|${wo.description}|${wo.assetId}|${wo.locationId}`}

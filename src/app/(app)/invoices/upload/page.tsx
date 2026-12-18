@@ -36,6 +36,7 @@ export default async function UploadInvoices() {
     const l = a.locationId ? locs.get(a.locationId) : undefined;
     return { id: a.id, name: a.name, type: a.type, building: l ? (l.parentId ? (locs.get(l.parentId)?.name ?? l.name) : l.name) : "No location set", place: l?.label ?? "" };
   });
+  const rooms = [...locs.values()].map((l) => ({ id: l.id, label: l.label, building: l.parentId ? (locs.get(l.parentId)?.name ?? l.name) : l.name }));
   return (
     <>
       <PageHeader
@@ -64,7 +65,7 @@ export default async function UploadInvoices() {
         </Link>
         .
       </p>
-      <InvoiceBulk drafts={drafts.map((d) => ({ id: d.id, storedName: d.storedName, filename: d.filename, message: d.message, inboundId: d.inboundId, row: d.row as unknown as BillRow }))} emailed={emailed.map((f) => ({ id: f.id, filename: f.filename, from: f.fromEmail, subject: f.subject, received: formatDateTime(f.createdAt, org.timezone) }))} trades={tradesFor(org)} targets={targets} vendors={vendors.map((v) => v.name)} assets={units} ai={aiConfigured()} />
+      <InvoiceBulk drafts={drafts.map((d) => ({ id: d.id, storedName: d.storedName, filename: d.filename, message: d.message, inboundId: d.inboundId, row: d.row as unknown as BillRow }))} emailed={emailed.map((f) => ({ id: f.id, filename: f.filename, from: f.fromEmail, subject: f.subject, received: formatDateTime(f.createdAt, org.timezone) }))} trades={tradesFor(org)} targets={targets} vendors={vendors.map((v) => v.name)} assets={units} rooms={rooms} ai={aiConfigured()} />
     </>
   );
 }
