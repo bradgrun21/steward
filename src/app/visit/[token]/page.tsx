@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { PinMap, PinNumber } from "@/components/pin-map";
 import { PrintButton } from "@/components/print-button";
 import { Card } from "@/components/ui";
+import { VendorTeam } from "@/components/vendor-team";
+import { teamFor } from "@/lib/vendor-team";
 import { formatDate, formatSchedule, todayIn } from "@/lib/dates";
 import { locationOptions } from "@/lib/queries";
 import { loadVisit, vendorByListToken, type VisitLine } from "@/lib/visit";
@@ -21,7 +23,7 @@ export default async function VisitListPage({ params }: { params: Promise<{ toke
   const row = await vendorByListToken(token);
   if (!row) notFound();
   const { vendor, org } = row;
-  const [visit, locs] = await Promise.all([loadVisit(vendor), locationOptions(org.id)]);
+  const [visit, locs, team] = await Promise.all([loadVisit(vendor), locationOptions(org.id), teamFor(vendor)]);
   const place = new Map(locs.map((l) => [l.id, l.label]));
   const img = (name: string) => `/visit/${token}/photo/${name}`;
   const empty = visit.jobs.length === 0 && visit.upcoming.length === 0;
@@ -68,6 +70,8 @@ export default async function VisitListPage({ params }: { params: Promise<{ toke
           </div>
         )}
       </div>
+
+      <VendorTeam kind="visit" token={token} team={team} what="this list" />
 
       {visit.maps.length > 0 && (
         <div className="mt-5 space-y-5">

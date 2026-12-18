@@ -270,6 +270,9 @@ export const vendorContacts = pgTable(
     email: text("email"),
     phone: text("phone"),
     notes: text("notes"),
+    // set when the vendor added this person from one of their links and confirmed they agreed to texts
+    textOkAt: timestamp("text_ok_at", { withTimezone: true }),
+    byVendor: boolean("by_vendor").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("vendor_contacts_vendor_idx").on(t.vendorId)],

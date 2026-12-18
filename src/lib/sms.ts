@@ -9,7 +9,7 @@ import { FOOTER, senderName, templateText, type SmsOrg } from "./sms-templates";
 // works. Only people who agreed to texts are ever messaged: every caller
 // checks the consent date before calling sendSms.
 
-const { vendors, users, smsSignups, smsMessages } = schema;
+const { vendors, users, smsSignups, smsMessages, vendorContacts } = schema;
 
 /** Where a text belongs, so it shows in the right conversation on the Messages screen. */
 export type SmsLog = { orgId: string; vendorId?: string | null; userId?: string | null; workOrderId?: string | null; sentById?: string | null };
@@ -129,6 +129,12 @@ export async function recordOptOut(phone: string): Promise<number> {
   const us = await db.select({ id: users.id, phone: users.phone }).from(users).where(isNotNull(users.smsConsentAt));
   for (const u of us.filter((u) => toE164(u.phone) === number)) {
     await db.update(users).set({ smsConsentAt: null }).where(eq(users.id, u.id));
+    changed++;
+  }
+  // people a vendor added to their team from one of their links
+  const cs = await db.select({ id: vendorContacts.id, phone: vendorContacts.phone }).from(vendorContacts).where(isNotNull(vendorContacts.textOkAt));
+  for (const c of cs.filter((c) => toE164(c.phone) === number)) {
+    await db.update(vendorContacts).set({ textOkAt: null }).where(eq(vendorContacts.id, c.id));
     changed++;
   }
   const gone = await db.delete(smsSignups).where(and(eq(smsSignups.phone, number.slice(1)))).returning({ id: smsSignups.id });

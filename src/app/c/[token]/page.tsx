@@ -3,8 +3,10 @@ import { toggleCleaned } from "@/app/actions/cleaning";
 import { ActionForm, Submit } from "@/components/action-form";
 import { AreaMap } from "@/components/area-map";
 import { Card } from "@/components/ui";
+import { VendorTeam } from "@/components/vendor-team";
 import { dayLabel, dayPlan, loadDay, mapsFor } from "@/lib/cleaning";
 import { todayIn } from "@/lib/dates";
+import { teamFor, teamLink } from "@/lib/vendor-team";
 
 export const metadata = { title: "Cleaning list", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -21,6 +23,8 @@ export default async function CleaningDayPage({ params }: { params: Promise<{ to
   const done = new Set(row.done);
   const left = plan.rooms.filter((r) => !done.has(r.id)).length;
   const today = todayIn(org.timezone);
+  const link = await teamLink("c", token);
+  const team = link ? await teamFor(link.vendor) : [];
   // each map with its own rooms right under it; rooms not drawn on any map go last, by building
   const onMap = new Set<string>();
   const sections: { key: string; title: string; map: (typeof maps)[number] | null; rooms: typeof plan.rooms }[] = maps.map((m) => {
@@ -44,6 +48,8 @@ export default async function CleaningDayPage({ params }: { params: Promise<{ to
             : `${plan.rooms.length} room${plan.rooms.length === 1 ? "" : "s"} to clean, ${left} left.`}
         {row.day > today && " The calendar can still change; this page always shows the latest."}
       </p>
+
+      {link && <VendorTeam kind="c" token={token} team={team} what="this cleaning list" />}
 
       {sections.map((sec) => (
         <Card key={sec.key} className="mt-5 p-4">
