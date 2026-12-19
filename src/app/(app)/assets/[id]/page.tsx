@@ -1,3 +1,4 @@
+import { EquipmentPanel } from "@/components/equipment-panel";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, desc, eq, ilike, or } from "drizzle-orm";
@@ -23,7 +24,7 @@ import { listWorkOrders } from "@/lib/work-order-list";
 const { workOrders, pmTasks, invoiceLines, vendors } = schema;
 
 export default async function AssetPage({ params }: { params: Promise<{ id: string }> }) {
-  const { org, hidden } = await requireTab("assets");
+  const { org, hidden, user } = await requireTab("assets");
   const asset = await getAsset(org.id, (await params).id);
   if (!asset) notFound();
   const db = await getDb();
@@ -224,6 +225,10 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
             </dl>
             {asset.notes && <p className="mt-4 whitespace-pre-wrap border-t border-slate-100 pt-4 text-sm text-slate-700">{asset.notes}</p>}
           </Card>
+
+          {user.role === "admin" && !kind && (
+            <EquipmentPanel asset={asset} invoices={!hidden.includes("invoices") && !hidden.includes("work-orders")} />
+          )}
 
           <section>
             <h2 className="mb-2 font-semibold text-slate-900">Scheduled maintenance</h2>

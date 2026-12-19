@@ -1168,3 +1168,14 @@ export const projectSteps = pgTable(
   (t) => [index("project_steps_project_idx").on(t.projectId)],
 );
 export type ProjectStep = typeof projectSteps.$inferSelect;
+
+// Draft findings stay separate from the asset's recorded purchase and replacement costs.
+export const equipmentResearch = pgTable("equipment_research", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  assetId: uuid("asset_id").notNull().references(() => assets.id, { onDelete: "cascade" }),
+  identity: text("identity").notNull(),
+  findings: jsonb("findings").$type<import("../lib/equipment").Finding[]>().notNull(),
+  approved: jsonb("approved").$type<number[]>().notNull().default([]),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [index("equipment_research_asset_idx").on(t.orgId, t.assetId)]);

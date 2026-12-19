@@ -1,3 +1,4 @@
+import { ResearchControls } from "@/components/equipment-research";
 import Link from "next/link";
 import { and, eq, ilike, or } from "drizzle-orm";
 import { AssetRow } from "@/components/asset-row";
@@ -23,7 +24,7 @@ const SORTS = [
 type Sort = (typeof SORTS)[number]["key"];
 
 export default async function AssetsPage({ searchParams }: { searchParams: Promise<{ q?: string; type?: string; at?: string; sort?: string; show?: string; kind?: string }> }) {
-  const { org, hidden } = await requireTab("assets");
+  const { org, hidden, user } = await requireTab("assets");
   const sp = await searchParams;
   const q = (sp.q ?? "").trim().slice(0, 100);
   const sort: Sort = SORTS.find((s) => s.key === sp.sort)?.key ?? "type";
@@ -94,6 +95,10 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
           </>
         }
       />
+      {user.role === "admin" && rows.some(a => !a.kind) && (
+        <ResearchControls key={JSON.stringify(sp)} bulk enabled={!!process.env.ANTHROPIC_API_KEY}
+          units={rows.filter(a => !a.kind).map(({ id, name, manufacturer, model }) => ({ id, name, manufacturer, model }))} />
+      )}
       <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm" data-quick-kinds>
         {quick.map((k) => {
           const n = all.filter((a) => a.kind === k.id && a.status === "active").length;
