@@ -1,3 +1,5 @@
+import { RepairCheck } from "@/components/repair-check";
+import { repairData } from "@/lib/repair-data";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
@@ -88,6 +90,8 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
       .orderBy(asc(schema.assets.name));
     for (const s of shares) invoiceLines.find((l) => l.id === s.lineId)?.units.push({ id: s.id, name: s.name, shareCents: s.shareCents });
   }
+  const comparisons = hidden.includes("assets") || hidden.includes("invoices") || wo.status==="cancelled" ? [] :
+    await repairData(org, [asset?.id??"", ...invoiceLines.flatMap(l=>[l.assetId??"", ...l.units.map(u=>u.id)])], wo.id);
   // an administrator can change which units each invoice line is for
   const allUnits =
     wo.invoiceAmount !== null && user.role === "admin"
@@ -240,6 +244,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               )}
             </Card>
           )}
+          {comparisons.map(unit=><RepairCheck key={JSON.stringify(unit)} unit={unit} linked />)}
           <DocumentsCard wo={wo} docs={docs} lines={invoiceLines} allUnits={allUnits} allRooms={allUnits ? locs.map((l) => ({ id: l.id, label: l.label, building: l.parentId ? (locs.find((x) => x.id === l.parentId)?.name ?? l.name) : l.name })) : undefined} roomNames={Object.fromEntries(locs.map((l) => [l.id, l.name]))} needsReport={!!task?.requiresDocument && active} today={todayIn(org.timezone)} />
           <Card className="p-5">
             <ActionForm

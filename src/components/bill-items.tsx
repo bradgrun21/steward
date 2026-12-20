@@ -17,8 +17,8 @@ export function Items({ items, total, assets, rooms = [], onChange, open }: { it
       <summary className="cursor-pointer text-sm font-medium text-brand">Line items ({items.length})</summary>
       <div className="mt-2 space-y-3">
         {items.map((it, i) => (
-          <div key={it.id ?? `new-${i}`} data-item className="grid gap-2 border-b border-slate-200 pb-3 sm:grid-cols-[1fr_4.5rem_6.5rem_6.5rem_auto] sm:items-start">
-            <div className="space-y-1">
+          <div key={it.id ?? `new-${i}`} data-item className="grid grid-cols-1 gap-2 border-b border-slate-200 pb-3 sm:grid-cols-[1fr_4.5rem_6.5rem_6.5rem_auto] sm:items-start">
+            <div className="min-w-0 space-y-1">
               <input aria-label="Line description" value={it.description} onChange={(e) => set(i, { description: e.target.value })} maxLength={300} className={cell} />
               {assets.length > 0 && (
                 <UnitPicker

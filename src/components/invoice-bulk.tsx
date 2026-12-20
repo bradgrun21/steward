@@ -1,5 +1,6 @@
 "use client";
 
+import { DraftCheck } from "./draft-check";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { discardBillFile, discardInbound, dropDraft, readBills, readInbound, saveBill, updateDraft, type BillRow } from "@/app/actions/invoice-upload";
@@ -34,7 +35,6 @@ type Waiting = { key: number; filename: string; error: string | null };
 
 let nextKey = 1;
 
-const toNumber = (s: string) => (s.trim() ? Number(s.replace(/[$,\s]/g, "")) : NaN);
 
 /**
  * Upload many invoice PDFs or pictures at once. Each is read into a line to
@@ -278,7 +278,7 @@ export function InvoiceBulk({
         const used = takenBy(l);
         const done = l.state === "saved";
         return (
-          <fieldset key={l.key} disabled={l.state !== "ready"} data-line className={`rounded-xl border bg-white p-4 shadow-sm ${done ? "border-emerald-200 bg-emerald-50/40" : "border-slate-200"}`}>
+          <fieldset key={l.key} disabled={l.state !== "ready"} data-line className={`min-w-0 rounded-xl border bg-white p-4 shadow-sm ${done ? "border-emerald-200 bg-emerald-50/40" : "border-slate-200"}`}>
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm">
               <a href={l.view} target="_blank" rel="noreferrer" className="min-w-0 truncate font-medium text-brand hover:underline">
                 {l.filename}
@@ -356,6 +356,9 @@ export function InvoiceBulk({
                   )}
                 </div>
                 <Items items={l.items} total={l.amount} assets={assets} rooms={rooms} onChange={(items) => edit(l.key, { items })} />
+                {(l.attachTo || l.items.some(i=>i.assetId || i.assetIds?.length)) && (
+                  <DraftCheck key={JSON.stringify([l.items,l.amount,l.attachTo])} items={JSON.stringify(l.items)} job={l.attachTo} total={l.amount} />
+                )}
                 {l.error && (
                   <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
                     {l.error}

@@ -1,5 +1,8 @@
 "use server";
 
+import { repairData } from "@/lib/repair-data";
+import { isUuid } from "@/lib/asset-lookup";
+
 import { checkBill } from "@/lib/watchdog";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -523,4 +526,51 @@ export async function discardBillFile(storedName: string): Promise<void> {
     .where(and(eq(documents.orgId, org.id), eq(documents.storedName, storedName)))
     .limit(1);
   if (!used) await removeStored(org.id, storedName);
+}
+
+// Preview only. Use the same validation and cent allocation as saving a bill.
+export async function checkRepairDraft(
+  json: string,
+  job: string,
+  total: string,
+): Promise<{ error?: string; units?: import("@/lib/repair").Snapshot[] }> {
+  const { org, hidden } = await requireAdmin();
+  if (hidden.some((t) => ["assets", "work-orders", "invoices"].includes(t)))
+    return { error: "Equipment history unavailable." };
+  if (typeof json !== "string" || json.length > 200000 || typeof job !== "string" || typeof total !== "string")
+    return { error: "Check the invoice." };
+  const lines = parseItems(json);
+  if (typeof lines === "string") return { error: lines };
+  const ids = new Set(lines.flatMap((l) => l.assetIds));
+  let fallback: string | undefined;
+  if (job) {
+    if (!isUuid(job)) return { error: "Choose a work order." };
+    const db = await getDb();
+    const [wo] = await db
+      .select({ asset: workOrders.assetId })
+      .from(workOrders)
+      .where(and(eq(workOrders.orgId, org.id), eq(workOrders.id, job)));
+    if (!wo) return { error: "Choose a work order." };
+    if (!ids.size && wo.asset) {
+      fallback = wo.asset;
+      ids.add(fallback);
+    }
+  }
+  if (!ids.size) return { error: "Choose equipment on a line or link a work order with equipment." };
+  const units = await repairData(org, [...ids], job || undefined);
+  if (units.length !== ids.size) return { error: "Choose active equipment for the comparison." };
+  for (const u of units) {
+    u.current = lines.flatMap((l) => {
+      const part = sharesOf(l).find((s) => s.assetId === u.id);
+      return part || fallback === u.id
+        ? [{ label: l.description, cents: part ? part.shareCents : l.amountCents, confirmed: false }]
+        : [];
+    });
+    if (!lines.length && fallback === u.id) {
+      const amount = Number(total.replace(/[$,\s]/g, ""));
+      if (amount > 0 && Number.isFinite(amount))
+        u.current = [{ label: "Bill total", cents: Math.round(amount * 100), confirmed: false }];
+    }
+  }
+  return { units };
 }

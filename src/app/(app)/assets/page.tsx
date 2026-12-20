@@ -1,3 +1,7 @@
+import { HealthOverview } from "@/components/health-overview";
+import { fleetRecords } from "@/lib/unit-records";
+import { snapshot } from "@/lib/repair";
+import { todayIn } from "@/lib/dates";
 import { ResearchControls } from "@/components/equipment-research";
 import Link from "next/link";
 import { and, eq, ilike, or } from "drizzle-orm";
@@ -76,6 +80,10 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
   );
   const groupOf = sort === "type" ? (a: (typeof rows)[number]) => a.category : sort === "location" ? (a: (typeof rows)[number]) => building(a.locationId) : () => "";
   const equipment=rows.filter(a=>!a.kind);
+  const activeUnits = equipment.filter(a=>a.status==="active");
+  const records = !hidden.includes("work-orders") && !hidden.includes("invoices") && activeUnits.length
+    ? await fleetRecords(org.id, activeUnits.map(a=>a.id), org.timezone) : null;
+  const today = todayIn(org.timezone);
   const ready=equipment.filter(a=>a.manufacturer?.trim()&&a.model?.trim()).length;
   const groups = new Map<string, typeof rows>();
   for (const a of rows) groups.set(groupOf(a), [...(groups.get(groupOf(a)) ?? []), a]);
@@ -93,7 +101,11 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
           </>
         }
       />
-      {user.role==="admin"&&equipment.length>0&&<div className="mb-4 rounded-2xl bg-brand-dark p-5 text-white">
+      {records && <HealthOverview key={JSON.stringify(sp)} rows={activeUnits.map(a=>{
+        const {id,name,label,upper,band,loss,critical,rating}=snapshot(a,records.get(a.id)??[],today);
+        return {id,name,label,upper,band,loss,critical,rating,place:place(a.locationId)||"No location"};
+      })} />}
+      {user.role==="admin"&&equipment.length>0&&!records&&<div className="mb-4 rounded-2xl bg-brand-dark p-5 text-white">
         <h2 className="text-xl font-semibold tracking-tight">{equipment.length} equipment units</h2>
         <div className="my-3 h-2.5 overflow-hidden rounded-full bg-amber-300"><div className="h-full rounded-full bg-emerald-300" style={{width:`${100*ready/equipment.length}%`}}/></div>
         <div className="flex justify-between gap-2 text-sm"><span className="text-emerald-100">{ready} ready to research</span><span className="text-amber-100">{equipment.length-ready} missing details</span></div>
