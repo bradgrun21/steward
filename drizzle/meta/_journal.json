@@ -330,6 +330,13 @@
       "when": 1797722122553,
       "tag": "0046_equipment_research",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797740573043,
+      "tag": "0047_website_inquiries",
+      "breakpoints": true
     }
   ]
 }

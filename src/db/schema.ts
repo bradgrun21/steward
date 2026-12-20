@@ -1179,3 +1179,24 @@ export const equipmentResearch = pgTable("equipment_research", {
   approved: jsonb("approved").$type<number[]>().notNull().default([]),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [index("equipment_research_asset_idx").on(t.orgId, t.assetId)]);
+
+// Website prospects belong only to the configured operator. No work orders or SMS.
+export const websiteLeads = pgTable("website_leads", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, {onDelete: "cascade"}),
+  requestId: uuid("request_id").notNull(),
+  name: text("name").notNull(),
+  email: text("email").notNull(),
+  company: text("company").notNull(),
+  preferred: text("preferred").notNull(),
+  brief: text("brief").notNull(),
+  status: text("status", {enum:["new","reviewed","archived"]}).notNull().default("new"),
+  createdAt: timestamp("created_at",{withTimezone:true}).notNull().defaultNow()
+}, t=>[uniqueIndex("website_lead_request").on(t.orgId,t.requestId), index("website_lead_org_time").on(t.orgId,t.createdAt)]);
+export const websiteStats = pgTable("website_stats", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, {onDelete:"cascade"}),
+  day: date("day").notNull(),
+  event: text("event").notNull(),
+  count: integer("count").notNull().default(1)
+}, t=>[uniqueIndex("website_stats_day").on(t.orgId,t.day,t.event)]);

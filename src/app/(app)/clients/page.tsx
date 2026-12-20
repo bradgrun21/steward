@@ -1,3 +1,4 @@
+import { WebsiteLeads } from "@/components/website-leads";
 import Link from "next/link";
 import { asc, count, desc, eq, inArray } from "drizzle-orm";
 import { createClient, openClient } from "@/app/actions/access";
@@ -35,6 +36,7 @@ export default async function ClientsPage() {
       <p className="-mt-3 mb-5 text-sm text-slate-500">
         Every organization on this site. Only you can see this screen. Open a client to work in it as if you were its admin.
       </p>
+      <WebsiteLeads />
       <Card className="divide-y divide-slate-100 overflow-hidden">
         {orgs.map((o) => (
           <div key={o.id} data-client={o.name} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
