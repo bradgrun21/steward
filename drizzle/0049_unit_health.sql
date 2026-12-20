@@ -1,0 +1,1 @@
+ALTER TABLE "assets" ADD COLUMN "health_review" jsonb DEFAULT '{}'::jsonb NOT NULL;

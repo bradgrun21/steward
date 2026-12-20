@@ -1,3 +1,4 @@
+import { UnitHealth } from "@/components/unit-health";
 import { planningBasis } from "@/lib/apply-equipment";
 import { EquipmentPanel } from "@/components/equipment-panel";
 import Link from "next/link";
@@ -183,6 +184,7 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
       />
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-3 lg:col-span-2">
+          {!kind && !hidden.includes("work-orders") && !hidden.includes("invoices") && <UnitHealth asset={asset} age={ageYears} today={today} timezone={org.timezone} admin={user.role==="admin"} />}
           <details open className="rounded-2xl border border-slate-200 bg-white">
             <summary className="cursor-pointer p-4 font-semibold">Overview</summary>
             <div className="space-y-4 px-3 pb-3">

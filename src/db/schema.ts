@@ -164,6 +164,7 @@ export const assets = pgTable(
     replacementCost: integer("replacement_cost"), // whole dollars
     purchaseCost: integer("purchase_cost"), // what was paid for it, whole dollars
     estimatedOriginalCents: integer("estimated_original_cents"),
+    healthReview: jsonb("health_review").$type<import("../lib/unit-health").Review>().notNull().default({}),
     appliedResearch: jsonb("applied_research").$type<import("../lib/apply-equipment").Applied[]>().notNull().default([]),
     status: text("status", { enum: ["active", "retired"] }).notNull().default("active"),
     notes: text("notes"),
