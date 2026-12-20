@@ -203,7 +203,7 @@ export default async function UpkeepPage({ searchParams }: { searchParams: Promi
     <>
       <PageHeader
         title="Recurring work"
-        subtitle="Inspections and the work that repeats. Each opens its own work order shortly before it is due."
+        subtitle="Tasks and inspections create work orders before they’re due."
         action={
           <>
             {seeCode && <Link href="/upkeep/binder" data-binder className={secondaryButtonClass}>Inspection binder</Link>}

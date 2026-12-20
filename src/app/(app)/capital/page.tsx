@@ -30,7 +30,7 @@ export default async function CapitalPage() {
     <>
       <PageHeader
         title="Capital plan"
-        subtitle="What your equipment cost, what it's worth on the books today, and what's coming due for replacement."
+        subtitle="Equipment value and replacement forecast"
         action={
           rows.length > 0 && (
             <div className="no-print flex flex-wrap gap-2">
@@ -147,7 +147,7 @@ export default async function CapitalPage() {
             </div>
             {totals.estimated > 0 && (
               <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
-                {totals.estimated} unit{totals.estimated === 1 ? " has" : "s have"} no price paid entered, so replacement cost stands in for it and the book value is an estimate. Add the price paid on the unit&apos;s page.
+                {totals.estimated} unit{totals.estimated === 1 ? " has" : "s have"} no price paid entered, so book value uses the approved original estimate when available, otherwise replacement cost. Add the price paid on the unit&apos;s page.
               </p>
             )}
             <p className="mt-3 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">

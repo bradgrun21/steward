@@ -1,26 +1,42 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { navFor, tabOf } from "./nav";
+import { navFor, tabOf, quickActions } from "./nav";
 
-const labels = (hidden: string[], siteAdmin = false) => navFor({ hidden, siteAdmin }).map((t) => `${t.label}: ${t.screens.map((s) => s.label).join(", ")}`);
+const labels = (hidden: string[], siteAdmin = false) =>
+  navFor({ hidden, siteAdmin }).map((t) => `${t.label}: ${t.screens.map((s) => s.label).join(", ")}`);
 
-test("everyone with full access gets five tabs", () => {
+test("everyone with full access gets all sections", () => {
   assert.deepEqual(labels([]), [
     "Home: Home",
-    "Work: Work orders, Calendar, Cleaning, Walkthroughs",
-    "Recurring: Recurring work",
-    "Buildings: Locations, Assets, Map, Thermostats, Utilities, Projects, Capital plan",
-    "Vendors: Vendors, Invoices",
+    "Work: Work orders, Calendar, Walkthroughs",
+    "Locations: Locations, Equipment, Map, Thermostats",
+    "Maintenance: Tasks & inspections, Cleaning",
+    "Expenses: Invoices, Utilities",
+    "Planning: Projects, Capital plan",
+    "Vendors: Vendors",
   ]);
   assert.ok(labels([], true)[4].endsWith("Price book"));
 });
 
 test("a tab disappears when every screen in it is switched off", () => {
-  const all = ["calendar", "walkthroughs", "map", "assets", "maintenance", "compliance", "vendors", "invoices", "capital", "utilities", "thermostats", "locations"];
+  const all = [
+    "calendar",
+    "walkthroughs",
+    "map",
+    "assets",
+    "maintenance",
+    "compliance",
+    "vendors",
+    "invoices",
+    "capital",
+    "utilities",
+    "thermostats",
+    "locations",
+  ];
   assert.deepEqual(labels(all), ["Home: Home", "Work: Work orders"]);
   // Upkeep stays while either half of it is on
-  assert.ok(labels(["maintenance"]).includes("Recurring: Recurring work"));
-  assert.ok(!labels(["maintenance", "compliance"]).some((l) => l.startsWith("Recurring")));
+  assert.ok(labels(["maintenance"]).includes("Maintenance: Tasks & inspections, Cleaning"));
+  assert.ok(!labels(["maintenance", "compliance", "calendar"]).some((l) => l.startsWith("Maintenance")));
 });
 
 test("a tab opens on the first screen the person can use", () => {
@@ -35,8 +51,21 @@ test("each address lights up the right tab", () => {
   assert.equal(at("/work-orders/abc"), "work");
   assert.equal(at("/maintenance/new"), "upkeep");
   assert.equal(at("/compliance"), "upkeep");
-  assert.equal(at("/capital"), "buildings");
-  assert.equal(at("/price-book/x"), "vendors");
+  assert.equal(at("/capital"), "planning");
+  assert.equal(at("/price-book/x"), "expenses");
   assert.equal(at("/messages"), null);
   assert.equal(at("/settings"), null);
+});
+
+test("shortcuts follow role and enabled screens", () => {
+  const tabs = navFor({ hidden: ["assets", "capital"], siteAdmin: false });
+  assert.deepEqual(
+    quickActions(tabs, false).map((a) => a.href),
+    ["/work-orders/new"],
+  );
+  assert.deepEqual(
+    quickActions(tabs, true).map((a) => a.href),
+    ["/work-orders/new", "/invoices/upload"],
+  );
+  assert.equal(tabOf(tabs, "/cleaning")?.key, "upkeep");
 });

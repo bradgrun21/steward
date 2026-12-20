@@ -36,7 +36,7 @@ export default async function ProjectsPage() {
         subtitle={
           rows.length
             ? `${open.length} open. ${dollars(open.reduce((n, r) => n + r.sum.initial, 0))} planned and ${dollars(open.reduce((n, r) => n + r.sum.actual, 0))} spent so far on open projects.`
-            : "Remodels, build-outs and other one-off work: the quotes, the bills, the timeline, and what it was meant to cost against what it did."
+            : "Plan budgets and track spending."
         }
       />
       <div className="grid gap-6 lg:grid-cols-3">
@@ -76,7 +76,7 @@ export default async function ProjectsPage() {
         </div>
         <Card className="h-fit p-5">
           <div data-new-project>
-            <h2 className="mb-3 font-semibold text-slate-900">Start a project</h2>
+            <h2 id="new-project" className="scroll-mt-24 mb-3 font-semibold text-slate-900">Start a project</h2>
             <ActionForm action={createProject} className="space-y-3">
               <Field label="Name">
                 <input name="name" required maxLength={120} placeholder="e.g. Nursery remodel" className={inputClass} />

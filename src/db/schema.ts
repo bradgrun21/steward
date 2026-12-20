@@ -20,6 +20,7 @@ export const organizations = pgTable("organizations", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
   slug: text("slug").notNull().unique(),
+  coverPhoto: text("cover_photo"),
   timezone: text("timezone").notNull().default("America/Chicago"),
   nextWorkOrderNumber: integer("next_work_order_number").notNull().default(1),
   // send new work orders straight to the preferred vendor for their trade
@@ -162,6 +163,8 @@ export const assets = pgTable(
     expectedLifeYears: integer("expected_life_years"),
     replacementCost: integer("replacement_cost"), // whole dollars
     purchaseCost: integer("purchase_cost"), // what was paid for it, whole dollars
+    estimatedOriginalCents: integer("estimated_original_cents"),
+    appliedResearch: jsonb("applied_research").$type<import("../lib/apply-equipment").Applied[]>().notNull().default([]),
     status: text("status", { enum: ["active", "retired"] }).notNull().default("active"),
     notes: text("notes"),
     photo: text("photo"),

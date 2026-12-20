@@ -11,9 +11,13 @@ export function WorkOrderList({ rows, today }: { rows: WorkOrderRow[]; today: st
         const active = ACTIVE_STATUSES.includes(wo.status);
         const overdue = active && wo.dueDate !== null && wo.dueDate < today;
         return (
-          <Link key={wo.id} href={`/work-orders/${wo.id}`} className="block px-4 py-3 hover:bg-slate-50">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
+          <Link key={wo.id} href={`/work-orders/${wo.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50">
+            {wo.photos[0]&&(
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={`/files/${wo.photos[0]}`} alt="" loading="lazy" className="size-12 shrink-0 rounded-xl object-cover"/>
+            )}
+            <div className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0 flex-1 basis-36">
                 <p className="line-clamp-2 font-semibold text-slate-900 sm:line-clamp-1">
                   <span className="mr-2 font-mono text-xs font-normal text-slate-400">#{wo.number}</span>
                   {wo.title}

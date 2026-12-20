@@ -21,3 +21,25 @@ body {
     background: #fff;
   }
 }
+
+.steward-shell {
+  --color-brand: #076342;
+  --color-brand-dark: #073e30;
+  --color-brand-soft: #def7eb;
+  --color-slate-900: #102b23;
+  --color-slate-800: #1d3831;
+  --color-slate-500: #51665e;
+  --color-slate-200: #dce7e0;
+  background: #f7faf8;
+  color: #122e25;
+  accent-color: var(--color-brand);
+}
+.steward-shell main :where(section > h2, section > div:first-child > h2) {
+  font-size: 1.2rem;
+  line-height: 1.35;
+  font-weight: 700;
+  letter-spacing: -.025em;
+}
+@media print {
+  .steward-shell { background: white; }
+}

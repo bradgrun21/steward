@@ -63,7 +63,6 @@ export default async function VendorsPage({ searchParams }: { searchParams: Prom
     <>
       <PageHeader
         title="Vendors"
-        subtitle="The contractors who do the work. Work orders are routed to them by trade and site."
         action={
           <div className="flex flex-wrap gap-2">
             <Link href="/vendors/new" className={buttonClass}>Add vendor</Link>

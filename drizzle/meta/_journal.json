@@ -330,6 +330,20 @@
       "when": 1797722122553,
       "tag": "0046_equipment_research",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797740427545,
+      "tag": "0047_apply_equipment",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797740547785,
+      "tag": "0048_home_cover",
+      "breakpoints": true
     }
   ]
 }

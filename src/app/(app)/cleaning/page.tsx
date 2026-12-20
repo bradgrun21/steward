@@ -97,7 +97,7 @@ export default async function CleaningPage({ searchParams }: { searchParams: Pro
       <div className="no-print">
         <PageHeader
           title="Cleaning"
-          subtitle="The rooms your calendar says are in use each day, shaded on the map, ready to send to the cleaning vendor."
+          subtitle="Review rooms before sending the cleaning list."
           action={connected ? <PrintButton /> : undefined}
         />
       </div>

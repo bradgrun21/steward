@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, useTransition, useRef } from "react";
-import { approveResearch, researchEquipment } from "@/app/actions/equipment";
+import { applyEquipment, approveResearch, researchEquipment } from "@/app/actions/equipment";
 import { estimate, priceChange, topics, type Finding } from "@/lib/equipment";
 import { dollars } from "@/lib/money";
 import { buttonClass, secondaryButtonClass, inputClass } from "./ui";
@@ -28,7 +28,8 @@ export function ResearchControls({
   const selected = ready.filter((u) => picked.includes(u.id));
   const count = selected.length;
   const missing = units.length - ready.length;
-  if (!enabled) return <p>Online research needs the AI connection in Render. Invoice review still works.</p>;
+  if (!enabled)
+    return <p className="mb-3 text-sm text-slate-600">Online research unavailable. Invoice review still works.</p>;
   if (!bulk && missing)
     return (
       <Link className="text-brand underline" href={`/assets/${units[0].id}/edit`}>
@@ -54,11 +55,12 @@ export function ResearchControls({
     });
   }
   return (
-    <details className="rounded-xl border border-slate-200 bg-white text-sm mb-4">
+    <details className="rounded-xl border border-emerald-200 bg-brand-soft text-sm mb-4">
       <summary className="cursor-pointer p-4 font-semibold text-brand">
         {bulk ? "Bulk equipment research" : "Research equipment"}
       </summary>
       <fieldset disabled={busy} className="space-y-4 px-4 pb-4">
+        <p>USD per unit · Equipment only. Excludes installation, labor, freight, permits and tax.</p>
         {bulk && (
           <div>
             <p>
@@ -140,7 +142,11 @@ export function Review({
   runId,
   rows,
   approved,
+  original,
+  replacement,
 }: {
+  original: number | null;
+  replacement: number | null;
   id: string;
   runId: string;
   rows: Finding[];
@@ -152,36 +158,55 @@ export function Review({
   const chosen = rows.filter((row, i) => row.price && indices.includes(i));
   const prices = chosen.length ? chosen : rows;
   const change = priceChange(prices);
+  const [confirming, setConfirming] = useState(false);
+  const selected = rows.filter((_, i) => indices.includes(i));
+  const originals = chosen.filter((r) => r.price?.period === "Original");
+  const replacements = chosen.filter((r) => r.price?.period === "Replacement");
+  const conflict = originals.length > 1 || replacements.length > 1;
+  const invalid = chosen.some((r) => r.price!.cents < 100 || r.price!.cents > 2147483647);
+  function apply() {
+    start(async () => {
+      try {
+        setMessage(await applyEquipment(id, runId, indices, { original, replacement }));
+      } catch {
+        setMessage("Could not apply. Refresh to check the unit before retrying.");
+      }
+      setConfirming(false);
+    });
+  }
   return (
     <div className="space-y-3 py-3">
       {rows.some((row) => row.price) && (
         <p className="font-medium">{chosen.length ? "Selected price sources" : "All price sources"}</p>
       )}
-      {(["Original", "Replacement"] as const).map((period) => {
-        const e = estimate(prices, period);
-        return (
-          <div key={period} className="rounded-lg bg-slate-50 p-3">
-            <div>{period} estimate</div>
-            <strong className="text-lg">
-              {e ? dollars(e.low) + (e.high !== e.low ? " – " + dollars(e.high) : "") : "Unknown"}
-            </strong>
-            {e && (
-              <div>
-                {e.confidence} confidence · {e.sources} source domain{e.sources === 1 ? "" : "s"}
-              </div>
-            )}
-          </div>
-        );
-      })}
+      {rows.some((r) => r.price) &&
+        (["Original", "Replacement"] as const).map((period) => {
+          const e = estimate(prices, period);
+          return (
+            <div key={period} className="rounded-lg bg-slate-50 p-3">
+              <div>{period} estimate</div>
+              <strong className="text-lg">
+                {e ? dollars(e.low) + (e.high !== e.low ? " – " + dollars(e.high) : "") : "Unknown"}
+              </strong>
+              {e && (
+                <div>
+                  {e.confidence} confidence · {e.sources} source domain{e.sources === 1 ? "" : "s"}
+                </div>
+              )}
+            </div>
+          );
+        })}
       {change && (
         <p>
           Estimated equipment price change · <strong>{change}</strong>
         </p>
       )}
-      <p>
-        Estimates use exact models first. Confidence reflects agreement across sources. Check dates and model fit before
-        saving.
-      </p>
+      {rows.some((r) => r.price) && (
+        <p>
+          Estimates use exact models first. Confidence reflects agreement across sources. Check dates and model fit
+          before saving.
+        </p>
+      )}
       {rows.map((row, i) => (
         <div key={i} className="border-t border-slate-100 pt-3 break-words">
           <label className="flex gap-2 items-start">
@@ -191,6 +216,7 @@ export function Review({
               checked={indices.includes(i)}
               disabled={busy}
               onChange={(e) => {
+                setConfirming(false);
                 setMessage("");
                 setIndices(e.target.checked ? [...indices, i] : indices.filter((n) => n !== i));
               }}
@@ -205,7 +231,7 @@ export function Review({
             <summary className="cursor-pointer text-brand">Evidence · {new URL(row.url).hostname}</summary>
             <p className="my-2">{row.quote}</p>
             <a className="underline" href={row.url} target="_blank" rel="noreferrer">
-              Open source ↗
+              Open source →
             </a>
           </details>
         </div>
@@ -230,7 +256,79 @@ export function Review({
       >
         Save selection ({indices.length})
       </button>
-      <p role="status">{message}</p>
+      {conflict ? (
+        <p>Select one price per period to apply. You can bookmark multiple prices.</p>
+      ) : invalid ? (
+        <p>Choose a price between $1 and $21 million.</p>
+      ) : (
+        indices.length > 0 && (
+          <div className="mt-3">
+            {!confirming ? (
+              <button
+                type="button"
+                className={secondaryButtonClass}
+                disabled={busy}
+                onClick={() => {
+                  setConfirming(true);
+                  setMessage("");
+                }}
+              >
+                Apply
+              </button>
+            ) : (
+              <div className="rounded-xl bg-brand-soft p-4 space-y-3 text-slate-800">
+                <h3 className="font-bold text-brand-dark">Review changes</h3>
+                {originals.map((r) => (
+                  <p key="original">
+                    Original estimate · {original === null ? "Unset" : dollars(original)} →{" "}
+                    <strong>{dollars(r.price!.cents)}</strong>
+                  </p>
+                ))}
+                {replacements.map((r) => (
+                  <p key="replacement">
+                    Replacement cost · {replacement === null ? "Unset" : dollars(replacement * 100)} →{" "}
+                    <strong>{dollars(Math.round(r.price!.cents / 100) * 100)}</strong> · updates the capital plan in
+                    whole dollars.
+                  </p>
+                ))}
+                {selected
+                  .filter((r) => !r.price)
+                  .map((r, i) => (
+                    <p key={i}>
+                      <strong>{r.topic}</strong> · {r.note}
+                    </p>
+                  ))}
+                {selected.some((r) => r.topic === "Parts") && (
+                  <p>Confirm part numbers and sizes against the unit before applying.</p>
+                )}
+                {selected.some((r) => r.topic === "Manuals") && (
+                  <p>
+                    Steward will request the selected manuals from their sources. Direct PDFs up to 15 MB are copied.
+                    Other sources stay linked.
+                  </p>
+                )}
+                <p>Price paid stays unchanged. No tasks are scheduled automatically.</p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={buttonClass} disabled={busy} onClick={apply}>
+                    {busy ? "Applying…" : "Confirm changes"}
+                  </button>
+                  <button
+                    type="button"
+                    className={secondaryButtonClass}
+                    disabled={busy}
+                    onClick={() => setConfirming(false)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )
+      )}
+      <p className="font-medium text-brand" role="status">
+        {message}
+      </p>
     </div>
   );
 }

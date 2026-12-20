@@ -38,7 +38,7 @@ export default async function UtilitiesPage() {
 
   return (
     <>
-      <PageHeader title="Utilities" subtitle="Track every bill, see the trend, and catch leaks and waste early." />
+      <PageHeader title="Utilities" />
       {rows.length === 0 ? (
         <Empty title="No utility accounts yet">Add one account per meter below, then enter or import its bills.</Empty>
       ) : (

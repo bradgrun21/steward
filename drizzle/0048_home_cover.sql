@@ -1,0 +1,1 @@
+ALTER TABLE "organizations" ADD COLUMN "cover_photo" text;

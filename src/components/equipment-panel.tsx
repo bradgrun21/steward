@@ -11,11 +11,14 @@ export async function EquipmentPanel({ asset, invoices }: { asset: Asset; invoic
   const { id, name, manufacturer, model, orgId } = asset;
   const db = await getDb();
   const { equipmentResearch: r, invoiceLines: l, workOrders: w } = schema;
-  const history = await db
+  const allRuns = await db
     .select()
     .from(r)
-    .where(and(eq(r.orgId, orgId), eq(r.assetId, id), eq(r.identity, identity(asset))))
+    .where(and(eq(r.orgId, orgId), eq(r.assetId, id)))
     .orderBy(desc(r.createdAt));
+  const history = allRuns.filter((h) => h.identity === identity(asset));
+  const older = allRuns.filter((h) => h.identity !== identity(asset));
+  const latest = history.find((h) => h.findings.some((f) => f.price));
   const key = model?.toUpperCase().replace(/[^A-Z0-9]/g, "");
   const candidates =
     invoices && model && key && key.length >= 3
@@ -43,17 +46,12 @@ export async function EquipmentPanel({ asset, invoices }: { asset: Asset; invoic
       : [];
   return (
     <Card className="p-4 text-sm space-y-3">
-      <h2 className="text-base font-semibold">Equipment research</h2>
-      <p className="text-slate-600">
-        Equipment only · USD per unit. Excludes labor, installation, freight, permits and taxes. Saved research leaves
-        recorded costs unchanged.
-      </p>
-      {invoices && (
-        <details open={!!candidates.length}>
-          <summary className="cursor-pointer font-medium">Possible invoice matches ({candidates.length})</summary>
-          {candidates.length === 0 && (
-            <p className="py-2">No eligible invoice line with this model and a unit price.</p>
-          )}
+      {latest && (
+        <p className="font-medium text-brand">Last pricing research · {latest.createdAt.toISOString().slice(0, 10)}</p>
+      )}
+      {invoices && candidates.length > 0 && (
+        <details>
+          <summary className="cursor-pointer font-medium">Invoice matches to check ({candidates.length})</summary>
           {candidates.map(({ line, date, number, cents, serial }) => (
             <Link
               target="_blank"
@@ -74,13 +72,46 @@ export async function EquipmentPanel({ asset, invoices }: { asset: Asset; invoic
         enabled={!!process.env.ANTHROPIC_API_KEY}
       />
       {history.map((run, i) => (
-        <details key={run.id} open={i === 0} className="border-t border-slate-100 pt-3">
+        <details
+          key={run.id}
+          open={i === 0 && !asset.appliedResearch.some((a) => a.run === run.id)}
+          className="border-t border-slate-100 pt-3"
+        >
           <summary className="cursor-pointer font-semibold">
             {run.createdAt.toISOString().slice(0, 10)} · {run.findings.length} findings · {run.approved.length} saved
           </summary>
-          <Review id={id} runId={run.id} rows={run.findings} approved={run.approved} />
+          <Review
+            id={id}
+            runId={run.id}
+            rows={run.findings}
+            approved={run.approved}
+            original={asset.estimatedOriginalCents}
+            replacement={asset.replacementCost}
+          />
         </details>
       ))}
+      {older.length > 0 && (
+        <details className="border-t border-slate-100 pt-3">
+          <summary className="cursor-pointer font-semibold">
+            Earlier equipment details · {older.length} searches
+          </summary>
+          <p className="my-2 text-slate-600">
+            The make, model, serial or installation date changed. These results are read-only.
+          </p>
+          {older.map((run) => (
+            <details key={run.id}>
+              <summary className="cursor-pointer py-2">
+                {run.createdAt.toISOString().slice(0, 10)} · {run.findings.length} findings
+              </summary>
+              {run.findings.map((f, j) => (
+                <a className="block py-2 text-brand underline" href={f.url} target="_blank" rel="noreferrer" key={j}>
+                  {f.price ? f.price.period + " " + dollars(f.price.cents) : f.topic} · {f.note}
+                </a>
+              ))}
+            </details>
+          ))}
+        </details>
+      )}
     </Card>
   );
 }

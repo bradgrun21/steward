@@ -28,7 +28,7 @@ export default async function ScheduledMessagesPage() {
     <>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Messages</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Inbox</h1>
           <p className="text-sm text-slate-600">What Steward is set to send on its own, soonest first.</p>
         </div>
         <Link href="/messages/customize" className={secondaryButtonClass}>Customize messages</Link>

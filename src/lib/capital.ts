@@ -1,4 +1,5 @@
 import { isNull, and, eq, isNotNull } from "drizzle-orm";
+import { planningBasis } from "./apply-equipment";
 import { getDb, schema } from "@/db";
 import { locationOptions } from "./queries";
 
@@ -12,7 +13,7 @@ export type CapitalRow = {
   location: string | null;
   inService: number | null; // year
   life: number | null;
-  /** price paid, or the replacement cost standing in for it */
+  /** Price paid, then approved original estimate, then replacement cost */
   cost: number | null;
   costEstimated: boolean;
   replacement: number | null;
@@ -102,7 +103,7 @@ export async function capitalPlan(orgId: string, today: string): Promise<Capital
   const all = units.map((a): CapitalRow => {
     const inService = a.installDate ? Number(a.installDate.slice(0, 4)) : null;
     const life = a.expectedLifeYears && a.expectedLifeYears > 0 ? a.expectedLifeYears : null;
-    const cost = a.purchaseCost ?? a.replacementCost;
+    const cost = planningBasis(a);
     const replacement = a.replacementCost ?? a.purchaseCost;
     const age = inService !== null ? Math.max(0, year - inService) : null;
     const perYear = cost !== null && life ? cost / life : null;

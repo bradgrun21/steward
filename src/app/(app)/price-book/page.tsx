@@ -30,7 +30,7 @@ export default async function PriceBookPage({ searchParams }: { searchParams: Pr
     <>
       <PageHeader
         title="Price book"
-        subtitle="What work should cost, built from real bills across all your clients. Only you can see this."
+        subtitle="Prices across clients · Site admin only"
         action={
           waiting > 0 ? (
             <Link href="/price-book/match" className={buttonClass}>

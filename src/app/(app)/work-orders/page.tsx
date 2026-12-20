@@ -78,7 +78,7 @@ export default async function WorkOrdersPage({
         <>
           {toggle}
           <Link href="/work-orders/new" className={buttonClass}>
-            New work order
+            + Work order
           </Link>
         </>
       }

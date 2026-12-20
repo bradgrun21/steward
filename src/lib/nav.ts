@@ -1,12 +1,14 @@
-// The menu: five tabs, each holding a few screens. Shared by the top bar, the
-// phone's bottom bar and the Home screen, so they always agree.
-
 export type NavScreen = { href: string; label: string; also?: string[] };
 export type NavTab = { key: string; label: string; icon: string; href: string; screens: NavScreen[] };
 
 type Who = { hidden: string[]; siteAdmin: boolean };
 
-const ALL: { key: string; label: string; icon: string; screens: (NavScreen & { needs?: string[]; siteAdmin?: boolean })[] }[] = [
+const ALL: {
+  key: string;
+  label: string;
+  icon: string;
+  screens: (NavScreen & { needs?: string[]; siteAdmin?: boolean })[];
+}[] = [
   { key: "home", label: "Home", icon: "home", screens: [{ href: "/dashboard", label: "Home" }] },
   {
     key: "work",
@@ -15,27 +17,49 @@ const ALL: { key: string; label: string; icon: string; screens: (NavScreen & { n
     screens: [
       { href: "/work-orders", label: "Work orders", needs: ["work-orders"] },
       { href: "/calendar", label: "Calendar", needs: ["calendar"] },
-      { href: "/cleaning", label: "Cleaning", needs: ["calendar"] },
       { href: "/walkthroughs", label: "Walkthroughs", needs: ["walkthroughs"] },
     ],
   },
   {
-    key: "upkeep",
-    label: "Recurring",
-    icon: "upkeep",
-    // one screen for recurring tasks and required inspections
-    screens: [{ href: "/upkeep", label: "Recurring work", needs: ["maintenance", "compliance"], also: ["/maintenance", "/compliance"] }],
-  },
-  {
     key: "buildings",
-    label: "Buildings",
+    label: "Locations",
     icon: "buildings",
     screens: [
       { href: "/locations", label: "Locations", needs: ["locations"] },
-      { href: "/assets", label: "Assets", needs: ["assets"] },
+      { href: "/assets", label: "Equipment", needs: ["assets"] },
       { href: "/map", label: "Map", needs: ["map"] },
       { href: "/thermostats", label: "Thermostats", needs: ["thermostats"] },
+    ],
+  },
+  {
+    key: "upkeep",
+    label: "Maintenance",
+    icon: "upkeep",
+    screens: [
+      {
+        href: "/upkeep",
+        label: "Tasks & inspections",
+        needs: ["maintenance", "compliance"],
+        also: ["/maintenance", "/compliance"],
+      },
+      { href: "/cleaning", label: "Cleaning", needs: ["calendar"] },
+    ],
+  },
+  {
+    key: "expenses",
+    label: "Expenses",
+    icon: "expenses",
+    screens: [
+      { href: "/invoices", label: "Invoices", needs: ["invoices"] },
       { href: "/utilities", label: "Utilities", needs: ["utilities"] },
+      { href: "/price-book", label: "Price book", siteAdmin: true },
+    ],
+  },
+  {
+    key: "planning",
+    label: "Planning",
+    icon: "planning",
+    screens: [
       { href: "/projects", label: "Projects", needs: ["capital"] },
       { href: "/capital", label: "Capital plan", needs: ["capital"] },
     ],
@@ -44,11 +68,7 @@ const ALL: { key: string; label: string; icon: string; screens: (NavScreen & { n
     key: "vendors",
     label: "Vendors",
     icon: "vendors",
-    screens: [
-      { href: "/vendors", label: "Vendors", needs: ["vendors"] },
-      { href: "/invoices", label: "Invoices", needs: ["invoices"] },
-      { href: "/price-book", label: "Price book", siteAdmin: true },
-    ],
+    screens: [{ href: "/vendors", label: "Vendors", needs: ["vendors"] }],
   },
 ];
 
@@ -65,9 +85,20 @@ export function navFor({ hidden, siteAdmin }: Who): NavTab[] {
 
 const under = (path: string, href: string) => path === href || path.startsWith(href + "/");
 
-export const onScreen = (path: string, s: NavScreen) => under(path, s.href) || (s.also ?? []).some((a) => under(path, a));
+export const onScreen = (path: string, s: NavScreen) =>
+  under(path, s.href) || (s.also ?? []).some((a) => under(path, a));
 
 /** The tab the current address belongs to, if any (Messages and Settings belong to none). */
 export function tabOf(tabs: NavTab[], path: string): NavTab | null {
   return tabs.find((t) => t.screens.some((s) => onScreen(path, s))) ?? null;
+}
+
+export function quickActions(tabs: NavTab[], admin: boolean) {
+  const visible = new Set(tabs.flatMap((t) => t.screens.map((s) => s.href)));
+  return [
+    { base: "/work-orders", href: "/work-orders/new", label: "Work order" },
+    { base: "/assets", href: "/assets/new", label: "Equipment" },
+    { base: "/invoices", href: "/invoices/upload", label: "Upload invoice" },
+    { base: "/projects", href: "/projects#new-project", label: "Project" },
+  ].filter((a) => visible.has(a.base) && (a.base !== "/invoices" || admin));
 }

@@ -10,7 +10,7 @@ import { requireTab } from "@/lib/auth";
 import { CAPTURE_KINDS, captureKind, summary } from "@/lib/capture";
 import { locationOptions } from "@/lib/queries";
 
-export const metadata = { title: "Assets" };
+export const metadata = { title: "Equipment" };
 
 const { assets } = schema;
 
@@ -75,6 +75,8 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
             : (a, b) => a.category.localeCompare(b.category) || byName(a, b),
   );
   const groupOf = sort === "type" ? (a: (typeof rows)[number]) => a.category : sort === "location" ? (a: (typeof rows)[number]) => building(a.locationId) : () => "";
+  const equipment=rows.filter(a=>!a.kind);
+  const ready=equipment.filter(a=>a.manufacturer?.trim()&&a.model?.trim()).length;
   const groups = new Map<string, typeof rows>();
   for (const a of rows) groups.set(groupOf(a), [...(groups.get(groupOf(a)) ?? []), a]);
   const filtered = !!(q || type || at || kind || sp.show || sp.sort);
@@ -83,22 +85,27 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
   return (
     <>
       <PageHeader
-        title="Assets"
+        title="Equipment"
         subtitle={`${rows.length} ${rows.length === 1 ? "item" : "items"}${filtered && rows.length !== all.length ? ` of ${all.length}` : ""}`}
         action={
           <>
-            {!hidden.includes("map") && (
-              <Link href="/map?type=asset" data-on-map className={secondaryButtonClass}>View on map</Link>
-            )}
-            <Link href="/assets/labels" className={secondaryButtonClass}>Print QR labels</Link>
             <Link href={`/assets/new${at ? `?at=${at}` : ""}`} data-add-equipment className={buttonClass}>Add equipment</Link>
           </>
         }
       />
-      {user.role === "admin" && rows.some(a => !a.kind) && (
-        <ResearchControls key={JSON.stringify(sp)} bulk enabled={!!process.env.ANTHROPIC_API_KEY}
-          units={rows.filter(a => !a.kind).map(({ id, name, manufacturer, model }) => ({ id, name, manufacturer, model }))} />
+      {user.role==="admin"&&equipment.length>0&&<div className="mb-4 rounded-2xl bg-brand-dark p-5 text-white">
+        <h2 className="text-xl font-semibold tracking-tight">{equipment.length} equipment units</h2>
+        <div className="my-3 h-2.5 overflow-hidden rounded-full bg-amber-300"><div className="h-full rounded-full bg-emerald-300" style={{width:`${100*ready/equipment.length}%`}}/></div>
+        <div className="flex justify-between gap-2 text-sm"><span className="text-emerald-100">{ready} ready to research</span><span className="text-amber-100">{equipment.length-ready} missing details</span></div>
+      </div>}
+      {user.role === "admin" && equipment.length>0 && (
+        <ResearchControls key={"research:"+JSON.stringify(sp)} bulk enabled={!!process.env.ANTHROPIC_API_KEY}
+          units={equipment.map(({ id, name, manufacturer, model }) => ({ id, name, manufacturer, model }))} />
       )}
+      <div className="mb-3 flex items-center gap-2 text-sm">
+        {!hidden.includes("map") && <Link href="/map?type=asset" data-on-map className="font-semibold text-brand">View on map</Link>}
+        <Link href="/assets/labels" className="ml-auto font-semibold text-brand">Print QR labels</Link>
+      </div>
       <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm" data-quick-kinds>
         {quick.map((k) => {
           const n = all.filter((a) => a.kind === k.id && a.status === "active").length;
@@ -111,11 +118,15 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
           );
         })}
       </div>
-      <form key={JSON.stringify(sp)} className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_auto] lg:items-end" role="search" data-asset-filters>
+      <form key={JSON.stringify(sp)} className="mb-4 space-y-2" role="search" data-asset-filters>
         {kind && <input type="hidden" name="kind" value={kind} />}
-        <Field label="Search">
-          <input name="q" defaultValue={q} placeholder="Name, model, serial or label code" className={inputClass} />
-        </Field>
+        <div className="flex items-center gap-2">
+          <input aria-label="Search" name="q" defaultValue={q} placeholder="Name, model, serial or label" className={inputClass+" min-w-0"} />
+          <button type="submit" className={buttonClass}>Search</button>
+        </div>
+        <details open={filtered}>
+          <summary className="cursor-pointer py-2 font-semibold text-sm text-brand">Filter and sort</summary>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
         <Field label="Type">
           <select name="type" defaultValue={type} className={inputClass}>
             <option value="">All types</option>
@@ -144,14 +155,16 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
           )}
         </div>
         {hiddenCount > 0 && (
-          <label className="flex items-center gap-2 text-sm text-slate-700 sm:col-span-2 lg:col-span-5">
+          <label className="flex items-center gap-2 text-sm text-slate-700 sm:col-span-2 lg:col-span-4">
             <input type="checkbox" name="show" value="all" defaultChecked={sp.show === "all"} className="h-4 w-4 rounded border-slate-300" />
             Include {hiddenCount} retired
           </label>
         )}
+          </div>
+        </details>
       </form>
       {rows.length === 0 ? (
-        <Empty title={filtered ? "No matches" : "No assets yet"}>
+        <Empty title={filtered ? "No matches" : "No equipment yet"}>
           {filtered ? "Try a different search or clear the filters." : "Start with the expensive things: HVAC units, water heaters, the roof, AV gear."}
         </Empty>
       ) : (
@@ -166,6 +179,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
                 {rows.map((a) => (
                   <AssetRow
                     key={a.id}
+                    photo={a.photo}
                     id={a.id}
                     name={a.name}
                     sub={[sort === "type" ? null : a.category, place(a.locationId) || null, captureKind(a.kind) ? summary(captureKind(a.kind)!, a.details) : [a.manufacturer, a.model].filter(Boolean).join(" ")].filter(Boolean).join(" · ") || "No location set"}

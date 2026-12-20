@@ -24,7 +24,7 @@ export default async function LocationsPage() {
             <Link href="/locations/signs" data-signs className={secondaryButtonClass}>Print text-in signs</Link>
           </span>
         }
-        subtitle={`${buildings.length} building${buildings.length === 1 ? "" : "s"} and areas, ${all.length - buildings.length} rooms. Open a room or building to keep its paint colours, lamps and roof access with it.`} />
+        subtitle={`${buildings.length} building${buildings.length === 1 ? "" : "s"} and areas, ${all.length - buildings.length} rooms.`} />
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-4 lg:col-span-2">
           {buildings.length === 0 && <Empty title="No locations yet">Add your first building on this page.</Empty>}

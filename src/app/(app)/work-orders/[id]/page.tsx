@@ -38,14 +38,14 @@ const { workOrders, workOrderEvents, users, assets, vendors, documents, pmTasks,
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export default async function WorkOrderPage({ params }: { params: Promise<{ id: string }> }) {
-  const { org, user } = await requireTab("work-orders");
+  const { org, user, hidden } = await requireTab("work-orders");
   const { id } = await params;
   if (!UUID.test(id)) notFound();
   const db = await getDb();
   const [row] = await db
     .select({ wo: workOrders, asset: assets, vendor: vendors })
     .from(workOrders)
-    .leftJoin(assets, eq(assets.id, workOrders.assetId))
+    .leftJoin(assets, and(eq(assets.id, workOrders.assetId),eq(assets.orgId,org.id)))
     .leftJoin(vendors, eq(vendors.id, workOrders.vendorId))
     .where(and(eq(workOrders.id, id), eq(workOrders.orgId, org.id)));
   if (!row) notFound();
@@ -142,6 +142,13 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-6 lg:col-span-2">
           <Card className="p-5">
+            {asset&&!hidden.includes("assets")&&<Link href={`/assets/${asset.id}`} className="mb-4 flex items-center gap-3 rounded-xl bg-brand-soft p-3 text-brand-dark">
+              {asset.photo&&(
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={`/files/${asset.photo}`} alt="" className="size-14 rounded-lg object-cover"/>
+              )}
+              <span className="min-w-0 flex-1"><span className="block text-xs font-semibold uppercase tracking-wider text-brand">View equipment</span><strong className="break-words">{asset.name}</strong></span>→
+            </Link>}
             {wo.description ? (
               <p className="whitespace-pre-wrap text-sm text-slate-800">{wo.description}</p>
             ) : (
@@ -149,10 +156,10 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
             )}
             {wo.photos.length > 0 && (
               <div className="mt-4 flex flex-wrap gap-2">
-                {wo.photos.map((p) => (
-                  <a key={p} href={`/files/${p}`} target="_blank" rel="noreferrer">
+                {wo.photos.map((p,i) => (
+                  <a key={p} className={i===0?"w-full":""} href={`/files/${p}`} target="_blank" rel="noreferrer">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={`/files/${p}`} alt="Work order photo" className="h-28 w-28 rounded-lg border border-slate-200 object-cover" />
+                    <img src={`/files/${p}`} alt="Work order photo" className={i===0?"max-h-80 w-full rounded-xl bg-slate-50 object-contain":"size-24 rounded-xl object-cover"} />
                   </a>
                 ))}
               </div>
@@ -355,7 +362,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
             <h2 className="mb-2 font-semibold text-slate-900">Activity</h2>
             <Card className="divide-y divide-slate-100">
               {events.map(({ e, who }) => (
-                <div key={e.id} className="px-4 py-3">
+                <div key={e.id} className="relative ml-5 border-l border-emerald-200 py-4 pl-5 pr-4 before:absolute before:-left-1.5 before:top-5 before:size-3 before:rounded-full before:bg-brand before:ring-4 before:ring-white">
                   <p className="text-xs text-slate-500">
                     {who ?? (e.type === "vendor" ? "Vendor" : e.type === "created" && wo.source !== "staff" ? "System" : "Someone")} ·{" "}
                     {formatDateTime(e.createdAt, org.timezone)}

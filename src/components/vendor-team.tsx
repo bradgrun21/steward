@@ -118,7 +118,7 @@ export function VendorTeam({ kind, token, team, what }: { kind: TeamKind; token:
 
   return (
     <section data-team className="no-print mt-5 rounded-xl border border-slate-200 bg-white p-4 shadow-sm print:hidden">
-      <h2 className="font-semibold text-slate-900">Send this to your team</h2>
+      <h2 className="font-semibold text-slate-900">Share with team</h2>
       <p className="mt-1 text-sm text-slate-600">
         {team.length ? `Tick who should get ${what} by text. Your people are saved for next time.` : `Add the people who need ${what}. They are saved, so next time you just tick a box.`}
       </p>

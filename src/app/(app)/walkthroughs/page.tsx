@@ -42,7 +42,7 @@ export default async function WalkthroughsPage() {
 
   return (
     <>
-      <PageHeader title="Walkthroughs" subtitle="Walk a building, snap everything that needs attention, then decide what happens to each item." />
+      <PageHeader title="Walkthroughs" />
       <Card className="mb-6 p-5">
         <h2 className="mb-3 font-semibold text-slate-900">Start a walkthrough</h2>
         <ActionForm action={startWalkthrough} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">

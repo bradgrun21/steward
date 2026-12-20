@@ -278,7 +278,7 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
             <div data-room-invoices>
               <Card className="p-5">
                 <h2 className="font-semibold text-slate-900">
-                  Invoice work here<span className="font-normal text-slate-500"> · {dollars(billedTotal)}</span>
+                  Expenses<span className="font-normal text-slate-500"> · {dollars(billedTotal)}</span>
                 </h2>
                 <ul className="mt-2 divide-y divide-slate-100 text-sm">
                   {billed.slice(0, 30).map((r) => (

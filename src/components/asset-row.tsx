@@ -6,7 +6,7 @@ import { renameAsset } from "@/app/actions/assets";
 import { inputClass } from "./ui";
 
 /** One line of the Assets list, with a pencil to change the name on the spot. */
-export function AssetRow({ id, name, sub, right }: { id: string; name: string; sub: string; right: ReactNode }) {
+export function AssetRow({ id, name, sub, right, photo }: { photo?: string|null; id: string; name: string; sub: string; right: ReactNode }) {
   const [editing, setEditing] = useState(false);
   const [shown, setShown] = useState(name);
   const [draft, setDraft] = useState(name);
@@ -62,11 +62,15 @@ export function AssetRow({ id, name, sub, right }: { id: string; name: string; s
   return (
     <div className="flex items-center gap-1 hover:bg-slate-50">
       <Link href={`/assets/${id}`} data-asset={shown} className="flex min-w-0 flex-1 items-center justify-between gap-3 py-3 pl-4 pr-1">
-        <div className="min-w-0">
+        {photo ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={`/files/${photo}`} alt="" loading="lazy" className="size-12 shrink-0 rounded-xl object-cover"/>
+        ) : <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-xl bg-brand-soft font-semibold text-brand">{shown.slice(0,2).toUpperCase()}</span>}
+        <div className="min-w-0 flex-1">
           <p className="truncate font-semibold text-slate-900">{shown}</p>
           <p className="truncate text-sm text-slate-500">{sub}</p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">{right}</div>
+        <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row">{right}</div>
       </Link>
       <button
         type="button"

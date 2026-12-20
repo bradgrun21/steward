@@ -33,7 +33,7 @@ export default async function NeedsYou() {
     <>
       <PageHeader
         title="Needs you"
-        subtitle="Steward sorts new requests and looks over every bill. Nothing here has been changed; each one waits for your answer."
+        subtitle="Review before applying changes."
         back={{ href: "/dashboard", label: "Home" }}
       />
       {also.length > 0 && (

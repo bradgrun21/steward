@@ -19,7 +19,7 @@ export default async function InboxLayout({ children }: { children: ReactNode })
       <AutoRefresh seconds={15} />
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Messages</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Inbox</h1>
           <p className="text-sm text-slate-600">{number ? `Texts to and from ${prettyPhone(number)}` : "Text messages"}</p>
         </div>
         <Link href="/messages/customize" data-customize className={secondaryButtonClass}>

@@ -33,7 +33,6 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
     <>
       <PageHeader
         title="Invoices"
-        subtitle="Every bill recorded on a work order. Download them as a spreadsheet for your accounting software."
         action={
           user.role === "admin" && (
             <div className="flex flex-wrap gap-2">

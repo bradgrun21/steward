@@ -22,17 +22,21 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
   const tabs = navFor({ hidden, siteAdmin });
   const links = [
+    ...(admin ? [{href:"/reports/monthly",label:"Monthly report"}] : []),
     { href: "/settings", label: admin ? "Settings and team" : "Settings" },
     ...(siteAdmin ? [{ href: "/clients", label: "Clients" }] : []),
   ];
   return (
-    <div className="min-h-screen">
+    <div className="steward-shell min-h-screen">
       <header className="no-print sticky top-0 z-20 border-b border-slate-200 bg-white">
         <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-3 px-4 sm:px-6 lg:h-16 lg:px-8">
           <Link href="/dashboard" className="flex min-w-0 items-center gap-2.5">
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-brand font-bold text-white">S</span>
-            <span className="hidden text-lg font-bold tracking-tight lg:inline">{APP_NAME}</span>
-            <span className="truncate text-sm font-semibold text-slate-800 lg:rounded-full lg:border lg:border-slate-200 lg:px-3 lg:py-1 lg:text-xs lg:font-medium lg:text-slate-500">
+            <svg aria-hidden viewBox="0 0 34 26" className="w-8 shrink-0">
+              <path fill="#14734f" d="M1 14 17 2v7L1 21z"/>
+              <path fill="#47be92" d="M17 2 33 14v7L17 9z"/>
+            </svg>
+            <span className="text-xl font-bold tracking-tight text-brand-dark">{APP_NAME}</span>
+            <span className="truncate border-l border-slate-200 pl-2 text-xs font-medium text-slate-600">
               {org.name}
             </span>
           </Link>
@@ -58,7 +62,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       )}
       <SubNav tabs={tabs} />
       <main className="mx-auto w-full min-w-0 max-w-6xl px-4 pb-28 pt-5 sm:px-6 lg:px-8 lg:pb-12 lg:pt-6">{children}</main>
-      <BottomNav tabs={tabs} />
+      <BottomNav admin={admin} tabs={tabs} />
     </div>
   );
 }

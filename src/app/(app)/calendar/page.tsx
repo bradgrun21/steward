@@ -97,8 +97,7 @@ export default async function CalendarPage({
     <>
       <PageHeader
         title="Calendar"
-        subtitle="Scheduled maintenance, inspections and every work order with a date."
-        action={<Link href="/work-orders/new" className={buttonClass}>New work order</Link>}
+        action={<Link href="/work-orders/new" className={buttonClass}>+ Work order</Link>}
       />
       <form key={JSON.stringify(filter)} method="get" className="no-print mb-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
         <input type="hidden" name="m" value={ym} />
