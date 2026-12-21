@@ -30,3 +30,36 @@ Try a room name, model and printed code. Try a second building, a different user
 and a switched organization. Only authorized active equipment should be visible.
 Set STEWARD_ASSIST_ENABLED=false and restart to disable. Do not merge to main
 or change hosted settings during this step.
+
+## Step 2 — Palm Valley inventory
+
+Migration 0050 creates an empty directory. Apply only in an isolated test database
+during the pilot. No users, locations or stock are seeded by the migration.
+Existing organization backups include inventory history. A building with history
+cannot be deleted, including after archiving items.
+
+Set STEWARD_INVENTORY_ENABLED=true and reuse STEWARD_ASSIST_ORG_ID and
+STEWARD_ASSIST_USER_IDS for authorized facilities staff. If Step 1 is enabled,
+those same users also get Step 1 lookup access. Set STEWARD_INVENTORY_REVIEWER_IDS
+to a comma-separated subset (proposed director and owner). Reviewers can approve
+their own submissions. Everyone on the list can see pending suggestions across
+all configured buildings. This is separate from the single equipment lookup site.
+
+Map each configured site to a different existing top-level location UUID.
+Omit sites outside the test. Invalid mappings disable the directory.
+
+- STEWARD_MISSION_NORTH_ID — Mission Campus, North Building (Building 1)
+- STEWARD_MISSION_SOUTH_ID — Mission Campus, South Building (Building 2)
+- STEWARD_MISSION_WEST_ID — Mission Campus, West End (Building 3)
+- STEWARD_EDINBURG_ID — Edinburg Campus, Edinburg
+
+Open Assets → Tools → Inventory. Submit batteries with a shelf location, approve,
+find by campus and suggest a move. Confirm the original stays visible until approval.
+Try rejecting the move as a reviewer and verify regular staff cannot approve.
+
+Optional STEWARD_TEACH_ENABLED=true uses the existing server ANTHROPIC_API_KEY
+for paid drafts. Each explicit draft request sends one optional JPEG and typed or
+keyboard-dictated description to Anthropic. No audio recording or photo storage
+in Steward. The per-process limit of six attempts per user/IP per minute is not
+a spending cap. Confirm provider settings and budget before activation.
+Disable both new flags to hide the workflow while retaining data.

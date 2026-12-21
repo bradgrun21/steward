@@ -1183,3 +1183,20 @@ export const equipmentResearch = pgTable("equipment_research", {
   approved: jsonb("approved").$type<number[]>().notNull().default([]),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [index("equipment_research_asset_idx").on(t.orgId, t.assetId)]);
+
+// Basic supplies directory. Proposed replacements stay separate until approved.
+export const inventoryEntries = pgTable("inventory_entries", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  buildingId: uuid("building_id").notNull().references(() => locations.id, { onDelete: "restrict" }),
+  category: text("category").notNull(),
+  name: text("name").notNull(),
+  spot: text("spot").notNull(),
+  notes: text("notes").notNull().default(""),
+  state: text("state", { enum: ["pending", "approved", "rejected", "archived"] }).notNull().default("pending"),
+  replaces: uuid("replaces"),
+  proposedBy: uuid("proposed_by").notNull(),
+  reviewedBy: uuid("reviewed_by"),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("inventory_scope_idx").on(t.orgId, t.buildingId, t.state)]);

@@ -12,6 +12,7 @@ import { LocationOptions } from "@/components/location-options";
 import { Card, Empty, Field, PageHeader, Tag, buttonClass, inputClass, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { pilotScope } from "@/lib/assist-pilot";
+import { inventoryScope } from "@/lib/inventory";
 import { requireTab } from "@/lib/auth";
 import { CAPTURE_KINDS, captureKind, summary } from "@/lib/capture";
 import { locationOptions } from "@/lib/queries";
@@ -108,6 +109,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
           <>
             <ActionMenu label="Tools">
               {pilotScope(session) && <Link href="/assist">Assist pilot</Link>}
+              {inventoryScope(session) && <Link href="/inventory">Inventory</Link>}
               {!hidden.includes("map") && <Link href="/map?type=asset" data-on-map>View on map</Link>}
               <Link href="/assets/labels">Print QR labels</Link>
             </ActionMenu>

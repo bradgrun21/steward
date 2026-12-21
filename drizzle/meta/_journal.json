@@ -351,6 +351,13 @@
       "when": 1797787661197,
       "tag": "0049_unit_health",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797890055250,
+      "tag": "0050_basic_inventory",
+      "breakpoints": true
     }
   ]
 }
