@@ -1,3 +1,7 @@
+import { LayerPlan } from "@/components/layer-plan";
+import { allowedLayers, mapData } from "@/lib/map-data";
+import { todayIn, isValidDate, addDays } from "@/lib/dates";
+import { DAYS_AHEAD } from "@/lib/cleaning";
 import Link from "next/link";
 import { toggleFocus } from "@/app/actions/focus";
 import { addMap, editMap, removeArea, removeMap, removeMarker } from "@/app/actions/maps";
@@ -20,17 +24,25 @@ import { capturePins } from "@/lib/capture-queries";
 
 export const metadata = { title: "Map" };
 
-export default async function MapPage({ searchParams }: { searchParams: Promise<{ vendor?: string; type?: string }> }) {
-  const { org } = await requireTab("map");
+export default async function MapPage({ searchParams }: { searchParams: Promise<{ vendor?: string; type?: string; day?: string }> }) {
+  const session = await requireTab("map");
+  const { org, hidden } = session;
   const sp = await searchParams;
+  const layers = allowedLayers(hidden);
+  const layer = layers.find(l=>l===sp.type);
+  const labels = {health:"Health",service:"Maintenance",cleaning:"Cleaning"};
+  const today = todayIn(org.timezone);
+  const min = addDays(today,-1), max = addDays(today,DAYS_AHEAD);
+  const day = sp.day && isValidDate(sp.day) && sp.day>=min && sp.day<=max ? sp.day : today;
   const equipment = sp.type === "asset";
   const safety = sp.type === "safety";
   const rooms = sp.type === "rooms";
-  const [maps, all, markers, places] = await Promise.all([
+  const [maps, all, markers, places, data] = await Promise.all([
     placedMaps(org.id),
-    safety || rooms ? [] : equipment ? assetPins(org.id) : openPins(org.id),
+    layer || safety || rooms ? [] : equipment ? assetPins(org.id) : openPins(org.id),
     safety ? listMarkers(org.id) : [],
     locationOptions(org.id),
+    layer ? mapData(session,layer,today,day) : null,
   ]);
   const buildings = places.filter((p) => !p.parentId);
   const outlined = rooms
@@ -60,7 +72,11 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
       <PageHeader
         title="Map"
         subtitle={
-          safety
+          layer==="health" ? "Tap a score for costs and open work. A question mark means incomplete records."
+          : layer==="service" ? "Each pin shows the next scheduled visit. Tap it for all due dates."
+          : layer==="cleaning" ? "Tap an outlined room for events and cleaning tasks."
+          : equipment ? "Tap a unit to open its record."
+          : safety
             ? "Shutoffs, panels and safety equipment, marked where they are. Print this page for the on-call binder."
             : rooms
               ? "Rooms and areas shaded where they are. Tap the corners of a room to outline it."
@@ -75,8 +91,9 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
         <>
           <nav aria-label="What to show" className="no-print mb-4 flex flex-wrap gap-2" data-map-views>
             {[
-              { href: "/map", label: "Open work", on: !equipment && !safety && !rooms },
+              { href: "/map", label: "Open work", on: !layer && !equipment && !safety && !rooms },
               { href: "/map?type=asset", label: `All equipment${equipment ? ` · ${all.length}` : ""}`, on: equipment },
+              ...layers.map(l=>({href:"/map?type="+l,label:labels[l],on:l===layer})),
               { href: "/map?type=safety", label: "Shutoffs and safety", on: safety },
               { href: "/map?type=rooms", label: "Rooms and areas", on: rooms },
             ].map((v) => (
@@ -105,7 +122,19 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
               </ul>
             </details>
           )}
-          {!equipment && !safety && !rooms && (
+          {layer==="cleaning" && (
+            <form className="mb-4 flex flex-wrap items-end gap-3">
+              <input type="hidden" name="type" value="cleaning" />
+              <Field label="Cleaning day"><input key={day} type="date" required name="day" min={min} max={max} defaultValue={day} className={inputClass}/></Field>
+              <button className={secondaryButtonClass}>Show day</button>
+              <Link href="/map?type=cleaning" className="py-2 text-sm font-semibold text-brand">Today</Link>
+            </form>
+          )}
+          {!!data?.missing && <p className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
+            {data.missing} {layer==="cleaning"?"on the cleaning list without room outlines.":"active units without pins."}{" "}
+            <Link className="underline" href={layer==="cleaning"?"/cleaning?day="+day:"/map?type=asset"}>View list</Link>
+          </p>}
+          {!layer && !equipment && !safety && !rooms && (
           <form key={JSON.stringify(sp)} className="no-print mb-4 flex flex-wrap items-end gap-3">
             <Field label="Vendor">
               <select name="vendor" defaultValue={sp.vendor ?? ""} className={inputClass}>
@@ -141,7 +170,10 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
                 <div key={m.id}>
                 {heading && <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">{heading}</h2>}
                 <Card className="p-4">
-                  {rooms ? (
+                  {layer && data ? (
+                    <LayerPlan key={layer+day} layer={layer} name={title} src={`/files/${m.image}`}
+                      spots={data.spots.filter(s=>s.map===m.id).sort((a,b)=>a.tone-b.tone||a.name.localeCompare(b.name))}/>
+                  ) : rooms ? (
                     (() => {
                       const here = outlined.filter((o) => o.mapId === m.id).map((o) => ({ id: o.id, name: labelOf(o.id), dots: o.dots! })).sort((a, b) => a.name.localeCompare(b.name));
                       // a building's floor plan offers that building and its rooms; a whole-site picture offers everything
