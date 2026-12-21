@@ -64,7 +64,8 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
         <Link href={`/invoices${filterQuery(filter, { show: "all" })}`} className={tab(all)}>All</Link>
       </div>
       {(everything.length > 0 || filtered) && (
-        <div data-invoice-filters>
+        <details data-invoice-filters key={JSON.stringify(sp)} open={!!(filtered || filter.sort)} className="mb-4">
+          <summary className="py-2 text-sm font-semibold text-brand">Filter and sort{filtered ? " · Filters applied" : ""}</summary>
           <form key={JSON.stringify(sp)} className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto_auto_1fr_auto] lg:items-end" role="search">
             {all && <input type="hidden" name="show" value="all" />}
             <Field label="Type">
@@ -104,7 +105,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
               )}
             </div>
           </form>
-        </div>
+        </details>
       )}
       {rows.length === 0 ? (
         <Empty title={filtered ? "No matches" : all ? "No invoices yet" : "Nothing waiting"}>

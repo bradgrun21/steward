@@ -102,3 +102,36 @@ export function quickActions(tabs: NavTab[], admin: boolean) {
     { base: "/projects", href: "/projects#new-project", label: "Project" },
   ].filter((a) => visible.has(a.base) && (a.base !== "/invoices" || admin));
 }
+
+/** Frequent destinations only. Resolve using the permitted screens, never the raw tab list. */
+export function shortcuts(tabs: NavTab[]) {
+  const screens = new Map(tabs.flatMap((tab) => tab.screens.map((screen) => [screen.href, screen] as const)));
+  const pick = (
+    href: string,
+    icon: "home" | "work" | "calendar" | "upkeep" | "buildings" | "equipment" | "vendors" | "expenses",
+    label?: string,
+  ) => {
+    const screen = screens.get(href);
+    return screen ? [{ ...screen, icon, label: label ?? screen.label }] : [];
+  };
+  return [
+    {
+      label: "Workspace",
+      items: [
+        ...pick("/dashboard", "home", "Today"),
+        ...pick("/work-orders", "work"),
+        ...pick("/calendar", "calendar"),
+        ...pick("/upkeep", "upkeep", "Maintenance"),
+      ],
+    },
+    {
+      label: "Manage",
+      items: [
+        ...pick("/locations", "buildings"),
+        ...pick("/assets", "equipment"),
+        ...pick("/vendors", "vendors"),
+        ...pick("/invoices", "expenses"),
+      ],
+    },
+  ].filter((g) => g.items.length);
+}

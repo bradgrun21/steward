@@ -11,7 +11,11 @@ import { LocationOptions } from "@/components/location-options";
 
 export const metadata = { title: "New work order" };
 
-export default async function NewWorkOrder({ searchParams }: { searchParams: Promise<{ asset?: string; title?: string }> }) {
+export default async function NewWorkOrder({
+  searchParams,
+}: {
+  searchParams: Promise<{ asset?: string; title?: string }>;
+}) {
   const { org } = await requireTab("work-orders");
   const [locs, team, assetList, sp, maps] = await Promise.all([
     locationOptions(org.id),
@@ -23,15 +27,22 @@ export default async function NewWorkOrder({ searchParams }: { searchParams: Pro
   const preset = assetList.find((a) => a.id === sp.asset);
 
   return (
-    <>
+    <div className="mx-auto max-w-3xl">
       <PageHeader title="New work order" back={{ href: "/work-orders", label: "Work orders" }} />
       <Card className="p-5">
         <ActionForm action={createWorkOrderAction} className="space-y-4">
           <Field label="What needs doing?">
-            <input name="title" required maxLength={200} defaultValue={sp.title?.slice(0, 200) ?? ""} placeholder="e.g. Leak under the kitchen sink" className={inputClass} />
+            <input
+              name="title"
+              required
+              maxLength={200}
+              defaultValue={sp.title?.slice(0, 200) ?? ""}
+              placeholder="e.g. Leak under the kitchen sink"
+              className={inputClass}
+            />
           </Field>
           <Field label="Details">
-            <textarea id="wo-description" name="description" rows={4} className={inputClass} />
+            <textarea id="wo-description" name="description" rows={2} className={inputClass} />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Location">
@@ -40,26 +51,12 @@ export default async function NewWorkOrder({ searchParams }: { searchParams: Pro
                 <LocationOptions locations={locs} />
               </select>
             </Field>
-            <Field label="Asset">
-              <select name="assetId" defaultValue={preset?.id ?? ""} className={inputClass}>
-                <option value="">None</option>
-                {assetList.map((a) => (
-                  <option key={a.id} value={a.id}>{a.name}</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Trade" hint="Leave on automatic to use the asset's category.">
-              <select name="category" defaultValue="" className={inputClass}>
-                <option value="">Automatic</option>
-                {tradesFor(org).map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
-              </select>
-            </Field>
             <Field label="Priority">
               <select name="priority" defaultValue="normal" className={inputClass}>
                 {PRIORITIES.map((p) => (
-                  <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>
+                  <option key={p} value={p}>
+                    {PRIORITY_LABEL[p]}
+                  </option>
                 ))}
               </select>
             </Field>
@@ -67,7 +64,9 @@ export default async function NewWorkOrder({ searchParams }: { searchParams: Pro
               <select name="assignedToId" defaultValue="" className={inputClass}>
                 <option value="">Unassigned</option>
                 {team.map((t) => (
-                  <option key={t.id} value={t.id}>{t.name}</option>
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
                 ))}
               </select>
             </Field>
@@ -75,13 +74,38 @@ export default async function NewWorkOrder({ searchParams }: { searchParams: Pro
               <input name="dueDate" type="date" className={inputClass} />
             </Field>
           </div>
-          <PinPicker maps={maps} />
           <PhotoInput name="photos" />
+          <details open={!!preset} className="border-y border-slate-200 py-3">
+            <summary className="py-1 font-semibold text-brand">
+              {maps.length ? "Equipment, trade and map" : "Equipment and trade"}
+            </summary>
+            <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              <Field label="Equipment">
+                <select name="assetId" defaultValue={preset?.id ?? ""} className={inputClass}>
+                  <option value="">None</option>
+                  {assetList.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Trade" hint="Automatic uses the equipment category.">
+                <select name="category" defaultValue="" className={inputClass}>
+                  <option value="">Automatic</option>
+                  {tradesFor(org).map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+            <PinPicker maps={maps} />
+          </details>
           <div>
             <Submit>Create work order</Submit>
           </div>
         </ActionForm>
       </Card>
-    </>
+    </div>
   );
 }

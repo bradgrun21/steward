@@ -24,7 +24,7 @@ export default async function NeedsYou() {
   ]);
   const also = [
     { n: toApprove, label: `work order${toApprove === 1 ? "" : "s"} to approve`, href: "/work-orders?view=approval" },
-    { n: review, label: `finished job${review === 1 ? "" : "s"} to review`, href: "/work-orders" },
+    { n: review, label: `finished job${review === 1 ? "" : "s"} to review`, href: "/work-orders?view=review" },
     { n: drafts, label: `uploaded invoice${drafts === 1 ? "" : "s"} to go through`, href: "/invoices/upload" },
   ].filter((a) => a.n > 0);
   const requests = items.filter((s) => !s.kind.startsWith("bill_"));

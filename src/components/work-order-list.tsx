@@ -1,58 +1,93 @@
 import Link from "next/link";
-import { ACTIVE_STATUSES } from "@/lib/constants";
+import { ACTIVE_STATUSES, PRIORITY_LABEL, STATUS_LABEL } from "@/lib/constants";
 import { dueLabel } from "@/lib/dates";
 import type { WorkOrderRow } from "@/lib/work-order-list";
-import { Card, PriorityBadge, StatusBadge, Tag } from "./ui";
+import { Icon, type IconName } from "./icon";
 
-export function WorkOrderList({ rows, today }: { rows: WorkOrderRow[]; today: string }) {
+const trade: Record<string, IconName> = {
+  HVAC: "hvac",
+  Plumbing: "water",
+  Electrical: "power",
+  "Fire & life safety": "safety",
+  Roofing: "home",
+  Grounds: "grounds",
+  Kitchen: "equipment",
+};
+
+// Keep one prominent status per row. Preserve the underlying status in the list details.
+function state({ wo, visit }: WorkOrderRow) {
+  if (ACTIVE_STATUSES.includes(wo.status)) {
+    if (wo.approvalStatus === "pending") return ["Needs approval", "waiting"];
+    if (wo.vendorStatus === "declined") return ["Vendor declined", "danger"];
+    if (wo.vendorStatus === "completed") return ["Ready for review", "done"];
+    if (visit) return ["On a visit", "waiting"];
+    if (wo.vendorStatus === "sent") return ["Waiting for vendor", "waiting"];
+    if (wo.source === "public" && wo.status === "open" && !wo.vendorStatus) return ["New report", "open"];
+  }
+  return [STATUS_LABEL[wo.status], wo.status];
+}
+
+export function WorkOrderList({
+  rows,
+  today,
+  summary = false,
+}: {
+  rows: WorkOrderRow[];
+  today: string;
+  summary?: boolean;
+}) {
   return (
-    <Card className="divide-y divide-slate-100 overflow-hidden">
-      {rows.map(({ wo, assignee, asset, vendor, location, visit }) => {
+    <div className={summary ? "st-orders st-compact" : "st-orders st-full"}>
+      {rows.map((row) => {
+        const { wo, assignee, asset, vendor, location } = row;
         const active = ACTIVE_STATUSES.includes(wo.status);
-        const overdue = active && wo.dueDate !== null && wo.dueDate < today;
+        const priority = wo.priority === "high" || wo.priority === "urgent";
+        const [label, tone] = state(row);
+        const owner = vendor || assignee || (active ? "Unassigned" : null);
+        const details = [
+          `#${wo.number}`,
+          location,
+          summary ? !location && (asset || owner) : asset,
+          !summary && owner,
+          !summary && label !== STATUS_LABEL[wo.status] && STATUS_LABEL[wo.status],
+        ]
+          .filter(Boolean)
+          .join(" · ");
         return (
-          <Link key={wo.id} href={`/work-orders/${wo.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50">
-            {wo.photos[0]&&(
+          <Link key={wo.id} href={`/work-orders/${wo.id}`} className="st-order">
+            {wo.photos[0] ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={`/files/${wo.photos[0]}`} alt="" loading="lazy" className="size-12 shrink-0 rounded-xl object-cover"/>
+              <img src={`/files/${wo.photos[0]}`} alt="" loading="lazy" className="st-trade" />
+            ) : (
+              <span className="st-trade">
+                <Icon name={trade[wo.category ?? ""] ?? "upkeep"} />
+              </span>
             )}
-            <div className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-2">
-              <div className="min-w-0 flex-1 basis-36">
-                <p className="line-clamp-2 font-semibold text-slate-900 sm:line-clamp-1">
-                  <span className="mr-2 font-mono text-xs font-normal text-slate-400">#{wo.number}</span>
-                  {wo.title}
-                </p>
-                <p className="mt-0.5 truncate text-sm text-slate-500">
-                  {[location, asset, vendor ? `Vendor: ${vendor}` : assignee ? `Assigned to ${assignee}` : active ? "Unassigned" : null]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
-              </div>
-              <div className="flex shrink-0 flex-col items-end gap-1">
-                <div className="flex gap-1">
-                  <PriorityBadge priority={wo.priority} />
-                  <StatusBadge status={wo.status} />
-                </div>
-                {active && wo.dueDate && (
-                  <span className={`text-xs ${overdue ? "font-semibold text-red-700" : "text-slate-500"}`}>
-                    {dueLabel(wo.dueDate, today)}
+            <div className="st-order-body">
+              <h3>{wo.title}</h3>
+              <div className="st-order-meta">
+                {priority && (
+                  <span className="st-priority" data-priority={wo.priority}>
+                    <Icon name="flag" className="size-3.5" />
+                    {PRIORITY_LABEL[wo.priority]}
                   </span>
                 )}
-                {wo.source === "public" && wo.status === "open" && !wo.vendorStatus && wo.approvalStatus !== "pending" && <Tag>New report</Tag>}
-                {active && wo.approvalStatus === "pending" && (
-                  <span className="inline-flex items-center whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
-                    Needs approval
-                  </span>
-                )}
-                {active && wo.vendorStatus === "completed" && <Tag>Ready for review</Tag>}
-                {active && wo.vendorStatus === "declined" && <Tag>Vendor declined</Tag>}
-                {active && wo.vendorStatus === "sent" && <Tag>Waiting for vendor</Tag>}
-                {active && visit && <Tag>On a visit</Tag>}
+                <span title={details}>{details}</span>
               </div>
+            </div>
+            <div className="st-order-state">
+              <span className="st-status" data-tone={tone}>
+                {label}
+              </span>
+              {active && wo.dueDate && (
+                <time dateTime={wo.dueDate} data-late={wo.dueDate < today || undefined}>
+                  {dueLabel(wo.dueDate, today)}
+                </time>
+              )}
             </div>
           </Link>
         );
       })}
-    </Card>
+    </div>
   );
 }

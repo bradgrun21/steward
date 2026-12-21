@@ -1,19 +1,13 @@
 import { and, asc, eq } from "drizzle-orm";
-import Link from "next/link";
+import { WorkFilters, WorkHeader, VIEWS } from "@/components/work-views";
+import type { WorkView } from "@/lib/work-order-list";
 import { addToVisit } from "@/app/actions/focus";
 import { ActionForm, Submit } from "@/components/action-form";
 import { VisitSelect } from "@/components/visit-card";
 import { getDb, schema } from "@/db";
 import { Board } from "@/components/board";
 import { WorkOrderList } from "@/components/work-order-list";
-import {
-  Card,
-  Empty,
-  PageHeader,
-  Segmented,
-  buttonClass,
-  inputClass,
-} from "@/components/ui";
+import { Card, Empty } from "@/components/ui";
 import { requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { boardData } from "@/lib/board";
@@ -22,15 +16,6 @@ import { listWorkOrders } from "@/lib/work-order-list";
 import { generateDueMaintenance } from "@/lib/work-orders";
 
 export const metadata = { title: "Work orders" };
-
-const VIEWS = [
-  { key: "active", label: "Active" },
-  { key: "approval", label: "Needs approval" },
-  { key: "mine", label: "Assigned to me" },
-  { key: "visit", label: "Waiting on a visit" },
-  { key: "done", label: "Closed" },
-  { key: "all", label: "All" },
-] as const;
 
 export default async function WorkOrdersPage({
   searchParams,
@@ -45,59 +30,24 @@ export default async function WorkOrdersPage({
   const { org, user } = await requireTab("work-orders");
   await generateDueMaintenance(org, await baseUrl());
   const sp = await searchParams;
-  const view = VIEWS.find((v) => v.key === sp.view)?.key ?? "active";
+  const view = (Object.keys(VIEWS) as WorkView[]).find((key) => key === sp.view) ?? "active";
   const q = (sp.q ?? "").trim().slice(0, 100);
   const today = todayIn(org.timezone);
   const board = sp.board === "1";
-  const toggle = (
-    <div
-      className="inline-flex overflow-hidden rounded-lg border border-slate-300 bg-white text-sm font-semibold"
-      role="group"
-      aria-label="View"
-    >
-      <Link
-        href="/work-orders"
-        aria-current={board ? undefined : "page"}
-        className={`px-3.5 py-2.5 ${board ? "text-slate-600 hover:bg-slate-50" : "bg-brand text-white"}`}
-      >
-        List
-      </Link>
-      <Link
-        href="/work-orders?board=1"
-        aria-current={board ? "page" : undefined}
-        className={`px-3.5 py-2.5 ${board ? "bg-brand text-white" : "text-slate-600 hover:bg-slate-50"}`}
-      >
-        Board
-      </Link>
-    </div>
-  );
-  const header = (
-    <PageHeader
-      title="Work orders"
-      action={
-        <>
-          {toggle}
-          <Link href="/work-orders/new" className={buttonClass}>
-            + Work order
-          </Link>
-        </>
-      }
-    />
-  );
+  const query = new URLSearchParams();
+  if (view !== "active") query.set("view", view);
+  if (q) query.set("q", q);
+  const listUrl = query.size ? `/work-orders?${query}` : "/work-orders";
+  const header = <WorkHeader board={board} listUrl={listUrl} />;
   if (board) {
     return (
-      // the board uses the full width of the screen, not the usual narrow column
-      <div className="lg:relative lg:left-1/2 lg:w-[calc(100vw-4rem)] lg:-translate-x-1/2">
+      <div className="st-board">
         {header}
-        <Board
-          data={await boardData(org.id)}
-          today={today}
-          admin={user.role === "admin"}
-        />
+        <Board data={await boardData(org.id)} today={today} admin={user.role === "admin"} />
       </div>
     );
   }
-  const rows = await listWorkOrders(org.id, { view, userId: user.id, q });
+  const rows = await listWorkOrders(org.id, { view, today, userId: user.id, q });
   const picking = sp.pick === "1" && view === "active";
   const db = await getDb();
   const tasks =
@@ -109,12 +59,7 @@ export default async function WorkOrdersPage({
             nextDueDate: schema.pmTasks.nextDueDate,
           })
           .from(schema.pmTasks)
-          .where(
-            and(
-              eq(schema.pmTasks.orgId, org.id),
-              eq(schema.pmTasks.active, true),
-            ),
-          )
+          .where(and(eq(schema.pmTasks.orgId, org.id), eq(schema.pmTasks.active, true)))
           .orderBy(asc(schema.pmTasks.title))
       : [];
   // work orders made by a recurring task are the visit itself, so they can't ride on one
@@ -123,72 +68,38 @@ export default async function WorkOrdersPage({
   return (
     <>
       {header}
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <Segmented label="Show" items={VIEWS.map((v) => ({ href: `/work-orders?view=${v.key}${q ? `&q=${encodeURIComponent(q)}` : ""}`, label: v.label, current: view === v.key }))} />
-        <form className="min-w-40 flex-1" role="search">
-          <input type="hidden" name="view" value={view} />
-          <input
-            name="q"
-            defaultValue={q}
-            placeholder="Search title or #number"
-            aria-label="Search work orders"
-            className={inputClass}
-          />
-        </form>
-      </div>
-      {view === "active" && tasks.length > 0 && pickable.length > 0 && (
-        <p className="mb-3 text-sm">
-          <Link
-            href={{
-              pathname: "/work-orders",
-              query: picking
-                ? q
-                  ? { q }
-                  : {}
-                : { pick: "1", ...(q ? { q } : {}) },
-            }}
-            data-pick-toggle
-            className="font-medium text-brand hover:underline"
-          >
-            {picking ? "Back to the list" : "Add several to a recurring visit"}
-          </Link>
-        </p>
-      )}
+      <WorkFilters
+        view={view}
+        q={q}
+        picking={picking}
+        bulkUrl={
+          view === "active" && tasks.length && pickable.length
+            ? picking
+              ? listUrl
+              : listUrl + (query.size ? "&" : "?") + "pick=1"
+            : undefined
+        }
+      />
       {picking && pickable.length > 0 ? (
         <div data-pick-form>
           <ActionForm action={addToVisit} className="space-y-3">
             <Card className="divide-y divide-slate-100 overflow-hidden">
               {pickable.map(({ wo, location }) => (
-                <label
-                  key={wo.id}
-                  className="flex cursor-pointer items-start gap-3 px-4 py-3 hover:bg-slate-50"
-                >
-                  <input
-                    type="checkbox"
-                    name="wo"
-                    value={wo.id}
-                    className="mt-1 h-5 w-5 rounded border-slate-400"
-                  />
+                <label key={wo.id} className="flex cursor-pointer items-start gap-3 px-4 py-3 hover:bg-slate-50">
+                  <input type="checkbox" name="wo" value={wo.id} className="mt-1 h-5 w-5 rounded border-slate-400" />
                   <span className="min-w-0">
                     <span className="block font-semibold text-slate-900">
-                      <span className="mr-2 font-mono text-xs font-normal text-slate-400">
-                        #{wo.number}
-                      </span>
+                      <span className="mr-2 font-mono text-xs font-normal text-slate-400">#{wo.number}</span>
                       {wo.title}
                     </span>
                     <span className="block truncate text-sm text-slate-500">
-                      {[
-                        location,
-                        wo.reporterName ? `Asked by ${wo.reporterName}` : null,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
+                      {[location, wo.reporterName ? `Asked by ${wo.reporterName}` : null].filter(Boolean).join(" · ")}
                     </span>
                   </span>
                 </label>
               ))}
             </Card>
-            <div className="sticky bottom-20 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-md sm:bottom-4">
+            <div className="sticky bottom-20 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-md lg:bottom-4">
               <VisitSelect tasks={tasks} />
               <Submit>Add the ticked ones to this visit</Submit>
             </div>
@@ -198,9 +109,7 @@ export default async function WorkOrdersPage({
         <WorkOrderList rows={rows} today={today} />
       ) : (
         <Empty title={q ? "No matches" : "Nothing here"}>
-          {q
-            ? "Try a different search."
-            : "Work orders in this view will show up here."}
+          {q ? "Try a different search." : "Work orders in this view will show up here."}
         </Empty>
       )}
     </>

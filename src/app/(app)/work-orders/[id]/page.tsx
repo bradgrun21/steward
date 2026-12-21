@@ -119,6 +119,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
   const units = await assetOptions(org.id);
 
   const tellWhenDone = wo.status !== "done" && wo.status !== "cancelled" ? await reporterToText(wo) : null;
+  const dispatch = <DispatchCard org={org} wo={wo} vendor={vendor} options={vendorOptions} base={base} emailOn={emailConfigured()} textOn={smsConfigured()} />;
   const noticed = user.role === "admin" ? await openSuggestions(org.id, wo.id) : [];
   return (
     <>
@@ -134,6 +135,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
           <span className="flex flex-wrap items-center gap-2">
             <StatusBadge status={wo.status} />
             <PriorityBadge priority={wo.priority} />
+            {location && <span>{location} ·</span>}
             <span>Opened {formatDateTime(wo.createdAt, org.timezone)}</span>
           </span>
         }
@@ -170,115 +172,21 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
             )}
           </Card>
 
-          {waitingOn && <VisitCard workOrderId={wo.id} tasks={visitTasks} waiting={{ task: waitingOn.task, done: waitingOn.focus.done }} />}
-
-          {/* a request waiting on a visit is itself a focus item there, so its own list only shows if it has one */}
-          {((active && !waitingOn) || focus.length > 0) && (
-            <FocusCard
-              target="workOrder"
-              id={wo.id}
-              items={focus}
-              timezone={org.timezone}
-              maps={maps}
-              hint={
-                vendor
-                  ? `${vendor.name} sees these, with photos, on their job link${wo.reminderDays !== null && !wo.reminderSentAt ? " and in the reminder email" : ""}.`
-                  : "Things to make sure get done on this job. A vendor sees them once the work order is sent."
-              }
-            >
-              {vendor && wo.vendorToken && active && (
-                <ActionForm action={remindNow.bind(null, wo.id)} className="mt-3 border-t border-slate-100 pt-3">
-                  <Submit variant="secondary" confirm={`Send ${vendor.name} the summary and focus items now?`}>
-                    Send summary to vendor now
-                  </Submit>
-                </ActionForm>
-              )}
-              {active && !waitingOn && !wo.pmTaskId && <VisitCard workOrderId={wo.id} tasks={visitTasks} waiting={null} />}
-            </FocusCard>
-          )}
-
           {pending ? (
             <ApprovalCard org={org} wo={wo} history={history} options={vendorOptions} admin={user.role === "admin"} />
-          ) : (
-            <DispatchCard org={org} wo={wo} vendor={vendor} options={vendorOptions} base={base} emailOn={emailConfigured()} textOn={smsConfigured()} />
-          )}
-          {techs.length > 0 && (
-            <Card className="p-5">
-              <div data-techs>
-                <h2 className="font-semibold text-slate-900">Technician on this job</h2>
-                <ul className="mt-2 space-y-1 text-sm text-slate-700">
-                  {techs.map((t) => (
-                    <li key={t.id}>
-                      <span className="font-medium text-slate-900">{t.name}</span>
-                      {t.phone && <> · <a href={`tel:+${t.phone}`} className="text-brand hover:underline">{prettyPhone(t.phone)}</a></>}
-                      {t.email && <> · {t.email}</>}
-                    </li>
-                  ))}
-                </ul>
-                <p className="mt-2 text-xs text-slate-500">Listed by the vendor. They were sent the details and asked for pictures when the work is done.</p>
-              </div>
-            </Card>
-          )}
-          {!pending && active && wo.invoiceAmount === null && history && (
-            <Card className="p-5">
-              <h2 className="mb-3 font-semibold text-slate-900">Past pricing</h2>
-              <PriceGuide history={history} timezone={org.timezone} />
-            </Card>
-          )}
-          {maps.length > 0 && (active || pinnedOn) && (
-            <Card className="p-5">
-              <h2 className="mb-3 font-semibold text-slate-900">On the map</h2>
-              {active ? (
-                <ActionForm key={`${wo.pinMapId}|${wo.pinX}|${wo.pinY}`} action={setPin.bind(null, "workOrder", wo.id)} className="space-y-3">
-                  <PinPicker maps={maps} initial={wo} open={!!pinnedOn} />
-                  <Submit variant="secondary" className="w-full">Save pin</Submit>
-                </ActionForm>
-              ) : (
-                pinnedOn && (
-                  <PinMap
-                    src={`/files/${pinnedOn.image}`}
-                    name={pinnedOn.name}
-                    pins={[{ n: wo.number, x: wo.pinX ?? 0.5, y: wo.pinY ?? 0.5, title: wo.title, waiting: true }]}
-                  />
-                )
-              )}
-            </Card>
-          )}
-          {comparisons.map(unit=><RepairCheck key={JSON.stringify(unit)} unit={unit} linked />)}
-          <DocumentsCard wo={wo} docs={docs} lines={invoiceLines} allUnits={allUnits} allRooms={allUnits ? locs.map((l) => ({ id: l.id, label: l.label, building: l.parentId ? (locs.find((x) => x.id === l.parentId)?.name ?? l.name) : l.name })) : undefined} roomNames={Object.fromEntries(locs.map((l) => [l.id, l.name]))} needsReport={!!task?.requiresDocument && active} today={todayIn(org.timezone)} />
+          ) : !vendor && active ? (
+            <details className="rounded-xl border border-slate-200 bg-white">
+              <summary className="p-4 font-semibold text-brand">Send to a vendor</summary>
+              {dispatch}
+            </details>
+          ) : dispatch}
           <Card className="p-5">
+            <h2 className="mb-3 font-semibold">Update work order</h2>
             <ActionForm
               key={`${wo.status}|${wo.priority}|${wo.assignedToId}|${wo.dueDate}|${wo.category}|${wo.reminderDays}|${wo.title}|${wo.description}|${wo.assetId}|${wo.locationId}`}
               action={updateWorkOrder.bind(null, wo.id)}
               className="space-y-4"
             >
-              <div data-wo-about className="space-y-4">
-                <Field label="Title">
-                  <input name="title" required maxLength={200} defaultValue={wo.title} className={inputClass} />
-                </Field>
-                <Field label="Details">
-                  <textarea name="description" rows={3} maxLength={5000} defaultValue={wo.description ?? ""} className={inputClass} />
-                </Field>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Unit" hint="The equipment this job is for. Its history and costs show on the unit's page.">
-                    <select name="assetId" defaultValue={wo.assetId ?? ""} className={inputClass}>
-                      <option value="">None</option>
-                      {asset && !units.some((u) => u.id === asset.id) && <option value={asset.id}>{asset.name} (retired)</option>}
-                      {units.map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.name}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label="Location" hint="Left blank, it takes the unit's location.">
-                    <select name="locationId" defaultValue={wo.locationId ?? ""} className={inputClass}>
-                      <option value="">Not set</option>
-                      <LocationOptions locations={locs} />
-                    </select>
-                  </Field>
-                </div>
-              </div>
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               <Field label="Status">
                 <select name="status" defaultValue={wo.status} className={inputClass}>
@@ -330,39 +238,145 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                 </select>
               </Field>
               </div>
+              <details>
+                <summary className="py-1 text-sm font-semibold text-brand">Edit title, details, equipment and location</summary>
+                <div data-wo-about className="mt-3 space-y-4">
+                  <Field label="Title">
+                    <input name="title" required maxLength={200} defaultValue={wo.title} className={inputClass} />
+                  </Field>
+                  <Field label="Details">
+                    <textarea name="description" rows={3} maxLength={5000} defaultValue={wo.description ?? ""} className={inputClass} />
+                  </Field>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Unit" hint="The equipment this job is for. Its history and costs show on the unit's page.">
+                      <select name="assetId" defaultValue={wo.assetId ?? ""} className={inputClass}>
+                        <option value="">None</option>
+                        {asset && !units.some((u) => u.id === asset.id) && <option value={asset.id}>{asset.name} (retired)</option>}
+                        {units.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.name}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field label="Location" hint="Left blank, it takes the unit's location.">
+                      <select name="locationId" defaultValue={wo.locationId ?? ""} className={inputClass}>
+                        <option value="">Not set</option>
+                        <LocationOptions locations={locs} />
+                      </select>
+                    </Field>
+                  </div>
+                </div>
+              </details>
               <Submit>Save changes</Submit>
             </ActionForm>
           </Card>
-          <Card className="p-5">
-            <dl className="grid gap-3 sm:grid-cols-2">
-              <Detail label="Location">{location}</Detail>
-              <Detail label="Asset">
-                {asset && (
-                  <Link href={`/assets/${asset.id}`} className="font-medium text-brand hover:underline">
-                    {asset.name}
-                  </Link>
+          {waitingOn && <VisitCard workOrderId={wo.id} tasks={visitTasks} waiting={{ task: waitingOn.task, done: waitingOn.focus.done }} />}
+
+          {/* a request waiting on a visit is itself a focus item there, so its own list only shows if it has one */}
+          {((active && !waitingOn) || focus.length > 0) && (
+            <details open={focus.length > 0} className="rounded-xl border border-slate-200 bg-white">
+              <summary className="p-4 font-semibold text-brand">Checklist and visit options{focus.length ? ` (${focus.length})` : ""}</summary>
+              <FocusCard
+                target="workOrder"
+                id={wo.id}
+                items={focus}
+                timezone={org.timezone}
+                maps={maps}
+                hint={
+                  vendor
+                    ? `${vendor.name} sees these, with photos, on their job link${wo.reminderDays !== null && !wo.reminderSentAt ? " and in the reminder email" : ""}.`
+                    : "Things to make sure get done on this job. A vendor sees them once the work order is sent."
+                }
+              >
+                {vendor && wo.vendorToken && active && (
+                  <ActionForm action={remindNow.bind(null, wo.id)} className="mt-3 border-t border-slate-100 pt-3">
+                    <Submit variant="secondary" confirm={`Send ${vendor.name} the summary and focus items now?`}>
+                      Send summary to vendor now
+                    </Submit>
+                  </ActionForm>
                 )}
-              </Detail>
-              {(wo.source === "public" || (wo.source === "text" && (wo.reporterName || wo.reporterContact))) && (
-                <Detail label="Reported by">
-                  {wo.reporterName || "Not given"}
-                  {wo.reporterContact && <span className="block text-slate-600">{wo.reporterContact}</span>}
-                  {wo.reporterSmsConsent && <span className="block text-xs font-medium text-emerald-700">Agreed to text updates</span>}
-                </Detail>
+                {active && !waitingOn && !wo.pmTaskId && <VisitCard workOrderId={wo.id} tasks={visitTasks} waiting={null} />}
+              </FocusCard>
+            </details>
+          )}
+
+          {techs.length > 0 && (
+            <Card className="p-5">
+              <div data-techs>
+                <h2 className="font-semibold text-slate-900">Technician on this job</h2>
+                <ul className="mt-2 space-y-1 text-sm text-slate-700">
+                  {techs.map((t) => (
+                    <li key={t.id}>
+                      <span className="font-medium text-slate-900">{t.name}</span>
+                      {t.phone && <> · <a href={`tel:+${t.phone}`} className="text-brand hover:underline">{prettyPhone(t.phone)}</a></>}
+                      {t.email && <> · {t.email}</>}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-xs text-slate-500">Listed by the vendor. They were sent the details and asked for pictures when the work is done.</p>
+              </div>
+            </Card>
+          )}
+          {!pending && active && wo.invoiceAmount === null && history && (
+            <Card className="p-5">
+              <h2 className="mb-3 font-semibold text-slate-900">Past pricing</h2>
+              <PriceGuide history={history} timezone={org.timezone} />
+            </Card>
+          )}
+          {maps.length > 0 && (active || pinnedOn) && (
+            <Card className="p-5">
+              <h2 className="mb-3 font-semibold text-slate-900">On the map</h2>
+              {active ? (
+                <ActionForm key={`${wo.pinMapId}|${wo.pinX}|${wo.pinY}`} action={setPin.bind(null, "workOrder", wo.id)} className="space-y-3">
+                  <PinPicker maps={maps} initial={wo} open={!!pinnedOn} />
+                  <Submit variant="secondary" className="w-full">Save pin</Submit>
+                </ActionForm>
+              ) : (
+                pinnedOn && (
+                  <PinMap
+                    src={`/files/${pinnedOn.image}`}
+                    name={pinnedOn.name}
+                    pins={[{ n: wo.number, x: wo.pinX ?? 0.5, y: wo.pinY ?? 0.5, title: wo.title, waiting: true }]}
+                  />
+                )
               )}
-              {wo.pmTaskId && (
-                <Detail label="From schedule">
-                  <Link href={`/maintenance/${wo.pmTaskId}`} className="font-medium text-brand hover:underline">
-                    View recurring task
-                  </Link>
-                </Detail>
-              )}
-              {wo.completedAt && <Detail label="Completed">{formatDateTime(wo.completedAt, org.timezone)}</Detail>}
-            </dl>
-          </Card>
+            </Card>
+          )}
+          {comparisons.map(unit=><RepairCheck key={JSON.stringify(unit)} unit={unit} linked />)}
+          <DocumentsCard wo={wo} docs={docs} lines={invoiceLines} allUnits={allUnits} allRooms={allUnits ? locs.map((l) => ({ id: l.id, label: l.label, building: l.parentId ? (locs.find((x) => x.id === l.parentId)?.name ?? l.name) : l.name })) : undefined} roomNames={Object.fromEntries(locs.map((l) => [l.id, l.name]))} needsReport={!!task?.requiresDocument && active} today={todayIn(org.timezone)} />
         </div>
 
         <div className="min-w-0 space-y-6">
+          {(location || asset || wo.source === "public" || wo.source === "text" || wo.pmTaskId || wo.completedAt) && (
+            <Card className="p-5">
+              <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
+                <Detail label="Location">{location}</Detail>
+                <Detail label="Equipment">
+                  {asset && (
+                    <Link href={`/assets/${asset.id}`} className="font-medium text-brand hover:underline">
+                      {asset.name}
+                    </Link>
+                  )}
+                </Detail>
+                {(wo.source === "public" || (wo.source === "text" && (wo.reporterName || wo.reporterContact))) && (
+                  <Detail label="Reported by">
+                    {wo.reporterName || "Not given"}
+                    {wo.reporterContact && <span className="block text-slate-600">{wo.reporterContact}</span>}
+                    {wo.reporterSmsConsent && <span className="block text-xs font-medium text-emerald-700">Agreed to text updates</span>}
+                  </Detail>
+                )}
+                {wo.pmTaskId && (
+                  <Detail label="From schedule">
+                    <Link href={`/maintenance/${wo.pmTaskId}`} className="font-medium text-brand hover:underline">
+                      View recurring task
+                    </Link>
+                  </Detail>
+                )}
+                {wo.completedAt && <Detail label="Completed">{formatDateTime(wo.completedAt, org.timezone)}</Detail>}
+              </dl>
+            </Card>
+          )}
           <section>
             <h2 className="mb-2 font-semibold text-slate-900">Activity</h2>
             <Card className="divide-y divide-slate-100">

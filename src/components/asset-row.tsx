@@ -67,8 +67,8 @@ export function AssetRow({ id, name, sub, right, photo }: { photo?: string|null;
           <img src={`/files/${photo}`} alt="" loading="lazy" className="size-12 shrink-0 rounded-xl object-cover"/>
         ) : <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-xl bg-brand-soft font-semibold text-brand">{shown.slice(0,2).toUpperCase()}</span>}
         <div className="min-w-0 flex-1">
-          <p className="truncate font-semibold text-slate-900">{shown}</p>
-          <p className="truncate text-sm text-slate-500">{sub}</p>
+          <p className="break-words font-semibold text-slate-900">{shown}</p>
+          <p className="break-words text-sm text-slate-500 sm:truncate">{sub}</p>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row">{right}</div>
       </Link>
@@ -82,7 +82,7 @@ export function AssetRow({ id, name, sub, right, photo }: { photo?: string|null;
         }}
         aria-label={`Rename ${shown}`}
         title="Rename"
-        className="mr-2 grid h-9 w-9 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+        className="mr-1 grid size-11 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-slate-200 hover:text-slate-700"
       >
         <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
           <path d="M4 20h4L19 9l-4-4L4 16v4z" strokeLinejoin="round" />

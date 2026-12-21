@@ -20,6 +20,6 @@ export async function updateCover(_: ActionState, fd: FormData): Promise<ActionS
   }
   const db = await getDb();
   await db.update(schema.organizations).set({ coverPhoto }).where(eq(schema.organizations.id, org.id));
-  revalidatePath("/dashboard");
-  return { ok: "Home updated." };
+  revalidatePath("/", "layout");
+  return { ok: "Workspace photo updated." };
 }

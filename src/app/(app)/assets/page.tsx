@@ -1,3 +1,4 @@
+import { ActionMenu } from "@/components/action-menu";
 import { HealthOverview } from "@/components/health-overview";
 import { fleetRecords } from "@/lib/unit-records";
 import { snapshot } from "@/lib/repair";
@@ -84,6 +85,11 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
   const records = !hidden.includes("work-orders") && !hidden.includes("invoices") && activeUnits.length
     ? await fleetRecords(org.id, activeUnits.map(a=>a.id), org.timezone) : null;
   const today = todayIn(org.timezone);
+  const healthRows = records && activeUnits.map((a) => {
+    const { id, name, label, upper, band, loss, critical, rating } = snapshot(a, records.get(a.id) ?? [], today);
+    return { id, name, label, upper, band, loss, critical, rating, place: place(a.locationId) || "No location" };
+  });
+  const urgentUnits = healthRows?.filter((a) => a.critical || a.band === "Review").length ?? 0;
   const ready=equipment.filter(a=>a.manufacturer?.trim()&&a.model?.trim()).length;
   const groups = new Map<string, typeof rows>();
   for (const a of rows) groups.set(groupOf(a), [...(groups.get(groupOf(a)) ?? []), a]);
@@ -97,84 +103,90 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
         subtitle={`${rows.length} ${rows.length === 1 ? "item" : "items"}${filtered && rows.length !== all.length ? ` of ${all.length}` : ""}`}
         action={
           <>
+            <ActionMenu label="Tools">
+              {!hidden.includes("map") && <Link href="/map?type=asset" data-on-map>View on map</Link>}
+              <Link href="/assets/labels">Print QR labels</Link>
+            </ActionMenu>
             <Link href={`/assets/new${at ? `?at=${at}` : ""}`} data-add-equipment className={buttonClass}>Add equipment</Link>
           </>
         }
       />
-      {records && <HealthOverview key={JSON.stringify(sp)} rows={activeUnits.map(a=>{
-        const {id,name,label,upper,band,loss,critical,rating}=snapshot(a,records.get(a.id)??[],today);
-        return {id,name,label,upper,band,loss,critical,rating,place:place(a.locationId)||"No location"};
-      })} />}
-      {user.role==="admin"&&equipment.length>0&&!records&&<div className="mb-4 rounded-2xl bg-brand-dark p-5 text-white">
-        <h2 className="text-xl font-semibold tracking-tight">{equipment.length} equipment units</h2>
-        <div className="my-3 h-2.5 overflow-hidden rounded-full bg-amber-300"><div className="h-full rounded-full bg-emerald-300" style={{width:`${100*ready/equipment.length}%`}}/></div>
-        <div className="flex justify-between gap-2 text-sm"><span className="text-emerald-100">{ready} ready to research</span><span className="text-amber-100">{equipment.length-ready} missing details</span></div>
-      </div>}
-      {user.role === "admin" && equipment.length>0 && (
-        <ResearchControls key={"research:"+JSON.stringify(sp)} bulk enabled={!!process.env.ANTHROPIC_API_KEY}
-          units={equipment.map(({ id, name, manufacturer, model }) => ({ id, name, manufacturer, model }))} />
-      )}
-      <div className="mb-3 flex items-center gap-2 text-sm">
-        {!hidden.includes("map") && <Link href="/map?type=asset" data-on-map className="font-semibold text-brand">View on map</Link>}
-        <Link href="/assets/labels" className="ml-auto font-semibold text-brand">Print QR labels</Link>
-      </div>
-      <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm" data-quick-kinds>
-        {quick.map((k) => {
-          const n = all.filter((a) => a.kind === k.id && a.status === "active").length;
-          return (
-            <span key={k.id} className="flex items-center gap-2">
-              <Link href={kind === k.id ? "/assets" : `/assets?kind=${k.id}`} data-kind-chip={k.id} className={`font-medium hover:underline ${kind === k.id ? "text-slate-900 underline" : "text-brand"}`}>
-                {k.plural} ({n})
-              </Link>
-            </span>
-          );
-        })}
-      </div>
       <form key={JSON.stringify(sp)} className="mb-4 space-y-2" role="search" data-asset-filters>
         {kind && <input type="hidden" name="kind" value={kind} />}
         <div className="flex items-center gap-2">
           <input aria-label="Search" name="q" defaultValue={q} placeholder="Name, model, serial or label" className={inputClass+" min-w-0"} />
           <button type="submit" className={buttonClass}>Search</button>
         </div>
-        <details open={filtered}>
-          <summary className="cursor-pointer py-2 font-semibold text-sm text-brand">Filter and sort</summary>
+        <details open={!!(type || at || kind || sp.show || sp.sort)}>
+          <summary className="cursor-pointer py-2 font-semibold text-sm text-brand">Filter and sort{kind ? " · " + quick.find((k) => k.id === kind)?.plural : ""}</summary>
+          <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm" data-quick-kinds>
+            {quick.map((k) => {
+              const n = all.filter((a) => a.kind === k.id && a.status === "active").length;
+              return (
+                <span key={k.id} className="flex items-center gap-2">
+                  <Link href={kind === k.id ? "/assets" : `/assets?kind=${k.id}`} data-kind-chip={k.id} className={`font-medium hover:underline ${kind === k.id ? "text-slate-900 underline" : "text-brand"}`}>
+                    {k.plural} ({n})
+                  </Link>
+                </span>
+              );
+            })}
+          </div>
+
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
-        <Field label="Type">
-          <select name="type" defaultValue={type} className={inputClass}>
-            <option value="">All types</option>
-            {types.map((t) => (
-              <option key={t}>{t}</option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Location">
-          <select name="at" defaultValue={at} className={inputClass}>
-            <option value="">Everywhere</option>
-            <LocationOptions locations={locs} />
-          </select>
-        </Field>
-        <Field label="Sort by">
-          <select name="sort" defaultValue={sort} className={inputClass}>
-            {SORTS.map((s) => (
-              <option key={s.key} value={s.key}>{s.label}</option>
-            ))}
-          </select>
-        </Field>
-        <div className="flex items-center gap-3">
-          <button type="submit" className={secondaryButtonClass}>Show</button>
-          {filtered && (
-            <Link href="/assets" className="text-sm font-medium text-brand hover:underline">Clear</Link>
-          )}
-        </div>
-        {hiddenCount > 0 && (
-          <label className="flex items-center gap-2 text-sm text-slate-700 sm:col-span-2 lg:col-span-4">
-            <input type="checkbox" name="show" value="all" defaultChecked={sp.show === "all"} className="h-4 w-4 rounded border-slate-300" />
-            Include {hiddenCount} retired
-          </label>
-        )}
+            <Field label="Type">
+              <select name="type" defaultValue={type} className={inputClass}>
+                <option value="">All types</option>
+                {types.map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Location">
+              <select name="at" defaultValue={at} className={inputClass}>
+                <option value="">Everywhere</option>
+                <LocationOptions locations={locs} />
+              </select>
+            </Field>
+            <Field label="Sort by">
+              <select name="sort" defaultValue={sort} className={inputClass}>
+                {SORTS.map((s) => (
+                  <option key={s.key} value={s.key}>{s.label}</option>
+                ))}
+              </select>
+            </Field>
+            <div className="flex items-center gap-3">
+              <button type="submit" className={secondaryButtonClass}>Show</button>
+              {filtered && (
+                <Link href="/assets" className="text-sm font-medium text-brand hover:underline">Clear</Link>
+              )}
+            </div>
+            {hiddenCount > 0 && (
+              <label className="flex items-center gap-2 text-sm text-slate-700 sm:col-span-2 lg:col-span-4">
+                <input type="checkbox" name="show" value="all" defaultChecked={sp.show === "all"} className="h-4 w-4 rounded border-slate-300" />
+                Include {hiddenCount} retired
+              </label>
+            )}
           </div>
         </details>
       </form>
+      {(records || (user.role === "admin" && equipment.length > 0)) && (
+        <details className="mb-5 rounded-xl border border-slate-200 bg-white px-4" key={"health:" + JSON.stringify(sp)}>
+          <summary className="py-3 font-semibold text-slate-800">
+            {records ? "Equipment health" : "Equipment details"}{user.role === "admin" && equipment.length > 0 ? " and research" : ""}
+            {urgentUnits > 0 && <span className="ml-2 text-sm font-semibold text-red-700">{urgentUnits} to review</span>}
+          </summary>
+          {healthRows && <HealthOverview rows={healthRows} />}
+          {user.role==="admin"&&equipment.length>0&&!records&&<div className="mb-4 rounded-2xl bg-brand-dark p-5 text-white">
+            <h2 className="text-xl font-semibold tracking-tight">{equipment.length} equipment units</h2>
+            <div className="my-3 h-2.5 overflow-hidden rounded-full bg-amber-300"><div className="h-full rounded-full bg-emerald-300" style={{width:`${100*ready/equipment.length}%`}}/></div>
+            <div className="flex justify-between gap-2 text-sm"><span className="text-emerald-100">{ready} ready to research</span><span className="text-amber-100">{equipment.length-ready} missing details</span></div>
+          </div>}
+          {user.role === "admin" && equipment.length>0 && (
+            <ResearchControls key={"research:"+JSON.stringify(sp)} bulk enabled={!!process.env.ANTHROPIC_API_KEY}
+              units={equipment.map(({ id, name, manufacturer, model }) => ({ id, name, manufacturer, model }))} />
+          )}
+        </details>
+      )}
       {rows.length === 0 ? (
         <Empty title={filtered ? "No matches" : "No equipment yet"}>
           {filtered ? "Try a different search or clear the filters." : "Start with the expensive things: HVAC units, water heaters, the roof, AV gear."}

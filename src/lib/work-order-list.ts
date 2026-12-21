@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { ACTIVE_STATUSES } from "./constants";
 import { locationOptions } from "./queries";
@@ -10,22 +10,49 @@ export const onVisit = sql`exists (select 1 from ${focusItems} where ${focusItem
 
 export const priorityRank = sql`case ${workOrders.priority} when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end`;
 
+export type WorkView =
+  "active" | "mine" | "approval" | "visit" | "done" | "all" | "overdue" | "priority" | "review" | "unassigned";
+
+// The dashboard counts and the list must always describe the same set of jobs.
+export function workFilter(view: WorkView, today: string, userId: string) {
+  const active = inArray(workOrders.status, ACTIVE_STATUSES);
+  switch (view) {
+    case "active":
+      return and(active, sql`not ${onVisit}`);
+    case "visit":
+      return and(active, onVisit);
+    case "mine":
+      return and(active, eq(workOrders.assignedToId, userId));
+    case "approval":
+      return and(active, eq(workOrders.approvalStatus, "pending"));
+    case "overdue":
+      return and(active, lt(workOrders.dueDate, today));
+    case "priority":
+      return and(active, inArray(workOrders.priority, ["urgent", "high"]));
+    case "review":
+      return and(active, eq(workOrders.vendorStatus, "completed"));
+    case "unassigned":
+      return and(active, isNull(workOrders.assignedToId), isNull(workOrders.vendorId), sql`not ${onVisit}`);
+    case "done":
+      return inArray(workOrders.status, ["done", "cancelled"]);
+    case "all":
+      return undefined;
+  }
+}
+
 export type WorkOrderRow = Awaited<ReturnType<typeof listWorkOrders>>[number];
 
 export async function listWorkOrders(
   orgId: string,
-  opts: { view?: "active" | "mine" | "approval" | "visit" | "done" | "all"; userId?: string; q?: string; where?: SQL; limit?: number } = {},
+  opts: { view?: WorkView; today?: string; userId?: string; q?: string; where?: SQL; limit?: number } = {},
 ) {
   const db = await getDb();
-  const conds: (SQL | undefined)[] = [eq(workOrders.orgId, orgId), opts.where];
   const view = opts.view ?? "all";
-  // requests riding along on a visit are out of the way until that visit
-  if (view === "active") conds.push(inArray(workOrders.status, ACTIVE_STATUSES), sql`not ${onVisit}`);
-  if (view === "visit") conds.push(inArray(workOrders.status, ACTIVE_STATUSES), onVisit);
-  if (view === "mine" && opts.userId)
-    conds.push(inArray(workOrders.status, ACTIVE_STATUSES), eq(workOrders.assignedToId, opts.userId));
-  if (view === "approval") conds.push(inArray(workOrders.status, ACTIVE_STATUSES), eq(workOrders.approvalStatus, "pending"));
-  if (view === "done") conds.push(inArray(workOrders.status, ["done", "cancelled"]));
+  const conds: (SQL | undefined)[] = [
+    eq(workOrders.orgId, orgId),
+    opts.where,
+    workFilter(view, opts.today ?? "", opts.userId ?? ""),
+  ];
   if (opts.q) {
     const like = `%${opts.q.replace(/[%_\\]/g, "\\$&")}%`;
     const n = Number(opts.q.replace(/^#/, ""));
@@ -38,7 +65,13 @@ export async function listWorkOrders(
     );
   }
   const rows = await db
-    .select({ wo: workOrders, assignee: users.name, asset: assets.name, vendor: vendors.name, visit: sql<boolean>`${onVisit}` })
+    .select({
+      wo: workOrders,
+      assignee: users.name,
+      asset: assets.name,
+      vendor: vendors.name,
+      visit: sql<boolean>`${onVisit}`,
+    })
     .from(workOrders)
     .leftJoin(users, eq(users.id, workOrders.assignedToId))
     .leftJoin(assets, eq(assets.id, workOrders.assetId))

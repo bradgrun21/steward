@@ -1,4 +1,6 @@
 import { and, asc, eq, gt, isNull } from "drizzle-orm";
+import { updateCover } from "@/app/actions/home-cover";
+import { PhotoInput } from "@/components/photo-input";
 import { EXTRAS } from "@/lib/tabs";
 import QRCode from "qrcode";
 import { invite, revokeInvite } from "@/app/actions/access";
@@ -25,7 +27,7 @@ import { ASSET_CATEGORIES } from "@/lib/constants";
 export const metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
-  const { org, user } = await requireSession();
+  const { org, user, hidden } = await requireSession();
   const admin = user.role === "admin";
   const textsOn = smsConfigured();
   const emailOn = emailConfigured();
@@ -46,8 +48,8 @@ export default async function SettingsPage() {
     <>
       <PageHeader title="Settings" action={
           <>
-            <Link href="/thermostats" className={secondaryButtonClass}>Thermostats</Link>
-            <Link href="/locations" className={secondaryButtonClass}>Buildings and rooms</Link>
+            {!hidden.includes("thermostats") && <Link href="/thermostats" className={secondaryButtonClass}>Thermostats</Link>}
+            {!hidden.includes("locations") && <Link href="/locations" className={secondaryButtonClass}>Buildings and rooms</Link>}
           </>
         } />
       <div className="grid gap-6 lg:grid-cols-2">
@@ -66,6 +68,17 @@ export default async function SettingsPage() {
         {admin && (
           <Card className="p-5">
             <h2 className="font-semibold text-slate-900">Organization</h2>
+            <details className="mt-3 border-b border-slate-100 pb-3 text-sm">
+              <summary className="py-1 font-semibold text-brand">Workspace photo</summary>
+              <ActionForm action={updateCover} className="mt-3 space-y-3">
+                <p className="text-slate-600">This photo appears next to the organization name.</p>
+                <PhotoInput name="photo" multiple={false} label="Choose a building photo" />
+                <div className="flex flex-wrap gap-2">
+                  <Submit>Save photo</Submit>
+                  {org.coverPhoto && <Submit variant="secondary" name="cover" value="hide">Hide photo</Submit>}
+                </div>
+              </ActionForm>
+            </details>
             <ActionForm action={updateOrg} className="mt-3 space-y-3">
               <Field label="Name">
                 <input name="name" required maxLength={120} defaultValue={org.name} className={inputClass} />

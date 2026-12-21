@@ -2,8 +2,9 @@ import Link from "next/link";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { openTaskNow } from "@/app/actions/maintenance";
 import { ActionForm, Submit } from "@/components/action-form";
+import { ActionMenu } from "@/components/action-menu";
 import { Fold } from "@/components/fold";
-import { Card, Empty, PageHeader, Segmented, Tag, buttonClass, secondaryButtonClass } from "@/components/ui";
+import { Card, Empty, PageHeader, Segmented, Tag, buttonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { requireTab } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
@@ -14,7 +15,7 @@ import { dollars } from "@/lib/money";
 import { locationOptions } from "@/lib/queries";
 import { generateDueMaintenance } from "@/lib/work-orders";
 
-export const metadata = { title: "Recurring work" };
+export const metadata = { title: "Maintenance" };
 
 const { pmTasks, workOrders, documents, assets, users } = schema;
 
@@ -26,9 +27,9 @@ const STATE = {
 
 const FILTERS = [
   { key: "all", label: "All" },
-  { key: "code", label: "Inspections only" },
+  { key: "code", label: "Inspections" },
   { key: "overdue", label: "Overdue" },
-  { key: "soon", label: "Due in 30 days" },
+  { key: "soon", label: "Next 30 days" },
 ] as const;
 
 // Recurring tasks and required inspections on one screen. Every task opens
@@ -147,28 +148,32 @@ export default async function UpkeepPage({ searchParams }: { searchParams: Promi
               </div>
               {t.active && (
                 <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-                  <span className="text-slate-600">
-                    {last ? (
-                      <>
-                        Last done{" "}
-                        <Link href={`/work-orders/${last.id}`} className="font-medium text-brand hover:underline">
-                          {formatDateTime(last.completedAt ?? last.createdAt, org.timezone).split(",").slice(0, 2).join(",")}
-                        </Link>
-                      </>
-                    ) : (
-                      "No completion recorded yet"
-                    )}
-                  </span>
-                  {report ? (
-                    <a href={`/docs/${report.id}`} target="_blank" rel="noreferrer" className="font-medium text-brand hover:underline">
-                      View last report
-                    </a>
-                  ) : (
-                    last && t.requiresDocument && <span className="font-medium text-amber-800">! No report on file</span>
-                  )}
-                  <Link href={`/maintenance/${t.id}#files`} data-row-files className="font-medium text-brand hover:underline">
-                    {files ? `${files} file${files === 1 ? "" : "s"}` : t.compliance ? "Add a report" : "Add a file"}
-                  </Link>
+                  <details className="order-last w-full">
+                    <summary className="py-1 font-medium text-brand">History and files{files ? ` (${files})` : ""}</summary>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
+                      <span className="text-slate-600">
+                        {last ? (
+                          <>
+                            Last done{" "}
+                            <Link href={`/work-orders/${last.id}`} className="font-medium text-brand hover:underline">
+                              {formatDateTime(last.completedAt ?? last.createdAt, org.timezone).split(",").slice(0, 2).join(",")}
+                            </Link>
+                          </>
+                        ) : (
+                          "No completion recorded yet"
+                        )}
+                      </span>
+                      {report ? (
+                        <a href={`/docs/${report.id}`} target="_blank" rel="noreferrer" className="font-medium text-brand hover:underline">
+                          View last report
+                        </a>
+                      ) : null}
+                      <Link href={`/maintenance/${t.id}#files`} data-row-files className="font-medium text-brand hover:underline">
+                        {files ? `${files} file${files === 1 ? "" : "s"}` : t.compliance ? "Add a report" : "Add a file"}
+                      </Link>
+                    </div>
+                  </details>
+                  {last && !report && t.requiresDocument && <span className="font-medium text-amber-800">No report on file</span>}
                   {open ? (
                     <Link href={`/work-orders/${open.id}`} className="font-medium text-brand hover:underline">
                       Work order #{open.number} is open
@@ -202,18 +207,24 @@ export default async function UpkeepPage({ searchParams }: { searchParams: Promi
   return (
     <>
       <PageHeader
-        title="Recurring work"
+        title="Maintenance"
         subtitle="Tasks and inspections create work orders before they’re due."
         action={
           <>
-            {seeCode && <Link href="/upkeep/binder" data-binder className={secondaryButtonClass}>Inspection binder</Link>}
-            {seeCode && <Link href="/maintenance/new?from=sticker" data-from-sticker className={secondaryButtonClass}>From a sticker photo</Link>}
-            {seeCode && <Link href="/maintenance/new?compliance=1" className={seeRoutine ? secondaryButtonClass : buttonClass}>Add inspection</Link>}
-            {seeRoutine && <Link href="/maintenance/new" className={buttonClass}>Add recurring work</Link>}
+            {seeCode && (
+              <ActionMenu label="Inspection tools">
+                {seeRoutine && <Link href="/maintenance/new?compliance=1">Add inspection</Link>}
+                <Link href="/maintenance/new?from=sticker" data-from-sticker>From a sticker photo</Link>
+                <Link href="/upkeep/binder" data-binder>Inspection binder</Link>
+              </ActionMenu>
+            )}
+            {seeRoutine
+              ? <Link href="/maintenance/new" className={buttonClass}>Add task</Link>
+              : <Link href="/maintenance/new?compliance=1" className={buttonClass}>Add inspection</Link>}
           </>
         }
       />
-      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="st-task-filters mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
         <Segmented
           label="Show"
           items={FILTERS.filter((f) => (f.key === "code" ? seeCode && seeRoutine : f.key === "all" ? seeRoutine : true)).map((f) => ({ href: link({ show: f.key }), label: f.label, count: n[f.key], current: show === f.key, alert: f.key === "overdue" && n.overdue > 0, data: f.key }))}

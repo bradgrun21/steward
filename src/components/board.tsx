@@ -119,70 +119,75 @@ export function Board({ data, today, admin }: { data: BoardData; today: string; 
 
   return (
     <>
-      <div className="no-print mb-4 flex flex-wrap items-center gap-2" data-filters>
+      <div className="no-print mb-4 flex flex-wrap items-center gap-3" data-filters>
         <input
           value={f.q}
           onChange={(e) => set("q", e.target.value)}
           placeholder="Search title or #number"
           aria-label="Search the board"
-          className={`${inputClass} !w-48 !py-2`}
+          className={`${inputClass} !w-64 !py-2`}
         />
-        <select aria-label="Building" value={f.building} onChange={(e) => set("building", e.target.value)} className={`${selectClass} ${f.building ? setClass : "border-slate-300"}`}>
-          <option value="">Building: all</option>
-          {data.buildings.map((b) => (
-            <option key={b.id} value={b.id}>{b.name}</option>
-          ))}
-        </select>
-        <details className="relative">
-          <summary className={`${selectClass} cursor-pointer list-none ${f.cats.length ? setClass : "border-slate-300"}`} aria-label="Type of work">
-            Type of work: {f.cats.length ? f.cats.join(", ") : "all"} <span className="text-slate-400">▾</span>
-          </summary>
-          <div className="absolute z-20 mt-1 max-h-72 w-56 overflow-auto rounded-lg border border-slate-200 bg-white p-2 shadow-lg">
-            {data.categories.length === 0 && <p className="px-1 text-sm text-slate-500">No work orders have a type yet.</p>}
-            {data.categories.map((c) => (
-              <label key={c} className="flex items-center gap-2 rounded px-1 py-1 text-sm text-slate-700 hover:bg-slate-50">
-                <input
-                  type="checkbox"
-                  checked={f.cats.includes(c)}
-                  onChange={(e) => set("cats", e.target.checked ? [...f.cats, c] : f.cats.filter((x) => x !== c))}
-                  className="h-4 w-4 rounded border-slate-300"
-                />
-                {c}
-              </label>
-            ))}
+        <details className="min-w-0 max-w-full">
+          <summary className="cursor-pointer py-2 text-sm font-semibold text-brand">{active ? "Filters applied" : "Filters"}</summary>
+          <div className="flex flex-wrap gap-2 py-2">
+            <select aria-label="Building" value={f.building} onChange={(e) => set("building", e.target.value)} className={`${selectClass} ${f.building ? setClass : "border-slate-300"}`}>
+              <option value="">Building: all</option>
+              {data.buildings.map((b) => (
+                <option key={b.id} value={b.id}>{b.name}</option>
+              ))}
+            </select>
+            <details className="relative">
+              <summary className={`${selectClass} cursor-pointer list-none ${f.cats.length ? setClass : "border-slate-300"}`} aria-label="Type of work">
+                Type of work: {f.cats.length ? f.cats.join(", ") : "all"} <span className="text-slate-400">▾</span>
+              </summary>
+              <div className="absolute z-20 mt-1 max-h-72 w-56 overflow-auto rounded-lg border border-slate-200 bg-white p-2 shadow-lg">
+                {data.categories.length === 0 && <p className="px-1 text-sm text-slate-500">No work orders have a type yet.</p>}
+                {data.categories.map((c) => (
+                  <label key={c} className="flex items-center gap-2 rounded px-1 py-1 text-sm text-slate-700 hover:bg-slate-50">
+                    <input
+                      type="checkbox"
+                      checked={f.cats.includes(c)}
+                      onChange={(e) => set("cats", e.target.checked ? [...f.cats, c] : f.cats.filter((x) => x !== c))}
+                      className="h-4 w-4 rounded border-slate-300"
+                    />
+                    {c}
+                  </label>
+                ))}
+              </div>
+            </details>
+            <select aria-label="Vendor" value={f.vendor} onChange={(e) => set("vendor", e.target.value)} className={`${selectClass} ${f.vendor ? setClass : "border-slate-300"}`}>
+              <option value="">Vendor: all</option>
+              {data.vendors.map((v) => (
+                <option key={v.id} value={v.id}>{v.name}</option>
+              ))}
+            </select>
+            <select aria-label="Assigned to" value={f.person} onChange={(e) => set("person", e.target.value)} className={`${selectClass} ${f.person ? setClass : "border-slate-300"}`}>
+              <option value="">Assigned to: anyone</option>
+              <option value="none">Nobody yet</option>
+              {data.team.map((u) => (
+                <option key={u.id} value={u.id}>{u.name}</option>
+              ))}
+            </select>
+            <select aria-label="Priority" value={f.priority} onChange={(e) => set("priority", e.target.value)} className={`${selectClass} ${f.priority ? setClass : "border-slate-300"}`}>
+              <option value="">Priority: any</option>
+              {PRIORITIES.map((p) => (
+                <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>
+              ))}
+            </select>
+            <select aria-label="Source" value={f.source} onChange={(e) => set("source", e.target.value)} className={`${selectClass} ${f.source ? setClass : "border-slate-300"}`}>
+              <option value="">Source: any</option>
+              {Object.entries(SOURCE_LABEL).map(([k, v]) => (
+                <option key={k} value={k}>{v}</option>
+              ))}
+            </select>
+            <button type="button" aria-pressed={f.overdue} onClick={() => set("overdue", !f.overdue)} className={chip(f.overdue)}>
+              Overdue only
+            </button>
+            <button type="button" aria-pressed={f.hold} onClick={() => set("hold", !f.hold)} className={chip(f.hold)}>
+              On hold
+            </button>
           </div>
         </details>
-        <select aria-label="Vendor" value={f.vendor} onChange={(e) => set("vendor", e.target.value)} className={`${selectClass} ${f.vendor ? setClass : "border-slate-300"}`}>
-          <option value="">Vendor: all</option>
-          {data.vendors.map((v) => (
-            <option key={v.id} value={v.id}>{v.name}</option>
-          ))}
-        </select>
-        <select aria-label="Assigned to" value={f.person} onChange={(e) => set("person", e.target.value)} className={`${selectClass} ${f.person ? setClass : "border-slate-300"}`}>
-          <option value="">Assigned to: anyone</option>
-          <option value="none">Nobody yet</option>
-          {data.team.map((u) => (
-            <option key={u.id} value={u.id}>{u.name}</option>
-          ))}
-        </select>
-        <select aria-label="Priority" value={f.priority} onChange={(e) => set("priority", e.target.value)} className={`${selectClass} ${f.priority ? setClass : "border-slate-300"}`}>
-          <option value="">Priority: any</option>
-          {PRIORITIES.map((p) => (
-            <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>
-          ))}
-        </select>
-        <select aria-label="Source" value={f.source} onChange={(e) => set("source", e.target.value)} className={`${selectClass} ${f.source ? setClass : "border-slate-300"}`}>
-          <option value="">Source: any</option>
-          {Object.entries(SOURCE_LABEL).map(([k, v]) => (
-            <option key={k} value={k}>{v}</option>
-          ))}
-        </select>
-        <button type="button" aria-pressed={f.overdue} onClick={() => set("overdue", !f.overdue)} className={chip(f.overdue)}>
-          Overdue only
-        </button>
-        <button type="button" aria-pressed={f.hold} onClick={() => set("hold", !f.hold)} className={chip(f.hold)}>
-          On hold
-        </button>
         {(active || f.q) && (
           <button type="button" onClick={() => setF(NONE)} className="text-sm font-semibold text-brand hover:underline">
             Clear filters
@@ -197,7 +202,7 @@ export function Board({ data, today, admin }: { data: BoardData; today: string; 
       )}
 
       {/* phone: one column at a time */}
-      <div className="no-print mb-3 flex gap-1.5 overflow-x-auto lg:hidden" role="tablist" aria-label="Columns">
+      <div className="no-print mb-3 flex flex-wrap gap-1.5 lg:hidden" role="tablist" aria-label="Columns">
         {COLUMNS.map((c) => (
           <button
             key={c.key}
@@ -205,7 +210,7 @@ export function Board({ data, today, admin }: { data: BoardData; today: string; 
             role="tab"
             aria-selected={tab === c.key}
             onClick={() => setTab(c.key)}
-            className={`whitespace-nowrap rounded-full border px-3 py-1.5 text-sm font-semibold ${
+            className={`whitespace-nowrap rounded-lg border px-3 py-2 text-sm font-semibold ${
               tab === c.key ? "border-brand bg-brand text-white" : "border-slate-300 bg-white text-slate-600"
             }`}
           >
@@ -214,7 +219,7 @@ export function Board({ data, today, admin }: { data: BoardData; today: string; 
         ))}
       </div>
 
-      <div className="grid items-start gap-3 lg:grid-cols-5" aria-busy={busy}>
+      <div className="grid items-start gap-3 lg:grid-cols-[repeat(5,minmax(12rem,1fr))] lg:overflow-x-auto" aria-busy={busy}>
         {COLUMNS.map((col) => {
           const cards = columns[col.key];
           const list = col.key === "done" && !showAllDone ? cards.slice(0, 5) : cards;

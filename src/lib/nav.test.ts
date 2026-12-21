@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { navFor, tabOf, quickActions } from "./nav";
+import { navFor, tabOf, quickActions, shortcuts } from "./nav";
 
 const labels = (hidden: string[], siteAdmin = false) =>
   navFor({ hidden, siteAdmin }).map((t) => `${t.label}: ${t.screens.map((s) => s.label).join(", ")}`);
@@ -68,4 +68,17 @@ test("shortcuts follow role and enabled screens", () => {
     ["/work-orders/new", "/invoices/upload"],
   );
   assert.equal(tabOf(tabs, "/cleaning")?.key, "upkeep");
+});
+
+test("shortcuts respect individual screen access even when sibling screens remain", () => {
+  const tabs = navFor({
+    hidden: ["work-orders", "assets", "locations", "maintenance", "compliance", "invoices", "vendors"],
+    siteAdmin: false,
+  });
+  assert.deepEqual(
+    shortcuts(tabs).flatMap((g) => g.items.map((i) => i.href)),
+    ["/dashboard", "/calendar"],
+  );
+  assert.ok(tabOf(tabs, "/cleaning"));
+  assert.ok(tabOf(tabs, "/map"));
 });
