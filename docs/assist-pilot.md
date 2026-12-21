@@ -78,3 +78,21 @@ in Inventory → Review. Check the room, building, and storage filter. Confirm
 the rack is absent from the Edinburg selector. Existing manual spots remain
 valid and can be linked through Suggest change. Storage describes where stock
 is kept. Rooms that consume those supplies are a separate future relationship.
+
+## Step 4 — Steward Assist launcher
+
+The signed-in workspace shows Assist to eligible pilot users. Existing admin chat
+remains separate. Ask searches approved inventory and scoped equipment with
+keyword matching, including questions like “Where are the AA batteries?”.
+Room results reflect physical storage only. Clear the context checkbox to
+search other permitted locations. Teach opens inventory entry and preselects
+the configured building from the current room. Choose the exact storage
+location manually. Live Assist is an informational placeholder.
+
+For a private phone trial, use an isolated HTTPS instance of this branch with
+access restricted to testers, a new empty database and session secret, and
+synthetic data. Do not expose the development seed credentials. Use a unique
+staff login and a separate reviewer. Leave provider keys, SMS, mail and Teach AI
+off for the first pass. Test 390px width and landscape, bottom dock clearance,
+keyboard, dialog dismissal, room-only versus global results, review, and a
+non-pilot login. Check photo drafting separately after enabling it explicitly.

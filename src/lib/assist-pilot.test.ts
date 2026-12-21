@@ -1,3 +1,4 @@
+import { searchRecords } from "./assist-search";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -63,6 +64,11 @@ test("migrated pilot includes root and rooms but excludes other buildings, clien
       { ...item, code: "BAD1", locationId: foreign },
       { ...item, code: "BAD2", locationId: room, orgId: other },
     ]);
+    const find = (path: string) => searchRecords(db, { orgId: org.id, buildingId }, null, "fan", path);
+    assert.equal((await find("/locations/" + room)).length, 1);
+    assert.deepEqual(await find("/locations/" + annex), []);
+    assert.deepEqual(await find("/assets/" + randomUUID()), []);
+    assert.equal((await find("")).length, 2);
     const rows = await pilotEquipment(db, { orgId: org.id, buildingId });
     assert.deepEqual(rows.map((a) => a.code).sort(), ["ROOM", "ROOT"]);
     assert.deepEqual(Object.keys(rows[0]).sort(), ["building","code","location","manufacturer","model","name"]);

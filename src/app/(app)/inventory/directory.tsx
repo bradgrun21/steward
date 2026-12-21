@@ -1,7 +1,7 @@
 "use client";
 
 import type { StoragePlace } from "@/lib/inventory-data";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Card, buttonClass, secondaryButtonClass as secondary, inputClass } from "@/components/ui";
 import { shrink } from "@/components/photo-input";
 import { categories, type Building, type Item } from "@/lib/inventory";
@@ -9,16 +9,16 @@ import { decideItem, draftItem, submitItem } from "@/app/actions/inventory";
 
 const blank = { storageId: null as string | null, name: "", category: "", spot: "", notes: "", buildingId: "", replaces: null as string | null };
 
-export default function Directory({ places, initial, buildings, items, reviewer, teach }: {
-  places: StoragePlace[]; initial: string; buildings: Building[]; items: Item[]; reviewer: boolean; teach: boolean;
+export default function Directory({ adding, building, places, initial, buildings, items, reviewer, teach }: {
+  adding: boolean; building: string; places: StoragePlace[]; initial: string; buildings: Building[]; items: Item[]; reviewer: boolean; teach: boolean;
 }) {
-  const [view, setView] = useState("Find");
+  const [view, setView] = useState(adding ? "Add" : "Find");
   const [query, setQuery] = useState("");
   const [storage, setStorage] = useState(initial);
   const label = (id: string | null) => places.find(p => p.id === id)?.label;
   const [site, setSite] = useState("");
   const [category, setCategory] = useState("");
-  const [form, setForm] = useState(blank);
+  const [form, setForm] = useState({ ...blank, buildingId: building, storageId: initial || null });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const campuses = [...new Set(buildings.map(b => b.campus))];
@@ -39,6 +39,16 @@ export default function Directory({ places, initial, buildings, items, reviewer,
     setMessage("");
     window.scrollTo(0, 0);
   }
+
+  const startTeaching = useEffectEvent(() => {
+    if (!busy && view !== "Add") open("Add");
+    else window.scrollTo(0, 0);
+  });
+  useEffect(() => {
+    const listener = () => startTeaching();
+    window.addEventListener("steward:teach-inventory", listener);
+    return () => window.removeEventListener("steward:teach-inventory", listener);
+  }, []);
 
   async function run(action: () => Promise<string>) {
     setBusy(true);

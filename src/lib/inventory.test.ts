@@ -1,3 +1,4 @@
+import { searchRecords } from "./assist-search";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -60,8 +61,14 @@ test("Palm Valley directory requires explicit sites, membership and human review
     assert.equal(await decidePlace(db, admin, cabinet.id, "reject"), false);
     assert.equal(await propose(db, staff, { ...linked, buildingId: other }), false);
     assert.ok(await propose(db, staff, linked));
+    const ask = (path: string) => searchRecords(db, null, staff, "Where are the AA batteries?", path);
+    assert.deepEqual(await ask(""), []);
     const [entry] = await listItems(db, admin);
     assert.ok(await review(db, admin, entry.id, "approved"));
+    assert.match((await ask("/locations/" + room))[0].detail, /Office · Cabinet A · Bin A/);
+    assert.deepEqual(await ask("/locations/" + other), []);
+    assert.deepEqual(await ask("/assets/" + randomUUID()), []);
+    assert.deepEqual(await ask("/locations/invalid"), []);
     assert.equal((await listItems(db, staff))[0].storageId, cabinet.id);
     assert.ok(await suggestPlace(db, staff, other, "Hallway"));
     const hallway = (await storageList(db, limited))[0];

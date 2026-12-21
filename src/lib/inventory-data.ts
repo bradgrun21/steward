@@ -61,7 +61,7 @@ export async function review(db: DB, s: Scope, id: string, decision: string) {
 
 const places = schema.storagePlaces;
 
-async function allowedLocations(db: DB, s: Scope) {
+export async function allowedLocations(db: DB, s: Scope) {
   const roots = s.buildings.map(b => b.id);
   const rooms = await db.select({ id: l.id, name: l.name, parentId: l.parentId }).from(l)
     .where(and(eq(l.orgId, s.orgId), inArray(l.parentId, roots)));

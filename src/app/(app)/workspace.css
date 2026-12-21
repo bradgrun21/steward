@@ -362,3 +362,27 @@
   .st-compact .st-order-meta > span:last-child { white-space: nowrap; }
   .st-compact .st-order-meta { flex-wrap: nowrap; }
 }
+
+@media screen {
+  .st-assist-trigger {
+    position: fixed;
+    bottom: 1.25rem;
+    right: 1rem;
+    z-index: 18;
+    display: flex;
+    align-items: center;
+    gap: .45rem;
+    background: #104f3e;
+    color: white;
+    font-weight: 600;
+    border-radius: 2rem;
+    min-height: 3rem;
+    padding: .6rem 1rem;
+    box-shadow: 0 4px 16px #102b2340;
+  }
+  .steward-shell:has(.st-assist-trigger) .st-main { padding-bottom: 6rem; }
+}
+@media screen and (width < 64rem) {
+  .st-assist-trigger { bottom: calc(5rem + env(safe-area-inset-bottom)); }
+  .steward-shell:has(.st-assist-trigger) .st-main { padding-bottom: calc(10rem + env(safe-area-inset-bottom)); }
+}

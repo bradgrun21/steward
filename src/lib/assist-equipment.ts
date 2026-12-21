@@ -6,7 +6,7 @@ import type { pilotScope } from "./assist-pilot";
 const { assets, locations } = schema;
 const building = alias(locations, "pilot_building");
 
-export async function pilotEquipment(db: DB, scope: NonNullable<ReturnType<typeof pilotScope>>) {
+export async function pilotEquipment(db: DB, scope: NonNullable<ReturnType<typeof pilotScope>>, filter?: { asset?: string; location?: string }) {
   return db.select({
     name: assets.name, code: assets.code, manufacturer: assets.manufacturer,
     model: assets.model, location: locations.name, building: building.name,
@@ -14,6 +14,8 @@ export async function pilotEquipment(db: DB, scope: NonNullable<ReturnType<typeo
     .innerJoin(locations, and(eq(locations.id, assets.locationId), eq(locations.orgId, scope.orgId)))
     .innerJoin(building, and(eq(building.id, scope.buildingId), eq(building.orgId, scope.orgId),
       isNull(building.parentId), or(eq(locations.id, building.id), eq(locations.parentId, building.id))))
-    .where(and(eq(assets.orgId, scope.orgId), eq(assets.status, "active")))
+    .where(and(eq(assets.orgId, scope.orgId), eq(assets.status, "active"),
+      filter?.asset ? eq(assets.id, filter.asset) : undefined,
+      filter?.location && filter.location !== scope.buildingId ? eq(locations.id, filter.location) : undefined))
     .orderBy(asc(locations.name), asc(assets.name));
 }

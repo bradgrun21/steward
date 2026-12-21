@@ -1,3 +1,7 @@
+import { AssistLauncher } from "@/components/assist-launcher";
+import { pilotScope } from "@/lib/assist-pilot";
+import { inventoryScope } from "@/lib/inventory";
+import { verifiedInventory } from "@/lib/inventory-data";
 import "./workspace.css";
 import { and, count, eq, isNull } from "drizzle-orm";
 import Link from "next/link";
@@ -12,7 +16,11 @@ import { aiConfigured } from "@/lib/nameplate";
 import { navFor } from "@/lib/nav";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const { user, org, home, hidden, siteAdmin } = await requireSession();
+  const session = await requireSession();
+  const { user, org, home, hidden, siteAdmin } = session;
+  const equipment = pilotScope(session);
+  const gate = inventoryScope(session);
+  const inventory = gate && await verifiedInventory(await getDb(), gate);
   const admin = user.role === "admin";
   let unread = 0;
   if (admin) {
@@ -82,6 +90,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <main id="workspace" className="st-main">
         {children}
       </main>
+      {(inventory || equipment) && <AssistLauncher key={org.id + user.id}
+        inventory={!!inventory} equipment={!!equipment}
+        photos={process.env.STEWARD_TEACH_ENABLED === "true" && aiConfigured()} />}
     </div>
   );
 }
