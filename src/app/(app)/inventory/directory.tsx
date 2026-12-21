@@ -5,7 +5,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { Card, buttonClass, secondaryButtonClass as secondary, inputClass } from "@/components/ui";
 import { shrink } from "@/components/photo-input";
 import { categories, type Building, type Item } from "@/lib/inventory";
-import { decideItem, draftItem, submitItem } from "@/app/actions/inventory";
+import { decideItem, submitItem } from "@/app/actions/inventory";
 
 const blank = { storageId: null as string | null, name: "", category: "", spot: "", notes: "", buildingId: "", replaces: null as string | null };
 
@@ -19,6 +19,7 @@ export default function Directory({ adding, building, places, initial, buildings
   const [site, setSite] = useState("");
   const [category, setCategory] = useState("");
   const [form, setForm] = useState({ ...blank, buildingId: building, storageId: initial || null });
+  const [draftStatus, setDraftStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const campuses = [...new Set(buildings.map(b => b.campus))];
@@ -35,6 +36,7 @@ export default function Directory({ adding, building, places, initial, buildings
     const selected = places.find(p => p.id === storage);
     setForm(item ? { ...item, replaces: item.id } : { ...blank, storageId: selected?.id ?? null,
       buildingId: selected?.buildingId ?? buildings.find(b => b.id === site)?.id ?? "" });
+    setDraftStatus("");
     setView(tab);
     setMessage("");
     window.scrollTo(0, 0);
@@ -65,33 +67,50 @@ export default function Directory({ adding, building, places, initial, buildings
         {tab === "Review" ? "Review (" + pending.length + ")" : tab === "Add" ? "Add item" : "Find items"}
       </button>)}
     </div>
-    <div role="status" className="text-sm font-medium">{busy ? "Working…" : message}</div>
+    <div role="status" className="text-sm font-medium">{busy && !draftStatus ? "Working…" : message}</div>
     {view === "Add" ? <Card className="space-y-4 p-4">
       <h2 className="font-semibold">{form.replaces ? "Suggest a change" : "New inventory item"}</h2>
       {teach && !form.replaces && <form className="space-y-3 rounded-xl bg-slate-50 p-3" onSubmit={e => {
         e.preventDefault();
         const data = new FormData(e.currentTarget);
-        void run(async () => {
+        setBusy(true);
+        setMessage("");
+        void (async () => {
           const photo = data.get("photo");
           if (photo instanceof File && photo.size) {
-            const file = await shrink(photo, 1200);
+            setDraftStatus("Preparing photo…");
+            const file = await shrink(photo, 960);
             if (file.size > 800000 || file.type !== "image/jpeg") return "Try a smaller JPEG or enter details below.";
             data.set("photo", file);
           } else data.delete("photo");
           if (!data.has("photo") && !String(data.get("description")).trim()) return "Add a photo or description first.";
-          const draft = await draftItem(data);
-          if (!draft) return "Draft unavailable. Enter the details below or try again later.";
-          setForm(f => ({ ...f, name: f.name || draft.name, category: f.category || draft.category || "",
-            spot: f.spot || draft.spot, notes: f.notes || draft.notes }));
-          return "Check every field and select the building. Nothing has been saved.";
-        });
+          setDraftStatus(data.has("photo") ? "Reading photo…" : "Reading description…");
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 18000);
+          try {
+            const response = await fetch("/api/inventory/draft", {
+              method: "POST", body: data, signal: controller.signal, headers: { "X-Steward-Draft": "1" },
+            });
+            const result = await response.json().catch(() => null);
+            const draft = result?.draft;
+            if (!response.ok || !draft) return result?.error || "Draft unavailable. Check your sign-in and try again.";
+            setForm(f => ({ ...f, name: f.name || draft.name, category: f.category || draft.category || "",
+              spot: f.spot || draft.spot, notes: f.notes || draft.notes }));
+            return "Draft ready. Check the fields below before submitting.";
+          } catch {
+            return controller.signal.aborted ? "Upload or recognition timed out. Your details are still here."
+              : "Could not reach Steward. Your details are still here.";
+          } finally { clearTimeout(timer); }
+        })().then(setDraftStatus).catch(() => setDraftStatus("Could not prepare the photo. Try a JPEG."))
+          .finally(() => setBusy(false));
       }}>
         <h3 className="font-semibold">Teach Steward</h3>
         <input aria-label="Item photo" className="w-full text-sm" type="file" name="photo" accept="image/*" />
         <textarea name="description" aria-label="Description" className={inputClass} maxLength={800}
           placeholder="Type or use your keyboard mic. Try “AA batteries in the sound booth, second drawer.”" />
         <p className="text-sm">Drafting sends this photo and description to Anthropic. Keep people and private information out of the photo. Steward saves only submitted fields.</p>
-        <button className={secondary}>Draft empty fields</button>
+        <button className={buttonClass}>Draft empty fields</button>
+        <p role="status" className="text-sm font-medium">{draftStatus}</p>
       </form>}
       <form className="grid gap-4" onSubmit={e => {
         e.preventDefault();
