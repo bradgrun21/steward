@@ -1,3 +1,6 @@
+import { StoragePanel } from "@/components/storage-panel";
+import { inventoryScope } from "@/lib/inventory";
+import { listItems, storageList, verifiedInventory } from "@/lib/inventory-data";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
@@ -21,7 +24,8 @@ const { assets, thermostats, locations, siteMaps, invoiceLines, workOrders, vend
 const dollars = (cents: number) => `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export default async function LocationPage({ params }: { params: Promise<{ id: string }> }) {
-  const { org, hidden, user } = await requireTab("locations");
+  const session = await requireTab("locations");
+  const { org, hidden, user } = session;
   const { id } = await params;
   if (!isUuid(id)) notFound();
   const all = await locationOptions(org.id);
@@ -32,6 +36,14 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
   // a building also shows what's in its rooms
   const ids = [here.id, ...rooms.map((r) => r.id)];
   const db = await getDb();
+  const inventory = await verifiedInventory(db, inventoryScope(session));
+  const scoped = inventory?.buildings.some(b => b.id === (here.parentId ?? here.id));
+  const [places, supplies] = inventory && scoped
+    ? await Promise.all([storageList(db, inventory), listItems(db, inventory)]) : [[], []];
+  const storage = places.filter(p => ids.includes(p.locationId)).map(p => ({
+    ...p, contents: supplies.filter(i => i.state === "approved" && i.storageId === p.id)
+      .map(i => i.name + " · " + i.spot),
+  }));
   const [notes, units, stats] = await Promise.all([
     notesAt(org.id, ids),
     db
@@ -95,6 +107,7 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
       />
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-6 lg:col-span-2">
+          {inventory && scoped && <StoragePanel key={id} locationId={id} places={storage} reviewer={inventory.reviewer} />}
           {CAPTURE_KINDS.filter((k) => k.home === "location").map((kind) => {
             const list = notes.filter((n) => n.kind === kind.id);
             return (

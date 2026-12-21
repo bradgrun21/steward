@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { schema, type DB } from "@/db";
 import { inventoryScope, itemInput } from "./inventory";
@@ -17,7 +18,7 @@ function visible(s: Scope) {
 
 export function listItems(db: DB, s: Scope) {
   return db.select({ id: t.id, name: t.name, category: t.category, spot: t.spot,
-    notes: t.notes, buildingId: t.buildingId, state: t.state, replaces: t.replaces })
+    storageId: t.storageId, notes: t.notes, buildingId: t.buildingId, state: t.state, replaces: t.replaces })
     .from(t).where(and(visible(s), inArray(t.state, ["approved", "pending"]))).orderBy(t.name);
 }
 
@@ -25,6 +26,7 @@ export async function propose(db: DB, s: Scope, input: unknown) {
   const parsed = itemInput.safeParse(input);
   if (!parsed.success || !s.buildings.some(b => b.id === parsed.data.buildingId)) return false;
   const item = parsed.data;
+  if (item.storageId && !(await storageList(db, s)).some(p => p.id === item.storageId && p.approved && p.buildingId === item.buildingId)) return false;
   if (item.replaces) {
     const [old] = await db.select({ id: t.id }).from(t).where(and(visible(s),
       eq(t.id, item.replaces), eq(t.state, "approved")));
@@ -55,4 +57,45 @@ export async function review(db: DB, s: Scope, id: string, decision: string) {
     if (error === stale) return false;
     throw error;
   }
+}
+
+const places = schema.storagePlaces;
+
+async function allowedLocations(db: DB, s: Scope) {
+  const roots = s.buildings.map(b => b.id);
+  const rooms = await db.select({ id: l.id, name: l.name, parentId: l.parentId }).from(l)
+    .where(and(eq(l.orgId, s.orgId), inArray(l.parentId, roots)));
+  return [...rooms.map(r => ({ id: r.id, buildingId: r.parentId!, room: r.name })),
+    ...roots.map(id => ({ id, buildingId: id, room: "" }))];
+}
+
+export async function storageList(db: DB, s: Scope) {
+  const locations = new Map((await allowedLocations(db, s)).map(r => [r.id, r]));
+  const rows = await db.select({ id: places.id, name: places.name, locationId: places.locationId,
+    reviewer: places.reviewedBy }).from(places).where(and(eq(places.orgId, s.orgId),
+      inArray(places.locationId, [...locations.keys()]))).orderBy(places.name);
+  return rows.map(({ reviewer, ...row }) => {
+    const { buildingId, room } = locations.get(row.locationId)!;
+    return { ...row, buildingId, room, approved: !!reviewer, label: [room, row.name].filter(Boolean).join(" · ") };
+  });
+}
+export type StoragePlace = Awaited<ReturnType<typeof storageList>>[number];
+
+export async function suggestPlace(db: DB, s: Scope, locationId: string, input: unknown) {
+  const parsed = z.string().trim().min(1).max(90).safeParse(input);
+  if (!parsed.success || !(await allowedLocations(db, s)).some(r => r.id === locationId)) return false;
+  const name = parsed.data.replace(/\s+/g, " ");
+  const rows = await db.insert(places).values({ orgId: s.orgId, locationId, name,
+    normalized: name.toLowerCase(), proposedBy: s.userId }).onConflictDoNothing().returning({ id: places.id });
+  return !!rows.length;
+}
+
+export async function decidePlace(db: DB, s: Scope, id: string, decision: string) {
+  if (!s.reviewer || !z.uuid().safeParse(id).success || !["approve", "reject"].includes(decision)) return false;
+  const condition = and(eq(places.orgId, s.orgId), eq(places.id, id), isNull(places.reviewedBy),
+    inArray(places.locationId, (await allowedLocations(db, s)).map(r => r.id)));
+  const result = decision === "approve"
+    ? await db.update(places).set({ reviewedBy: s.userId, reviewedAt: new Date() }).where(condition).returning({ id: places.id })
+    : await db.delete(places).where(condition).returning({ id: places.id });
+  return !!result.length;
 }

@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { schema } from "@/db";
 import { inventoryScope } from "./inventory";
-import { listItems, propose, review, verifiedInventory } from "./inventory-data";
+import { storageList, suggestPlace, decidePlace, listItems, propose, review, verifiedInventory } from "./inventory-data";
 
 test("Palm Valley directory requires explicit sites, membership and human review", async () => {
   const orgId = randomUUID(), id = randomUUID(), buildingId = randomUUID(), other = randomUUID();
@@ -42,5 +42,31 @@ test("Palm Valley directory requires explicit sites, membership and human review
     assert.equal((await listItems(db, staff)).length, 1);
     assert.ok(await review(db, admin, changes[0].id, "archived"));
     assert.deepEqual(await listItems(db, staff), []);
+
+    const room = randomUUID();
+    await db.insert(schema.locations).values({ id: room, name: "Office", orgId, parentId: buildingId });
+    assert.equal(await suggestPlace(db, staff, randomUUID(), "Shelf"), false);
+    assert.ok(await suggestPlace(db, staff, room, "Cabinet A"));
+    assert.equal(await suggestPlace(db, staff, room, " cabinet   A "), false);
+    const [cabinet] = await storageList(db, staff);
+    assert.equal(cabinet.label, "Office · Cabinet A");
+    const linked = { ...item, storageId: cabinet.id };
+    assert.equal(await propose(db, staff, linked), false);
+    assert.equal(await decidePlace(db, staff, cabinet.id, "approve"), false);
+    const limited = { ...admin, buildings: admin.buildings.slice(1) };
+    assert.deepEqual(await storageList(db, limited), []);
+    assert.equal(await decidePlace(db, limited, cabinet.id, "approve"), false);
+    assert.ok(await decidePlace(db, admin, cabinet.id, "approve"));
+    assert.equal(await decidePlace(db, admin, cabinet.id, "reject"), false);
+    assert.equal(await propose(db, staff, { ...linked, buildingId: other }), false);
+    assert.ok(await propose(db, staff, linked));
+    const [entry] = await listItems(db, admin);
+    assert.ok(await review(db, admin, entry.id, "approved"));
+    assert.equal((await listItems(db, staff))[0].storageId, cabinet.id);
+    assert.ok(await suggestPlace(db, staff, other, "Hallway"));
+    const hallway = (await storageList(db, limited))[0];
+    assert.equal(hallway.locationId, other);
+    assert.ok(await decidePlace(db, admin, hallway.id, "reject"));
+    assert.deepEqual(await storageList(db, limited), []);
   } finally { await client.close(); }
 });

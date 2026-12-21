@@ -3,6 +3,7 @@ import { z } from "zod";
 export const categories = ["Lighting", "Cleaning", "Paint", "Furniture", "Tables", "Chairs", "Audio", "Batteries", "Tools"] as const;
 export const itemInput = z.object({
   name: z.string().trim().min(1).max(120),
+  storageId: z.uuid().nullable().default(null),
   spot: z.string().trim().min(1).max(180),
   category: z.enum(categories),
   notes: z.string().trim().max(600),

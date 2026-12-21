@@ -1,18 +1,21 @@
 "use client";
 
+import type { StoragePlace } from "@/lib/inventory-data";
 import { useState } from "react";
 import { Card, buttonClass, secondaryButtonClass as secondary, inputClass } from "@/components/ui";
 import { shrink } from "@/components/photo-input";
 import { categories, type Building, type Item } from "@/lib/inventory";
 import { decideItem, draftItem, submitItem } from "@/app/actions/inventory";
 
-const blank = { name: "", category: "", spot: "", notes: "", buildingId: "", replaces: null as string | null };
+const blank = { storageId: null as string | null, name: "", category: "", spot: "", notes: "", buildingId: "", replaces: null as string | null };
 
-export default function Directory({ buildings, items, reviewer, teach }: {
-  buildings: Building[]; items: Item[]; reviewer: boolean; teach: boolean;
+export default function Directory({ places, initial, buildings, items, reviewer, teach }: {
+  places: StoragePlace[]; initial: string; buildings: Building[]; items: Item[]; reviewer: boolean; teach: boolean;
 }) {
   const [view, setView] = useState("Find");
   const [query, setQuery] = useState("");
+  const [storage, setStorage] = useState(initial);
+  const label = (id: string | null) => places.find(p => p.id === id)?.label;
   const [site, setSite] = useState("");
   const [category, setCategory] = useState("");
   const [form, setForm] = useState(blank);
@@ -23,13 +26,15 @@ export default function Directory({ buildings, items, reviewer, teach }: {
   const pending = items.filter(i => i.state === "pending");
   const results = view === "Review" ? pending : items.filter(i => {
     const b = place(i.buildingId);
-    return i.state === "approved" && (!site || site === b.campus || site === b.id) &&
-      (!category || category === i.category) && [i.name, i.spot, i.notes, i.category, b.campus, b.name]
+    return i.state === "approved" && (!storage || storage === i.storageId) && (!site || site === b.campus || site === b.id) &&
+      (!category || category === i.category) && [i.name, label(i.storageId), i.spot, i.notes, i.category, b.campus, b.name]
         .join(" ").toLowerCase().includes(query.trim().toLowerCase());
   });
 
   function open(tab: string, item?: Item) {
-    setForm(item ? { ...item, replaces: item.id } : blank);
+    const selected = places.find(p => p.id === storage);
+    setForm(item ? { ...item, replaces: item.id } : { ...blank, storageId: selected?.id ?? null,
+      buildingId: selected?.buildingId ?? buildings.find(b => b.id === site)?.id ?? "" });
     setView(tab);
     setMessage("");
     window.scrollTo(0, 0);
@@ -90,20 +95,30 @@ export default function Directory({ buildings, items, reviewer, teach }: {
         <label>Category<select required className={inputClass} value={form.category} onChange={e => setForm({ ...form, category: e.target.value })}>
           <option value="">Select category</option>{categories.map(c => <option key={c}>{c}</option>)}
         </select></label>
-        <label>Building<select required className={inputClass} value={form.buildingId} onChange={e => setForm({ ...form, buildingId: e.target.value })}>
+        <label>Building<select required className={inputClass} value={form.buildingId} onChange={e => setForm({ ...form, storageId: null, buildingId: e.target.value })}>
           <option value="">Select building</option>{buildings.map(b => <option key={b.id} value={b.id}>{b.campus} · {b.name}</option>)}
         </select></label>
-        <label>Storage spot<input required className={inputClass} maxLength={180} placeholder="Room, shelf or bin" value={form.spot} onChange={e => setForm({ ...form, spot: e.target.value })} /></label>
+        <label>Storage location<select className={inputClass} value={form.storageId || ""}
+          onChange={e => setForm({ ...form, storageId: e.target.value || null })}>
+          <option value="">Describe manually</option>
+          {places.filter(p => p.buildingId === form.buildingId).map(p => <option value={p.id} key={p.id}>{p.label}</option>)}
+        </select></label>
+        <label>{form.storageId ? "Shelf, bin or directions" : "Storage spot"}<input required className={inputClass} maxLength={180} placeholder="Room, shelf or bin" value={form.spot} onChange={e => setForm({ ...form, spot: e.target.value })} /></label>
         <label>Notes (optional)<textarea className={inputClass} maxLength={600} value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} /></label>
         <button className={buttonClass}>Submit for review</button>
       </form>
     </Card> : <>
-      {view === "Find" ? <div className="grid gap-2 sm:grid-cols-3">
+      {view === "Find" ? <div className="grid gap-2 sm:grid-cols-2">
         <input type="search" aria-label="Find supplies" placeholder="Search supplies or spots" className={inputClass} value={query} onChange={e => setQuery(e.target.value)} />
-        <select aria-label="Campus or building" className={inputClass} value={site} onChange={e => setSite(e.target.value)}>
+        <select aria-label="Campus or building" className={inputClass} value={site} onChange={e => { setSite(e.target.value); setStorage(""); }}>
           <option value="">All campuses</option>
           {campuses.map(c => <optgroup key={c} label={c}><option value={c}>All of {c}</option>
             {buildings.filter(b => b.campus === c).map(b => <option value={b.id} key={b.id}>{b.name}</option>)}</optgroup>)}
+        </select>
+        <select aria-label="Storage location" className={inputClass} value={storage} onChange={e => setStorage(e.target.value)}>
+          <option value="">All storage locations</option>
+          {places.filter(p => !site || site === p.buildingId || site === place(p.buildingId).campus)
+            .map(p => <option key={p.id} value={p.id}>{place(p.buildingId).name} · {p.label}</option>)}
         </select>
         <select aria-label="Filter by category" className={inputClass} value={category} onChange={e => setCategory(e.target.value)}>
           <option value="">All categories</option>{categories.map(c => <option key={c}>{c}</option>)}
@@ -117,10 +132,10 @@ export default function Directory({ buildings, items, reviewer, teach }: {
         return <Card key={i.id} className="space-y-2 break-words p-4">
           <p className="text-sm text-slate-600">{i.category} · {place(i.buildingId).campus}</p>
           <h2 className="text-lg font-semibold">{i.name}</h2>
-          <p>{place(i.buildingId).name} · <strong>{i.spot}</strong></p>
+          <p>{place(i.buildingId).name} · {label(i.storageId) && label(i.storageId) + " · "}<strong>{i.spot}</strong></p>
           {i.notes && <p>{i.notes}</p>}
           {view === "Review" && i.replaces && <p className="text-sm">{old ?
-            ["Currently", old.name, old.category, place(old.buildingId).campus, place(old.buildingId).name, old.spot, old.notes].join(" · ")
+            ["Currently", old.name, old.category, place(old.buildingId).campus, place(old.buildingId).name, label(old.storageId), old.spot, old.notes].join(" · ")
             : "Original changed. Reject this suggestion and resubmit."}</p>}
           <div className="flex flex-wrap gap-2">
             {view === "Find" ? <>

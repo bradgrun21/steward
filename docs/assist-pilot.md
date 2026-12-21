@@ -63,3 +63,18 @@ keyboard-dictated description to Anthropic. No audio recording or photo storage
 in Steward. The per-process limit of six attempts per user/IP per minute is not
 a spending cap. Confirm provider settings and budget before activation.
 Disable both new flags to hide the workflow while retaining data.
+
+## Step 3 — Room and building storage
+
+Apply migration 0051 in the isolated pilot. No extra settings are needed.
+Locations → building → room → Storage locations lets staff suggest a cabinet,
+closet or rack. Use the building page directly for standalone hallway storage.
+The building view includes its rooms. Review on either page. Rejection discards
+the pending suggestion. Approved storage remains permanent in this pilot.
+
+Try a Warehouse rack in a test West End building. Approve the rack, select
+View or add supplies → Add item, enter the shelf and submit. Approve the item
+in Inventory → Review. Check the room, building, and storage filter. Confirm
+the rack is absent from the Edinburg selector. Existing manual spots remain
+valid and can be linked through Suggest change. Storage describes where stock
+is kept. Rooms that consume those supplies are a separate future relationship.

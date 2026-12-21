@@ -1184,6 +1184,18 @@ export const equipmentResearch = pgTable("equipment_research", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [index("equipment_research_asset_idx").on(t.orgId, t.assetId)]);
 
+export const storagePlaces = pgTable("storage_places", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  locationId: uuid("location_id").notNull().references(() => locations.id, { onDelete: "restrict" }),
+  name: text("name").notNull(),
+  normalized: text("normalized").notNull(),
+  proposedBy: uuid("proposed_by").notNull(),
+  reviewedBy: uuid("reviewed_by"),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [uniqueIndex("storage_location_name_idx").on(t.orgId, t.locationId, t.normalized)]);
+
 // Basic supplies directory. Proposed replacements stay separate until approved.
 export const inventoryEntries = pgTable("inventory_entries", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -1191,6 +1203,7 @@ export const inventoryEntries = pgTable("inventory_entries", {
   buildingId: uuid("building_id").notNull().references(() => locations.id, { onDelete: "restrict" }),
   category: text("category").notNull(),
   name: text("name").notNull(),
+  storageId: uuid("storage_id").references(() => storagePlaces.id, { onDelete: "restrict" }),
   spot: text("spot").notNull(),
   notes: text("notes").notNull().default(""),
   state: text("state", { enum: ["pending", "approved", "rejected", "archived"] }).notNull().default("pending"),
