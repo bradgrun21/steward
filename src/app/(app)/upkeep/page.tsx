@@ -46,7 +46,7 @@ export default async function UpkeepPage({ searchParams }: { searchParams: Promi
   const wanted = sp.show;
   const by = sp.by === "equipment" ? "equipment" : "building";
   const asked = FILTERS.find((f) => f.key === wanted)?.key ?? "all";
-  const show = !seeRoutine ? (asked === "all" ? "code" : asked) : asked;
+  const show = !seeCode && asked === "code" ? "all" : !seeRoutine && asked === "all" ? "code" : asked;
 
   const all = await db
     .select({ t: pmTasks, asset: assets.name, assignee: users.name })
@@ -114,7 +114,7 @@ export default async function UpkeepPage({ searchParams }: { searchParams: Promi
   // paused tasks sink to the bottom
   shown.sort((a, b) => Number(b.t.active) - Number(a.t.active));
   const have = new Set(all.filter(({ t }) => t.compliance).map(({ t }) => t.title.toLowerCase()));
-  const suggestions = seeCode && show === "code" ? COMPLIANCE_TEMPLATES.filter((t) => !have.has(t.title.toLowerCase())) : [];
+  const suggestions = seeRoutine && seeCode && show === "code" ? COMPLIANCE_TEMPLATES.filter((t) => !have.has(t.title.toLowerCase())) : [];
 
   type Row = (typeof rows)[number];
   const row = ({ t, state, open, last, report, location, asset, assignee, files, yearCents, units }: Row) => (
@@ -211,23 +211,23 @@ export default async function UpkeepPage({ searchParams }: { searchParams: Promi
         subtitle="Tasks and inspections create work orders before they’re due."
         action={
           <>
-            {seeCode && (
+            {seeCode && seeRoutine && (
               <ActionMenu label="Inspection tools">
-                {seeRoutine && <Link href="/maintenance/new?compliance=1">Add inspection</Link>}
+                <Link href="/maintenance/new?compliance=1">Add inspection</Link>
                 <Link href="/maintenance/new?from=sticker" data-from-sticker>From a sticker photo</Link>
                 <Link href="/upkeep/binder" data-binder>Inspection binder</Link>
               </ActionMenu>
             )}
             {seeRoutine
               ? <Link href="/maintenance/new" className={buttonClass}>Add task</Link>
-              : <Link href="/maintenance/new?compliance=1" className={buttonClass}>Add inspection</Link>}
+              : <Link href="/upkeep/binder" className={buttonClass} data-binder>Inspection binder</Link>}
           </>
         }
       />
       <div className="st-task-filters mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
         <Segmented
           label="Show"
-          items={FILTERS.filter((f) => (f.key === "code" ? seeCode && seeRoutine : f.key === "all" ? seeRoutine : true)).map((f) => ({ href: link({ show: f.key }), label: f.label, count: n[f.key], current: show === f.key, alert: f.key === "overdue" && n.overdue > 0, data: f.key }))}
+          items={FILTERS.filter((f) => (f.key === "code" ? seeCode : f.key === "all" ? seeRoutine : true)).map((f) => ({ href: link({ show: f.key }), label: f.label, count: n[f.key], current: show === f.key, alert: f.key === "overdue" && n.overdue > 0, data: f.key }))}
         />
         <div className="flex items-center gap-2 text-sm" data-group-by>
           <span className="text-slate-500">Group by</span>
@@ -237,7 +237,7 @@ export default async function UpkeepPage({ searchParams }: { searchParams: Promi
 
       {shown.length === 0 ? (
         <Empty title={rows.length === 0 ? "Nothing scheduled yet" : show === "overdue" ? "Nothing is overdue" : "Nothing here"}>
-          {rows.length === 0
+          {!seeRoutine ? "Review inspection records in the binder." : rows.length === 0
             ? "Good first ones: HVAC filters, fire extinguisher checks, backflow testing, gutter cleaning."
             : show === "code"
               ? "Pick from the common inspections below, or add your own."

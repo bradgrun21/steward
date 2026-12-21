@@ -31,7 +31,7 @@ export default async function WorkOrdersPage({
   await generateDueMaintenance(org, await baseUrl());
   const sp = await searchParams;
   const view = (Object.keys(VIEWS) as WorkView[]).find((key) => key === sp.view) ?? "active";
-  const q = (sp.q ?? "").trim().slice(0, 100);
+  const q = (typeof sp.q === "string" ? sp.q : "").trim().slice(0, 100);
   const today = todayIn(org.timezone);
   const board = sp.board === "1";
   const query = new URLSearchParams();

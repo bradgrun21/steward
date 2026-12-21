@@ -52,7 +52,7 @@ export function Today({
     month: "long",
     day: "numeric",
   });
-  const addTask = routine ? "/maintenance/new" : "/maintenance/new?compliance=1";
+  const addTask = routine ? "/maintenance/new" : "/upkeep/binder";
   return (
     <>
       <div className="st-welcome">
@@ -89,7 +89,7 @@ export function Today({
                 Add equipment
               </Link>
             )}
-            {due && (
+            {due && routine && (
               <Link className="st-link" href={addTask}>
                 Schedule maintenance
               </Link>
@@ -192,21 +192,25 @@ export function Today({
                     </Link>
                   );
                 })}
-                <div className="st-schedule-links">
-                  {due.late > 0 && (
-                    <Link className="st-link text-red-700!" href="/upkeep?show=overdue">
-                      {due.late} overdue
-                    </Link>
-                  )}
-                  <Link className="st-link" href="/upkeep?show=soon">
-                    {due.soon} due in 30 days
-                  </Link>
-                </div>
+                {(due.late > 0 || due.soon > 0) && (
+                  <div className="st-schedule-links">
+                    {due.late > 0 && (
+                      <Link className="st-link text-red-700!" href="/upkeep?show=overdue">
+                        {due.late} overdue
+                      </Link>
+                    )}
+                    {due.soon > 0 && (
+                      <Link className="st-link" href="/upkeep?show=soon">
+                        {due.soon} due in the next 30 days
+                      </Link>
+                    )}
+                  </div>
+                )}
               </>
             ) : (
               <Empty title="No maintenance scheduled">
                 <Link href={addTask} className="st-link">
-                  {routine ? "Schedule a task" : "Add an inspection"}
+                  {routine ? "Schedule a task" : "Inspection binder"}
                 </Link>
               </Empty>
             )}

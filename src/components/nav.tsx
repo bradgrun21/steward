@@ -84,7 +84,7 @@ export function Navigation({ tabs, admin, account }: { tabs: NavTab[]; admin: bo
   }, []);
 
   function item(s: (typeof pinned)[number], compact = false) {
-    const label = compact && s.href === "/work-orders" ? "Work" : compact && s.href === "/upkeep" ? "Upkeep" : s.label;
+    const label = compact && s.href === "/work-orders" ? "Work" : compact && s.href === "/upkeep" ? "Tasks" : s.label;
     return (
       <Link key={s.href} href={s.href} aria-current={current(s) ? "page" : undefined}>
         <Icon name={s.icon} />

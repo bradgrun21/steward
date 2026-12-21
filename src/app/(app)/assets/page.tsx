@@ -31,7 +31,7 @@ type Sort = (typeof SORTS)[number]["key"];
 export default async function AssetsPage({ searchParams }: { searchParams: Promise<{ q?: string; type?: string; at?: string; sort?: string; show?: string; kind?: string }> }) {
   const { org, hidden, user } = await requireTab("assets");
   const sp = await searchParams;
-  const q = (sp.q ?? "").trim().slice(0, 100);
+  const q = (typeof sp.q === "string" ? sp.q : "").trim().slice(0, 100);
   const sort: Sort = SORTS.find((s) => s.key === sp.sort)?.key ?? "type";
   const like = `%${q.replace(/[%_\\]/g, "\\$&")}%`;
   const db = await getDb();
@@ -93,7 +93,8 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
   const ready=equipment.filter(a=>a.manufacturer?.trim()&&a.model?.trim()).length;
   const groups = new Map<string, typeof rows>();
   for (const a of rows) groups.set(groupOf(a), [...(groups.get(groupOf(a)) ?? []), a]);
-  const filtered = !!(q || type || at || kind || sp.show || sp.sort);
+  const advanced = !!(type || at || kind || sp.show || sort !== "type");
+  const filtered = !!q || advanced;
   const hiddenCount = all.filter((a) => a.status === "retired").length;
 
   return (
@@ -116,8 +117,9 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
         <div className="flex items-center gap-2">
           <input aria-label="Search" name="q" defaultValue={q} placeholder="Name, model, serial or label" className={inputClass+" min-w-0"} />
           <button type="submit" className={buttonClass}>Search</button>
+          {q && !advanced && <Link href="/assets" className="text-sm font-medium text-brand">Clear</Link>}
         </div>
-        <details open={!!(type || at || kind || sp.show || sp.sort)}>
+        <details open={advanced}>
           <summary className="cursor-pointer py-2 font-semibold text-sm text-brand">Filter and sort{kind ? " · " + quick.find((k) => k.id === kind)?.plural : ""}</summary>
           <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm" data-quick-kinds>
             {quick.map((k) => {
@@ -156,7 +158,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
             </Field>
             <div className="flex items-center gap-3">
               <button type="submit" className={secondaryButtonClass}>Show</button>
-              {filtered && (
+              {advanced && (
                 <Link href="/assets" className="text-sm font-medium text-brand hover:underline">Clear</Link>
               )}
             </div>
