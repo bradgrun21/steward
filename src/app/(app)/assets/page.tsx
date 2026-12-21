@@ -11,6 +11,7 @@ import { Fold } from "@/components/fold";
 import { LocationOptions } from "@/components/location-options";
 import { Card, Empty, Field, PageHeader, Tag, buttonClass, inputClass, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
+import { pilotScope } from "@/lib/assist-pilot";
 import { requireTab } from "@/lib/auth";
 import { CAPTURE_KINDS, captureKind, summary } from "@/lib/capture";
 import { locationOptions } from "@/lib/queries";
@@ -29,7 +30,8 @@ const SORTS = [
 type Sort = (typeof SORTS)[number]["key"];
 
 export default async function AssetsPage({ searchParams }: { searchParams: Promise<{ q?: string; type?: string; at?: string; sort?: string; show?: string; kind?: string }> }) {
-  const { org, hidden, user } = await requireTab("assets");
+  const session = await requireTab("assets");
+  const { org, hidden, user } = session;
   const sp = await searchParams;
   const q = (typeof sp.q === "string" ? sp.q : "").trim().slice(0, 100);
   const sort: Sort = SORTS.find((s) => s.key === sp.sort)?.key ?? "type";
@@ -105,6 +107,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
         action={
           <>
             <ActionMenu label="Tools">
+              {pilotScope(session) && <Link href="/assist">Assist pilot</Link>}
               {!hidden.includes("map") && <Link href="/map?type=asset" data-on-map>View on map</Link>}
               <Link href="/assets/labels">Print QR labels</Link>
             </ActionMenu>
