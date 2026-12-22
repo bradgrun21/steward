@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { navFor, onScreen, tabOf, quickActions, shortcuts, mobileShortcuts } from "./nav";
+import { navFor, onScreen, tabOf, quickActions, shortcuts, mobileShortcuts, moreTools } from "./nav";
 
 const labels = (hidden: string[], siteAdmin = false) =>
   navFor({ hidden, siteAdmin }).map((t) => `${t.label}: ${t.screens.map((s) => s.label).join(", ")}`);
@@ -119,4 +119,30 @@ test("mobile keeps Inventory one tap away and falls back to upkeep without acces
   assert.deepEqual(dock(true, ["assets", "work-orders"]), ["/dashboard", "/upkeep"]);
   const hidden = navFor({ inventory: true, hidden: ["locations", "walkthroughs"], siteAdmin: true });
   assert.ok(!quickActions(hidden, true).some(a => a.href.includes("walk")));
+});
+
+test("More offers direct shortcuts, groups other destinations once, and still searches every allowed page", () => {
+  const tabs = navFor({ inventory: true, hidden: [], siteAdmin: true });
+  const account = [{ href: "/settings", label: "Settings" }, { href: "/clients", label: "Clients" }];
+  const tools = moreTools(tabs, true, account);
+  assert.deepEqual(tools.featured.map(s => s.href), ["/projects", "/assets", "/inventory", "/inventory/storage"]);
+  for (const compact of [true, false]) {
+    const links = [...tools.featured, ...tools.groups(compact).flatMap(g => g.items)].map(s => s.href);
+    assert.equal(new Set(links).size, links.length);
+    for (const s of tools.additional(compact)) assert.ok(links.includes(s.href), s.href);
+  }
+  assert.deepEqual(tools.search(" closet ").map(s => s.href), ["/inventory/storage"]);
+  assert.deepEqual(tools.search("today").map(s => s.href), ["/dashboard"]);
+  assert.deepEqual(tools.search("PROJECT").map(s => s.href), ["/projects"]);
+  assert.ok(tools.search("messages").some(s => s.href === "/messages"));
+});
+
+test("More cannot expose hidden screens via shortcuts, nested groups or search", () => {
+  const tabs = navFor({ inventory: true, hidden: ["capital", "locations"], siteAdmin: false });
+  const tools = moreTools(tabs, false, []);
+  assert.deepEqual(tools.featured.map(s => s.href), ["/assets", "/calendar"]);
+  for (const term of ["project", "inventory", "storage", "messages", "price book", "brief", "capital"]) {
+    assert.deepEqual(tools.search(term), []);
+  }
+  assert.ok(tools.groups(true).every(g => g.items.length && g.items.every(item => tools.search("").includes(item))));
 });

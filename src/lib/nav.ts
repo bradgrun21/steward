@@ -158,3 +158,55 @@ export function mobileShortcuts(tabs: NavTab[]) {
   const secondary = pinned.some(s => s.href === "/inventory") ? "/inventory" : "/upkeep";
   return pinned.filter(s => s.href === "/dashboard" || s.href === "/work-orders" || s.href === secondary);
 }
+
+/** Build More exclusively from the signed-in user's allowed destinations. */
+export function moreTools(tabs: NavTab[], admin: boolean, account: NavScreen[]) {
+  const screens = (...keys: string[]) => tabs.filter(t => keys.includes(t.key)).flatMap(t => t.screens);
+  const sections = [
+    { label: "Field work", icon: "upkeep", items: screens("home", "work", "upkeep") },
+    { label: "Facilities", icon: "buildings", items: screens("buildings", "inventory", "vendors") },
+    { label: "Expenses & planning", icon: "expenses", items: screens("expenses", "planning") },
+    {
+      label: "Workspace", icon: "settings",
+      items: [
+        ...account,
+        ...(admin ? [
+          { href: "/needs-you", label: "Steward suggestions" },
+          { href: "/brief", label: "Morning brief" },
+          { href: "/messages", label: "Messages" },
+        ] : []),
+      ],
+    },
+  ] as const;
+  const all = sections.flatMap(group => group.items);
+  const featured = ([
+    ["/projects", "board"], ["/assets", "equipment"], ["/inventory", "inventory"],
+    ["/inventory/storage", "buildings"], ["/locations", "buildings"], ["/calendar", "calendar"],
+  ] as const).flatMap(([href, icon]) => {
+    const screen = all.find(item => item.href === href);
+    return screen ? [{ ...screen, icon }] : [];
+  }).slice(0, 4);
+  const pinned = shortcuts(tabs).flatMap(g => g.items);
+  const mobile = mobileShortcuts(tabs);
+  function additional(compact: boolean) {
+    const shown = new Set((compact ? mobile : pinned).map(s => s.href));
+    if (!compact) shown.add("/settings");
+    shown.add("/messages");
+    shown.add("/clients");
+    return all.filter(s => !shown.has(s.href));
+  }
+  function groups(compact: boolean) {
+    const remaining = new Set(additional(compact).filter(s => !featured.some(f => f.href === s.href)));
+    return sections.map(g => ({ ...g, items: g.items.filter(s => remaining.has(s)) })).filter(g => g.items.length);
+  }
+  function search(term: string) {
+    const query = term.trim().toLowerCase();
+    return sections.flatMap(g => g.items.filter(s => {
+      const alias = pinned.find(p => p.href === s.href)?.label;
+      const supplies = s.href.startsWith("/inventory") ? "supplies" : "";
+      const closet = s.href === "/inventory/storage" ? "closet" : "";
+      return [s.label, s.href, alias, supplies, closet, g.label].join(" ").toLowerCase().includes(query);
+    }));
+  }
+  return { featured, additional, groups, search };
+}

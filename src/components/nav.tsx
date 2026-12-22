@@ -4,8 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { APP_NAME } from "@/lib/constants";
-import { quickActions, onScreen, mobileShortcuts, shortcuts, type NavScreen, type NavTab } from "@/lib/nav";
+import { quickActions, onScreen, moreTools, mobileShortcuts, shortcuts, type NavScreen, type NavTab } from "@/lib/nav";
 import { Icon } from "./icon";
+import { GroupLabel, GroupSummary } from "./nested-list";
 
 export function Logo() {
   return (
@@ -27,45 +28,11 @@ export function Navigation({ tabs, admin, account }: { tabs: NavTab[]; admin: bo
   const [small, setSmall] = useState(false);
   const searchInput = useRef<HTMLInputElement>(null);
   const primary = shortcuts(tabs);
-  const pinned = primary.flatMap((g) => g.items);
   const mobile = mobileShortcuts(tabs);
   const actions = quickActions(tabs, admin);
-  const screens = (...groups: string[]) => tabs.filter((t) => groups.includes(t.key)).flatMap((t) => t.screens);
-  const sections = [
-    { label: "Supplies", items: screens("inventory"), featured: true },
-    { label: "Field work", items: screens("home", "work", "upkeep") },
-    { label: "Facilities", items: screens("buildings", "vendors") },
-    { label: "Expenses and planning", items: screens("expenses", "planning") },
-    {
-      label: "Workspace",
-      items: [
-        ...(admin
-          ? [
-              { href: "/needs-you", label: "Steward suggestions" },
-              { href: "/brief", label: "Morning brief" },
-              { href: "/messages", label: "Messages" },
-            ]
-          : []),
-        ...account,
-      ],
-    },
-  ];
-  const term = search.trim().toLowerCase();
-  const visible = (compact: boolean) => (compact ? mobile : [...pinned, { href: "/settings", label: "Settings" }]);
-  const additional = (s: NavScreen, compact: boolean) =>
-    !visible(compact).some((v) => v.href === s.href) && s.href !== "/messages" && s.href !== "/clients";
-  const matched = sections
-    .map((g) => ({
-      ...g,
-      items: g.items.filter((s) =>
-        term
-          ? `${g.label} ${s.label} ${s.href} ${pinned.find((p) => p.href === s.href)?.label ?? ""}`
-              .toLowerCase()
-              .includes(term)
-          : g.featured || additional(s, small),
-      ),
-    }))
-    .filter((g) => g.items.length > 0);
+  const tools = moreTools(tabs, admin, account);
+  const term = search.trim();
+  const matched = term ? tools.search(term) : [];
   const current = (s: NavScreen) => onScreen(path, s);
   const close = () => {
     directory.current?.close();
@@ -84,7 +51,7 @@ export function Navigation({ tabs, admin, account }: { tabs: NavTab[]; admin: bo
     return () => document.removeEventListener("keydown", shortcut);
   }, []);
 
-  function item(s: (typeof pinned)[number], compact = false) {
+  function item(s: (typeof mobile)[number], compact = false) {
     const label = compact && s.href === "/work-orders" ? "Work" : compact && s.href === "/upkeep" ? "Upkeep" : s.label;
     return (
       <Link key={s.href} href={s.href} aria-current={current(s) ? "page" : undefined}>
@@ -94,7 +61,7 @@ export function Navigation({ tabs, admin, account }: { tabs: NavTab[]; admin: bo
     );
   }
   function more(compact: boolean) {
-    const other = sections.flatMap((g) => g.items).filter((s) => additional(s, compact));
+    const other = tools.additional(compact);
     if (!other.length) return null;
     const active = other.some(current);
     return (
@@ -120,9 +87,7 @@ export function Navigation({ tabs, admin, account }: { tabs: NavTab[]; admin: bo
     );
   }
   const destination = (s: NavScreen) => (
-    <Link key={s.href} href={s.href} onClick={close} aria-current={current(s) ? "page" : undefined}>
-      {s.href === "/inventory" && <Icon name="inventory" />}
-      {s.href === "/inventory/storage" && <Icon name="buildings" />}
+    <Link key={s.href} href={s.href} className="st-page-link" onClick={close} aria-current={current(s) ? "page" : undefined}>
       {s.label}
     </Link>
   );
@@ -162,44 +127,81 @@ export function Navigation({ tabs, admin, account }: { tabs: NavTab[]; admin: bo
       <dialog
         ref={directory}
         aria-label="All tools"
-        className="st-dialog no-print"
-        onClose={() => setSearch("")}
-        onClick={(e) => {
-          if (e.target === directory.current) close();
+        className="st-dialog st-more no-print"
+        data-searching={!!term || undefined}
+        onClose={() => {
+          setSearch("");
+          directory.current?.querySelectorAll("details[open]").forEach(el => el.removeAttribute("open"));
         }}
+        onClick={e => { if (e.target === directory.current) close(); }}
       >
-        <div className="st-directory">
-          <div className="st-dialog-head">
-            <h2>More tools</h2>
-            <button type="button" className="st-dismiss" onClick={close}>
-              Close <Icon name="close" className="size-4" />
-            </button>
+        <div className="st-more-body">
+          <div className="st-more-head">
+            <div className="st-dialog-head">
+              <h2>More tools</h2>
+              <button type="button" aria-label="Close" className="rounded-full bg-white text-brand-dark" onClick={close}>
+                <Icon name="close" />
+              </button>
+            </div>
+            <label className="st-search">
+              <Icon name="search" />
+              <input
+                ref={searchInput}
+                type="search"
+                aria-label="Find a page"
+                placeholder="Search all pages"
+                value={search}
+                onKeyDown={e => {
+                  if (e.nativeEvent.isComposing) return;
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    close();
+                  } else if (e.key === "Enter" && matched.length === 1) {
+                    e.preventDefault();
+                    directory.current?.querySelector<HTMLAnchorElement>(".st-more-pages a")?.click();
+                  }
+                }}
+                onChange={e => setSearch(e.target.value)}
+              />
+            </label>
           </div>
-          <label className="st-search">
-            <Icon name="search" />
-            <input
-              ref={searchInput}
-              type="search"
-              aria-label="Find a page"
-              placeholder="Search all pages"
-              value={search}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && term && matched.length === 1 && matched[0].items.length === 1) {
-                  e.preventDefault();
-                  directory.current?.querySelector<HTMLAnchorElement>("a")?.click();
-                }
-              }}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </label>
-          <div className="st-tool-groups">
-            {matched.map((g) => (
-              <div key={g.label} className={g.featured ? "st-supplies" : undefined}>
-                <h3 className={g.featured ? "sr-only" : undefined}>{g.label}</h3>
-                {g.items.map(destination)}
+          <div className="st-more-pages" key={term ? "search" : "browse"}>
+            {term ? (
+              matched.length ? <div className="st-tree divide-y divide-slate-100">{matched.map(destination)}</div> :
+              <p role="status" className="py-6 text-center text-sm text-slate-600">No matching pages.</p>
+            ) : <>
+              {tools.featured.length > 0 && <div className="st-more-shortcuts">
+                {tools.featured.map(s => (
+                  <Link key={s.href} href={s.href} aria-label={s.label} onClick={close} aria-current={current(s) ? "page" : undefined}>
+                    <span className="st-symbol" data-icon={s.icon}>
+                      <Icon name={s.icon} className="size-[22px]" />
+                    </span>
+                    {s.href === "/inventory/storage" ? "Storage" : s.label}
+                  </Link>
+                ))}
+              </div>}
+              <div className="st-tree empty:hidden">
+                {tools.groups(small).map(({ label, icon, items }) => {
+                  if (items.length === 1) {
+                    const only = items[0];
+                    return <div key={label} className="st-branch">
+                      <Link href={only.href} onClick={close} className="st-toggle" aria-current={current(only) ? "page" : undefined}>
+                        <GroupLabel title={only.label} icon={icon} />
+                      </Link>
+                    </div>;
+                  }
+                  const preview = items.slice(0, 2).map(i => i.href === "/settings" ? "Settings" : i.label);
+                  return <details key={label} name="more-group" className="st-branch" data-current={items.some(current) || undefined}
+                    onToggle={e => {
+                      if (e.currentTarget.open) e.currentTarget.scrollIntoView({ block: "nearest" });
+                    }}>
+                    <GroupSummary icon={icon} title={label}
+                      summary={<span aria-hidden="true">{preview.join(" · ")}</span>} />
+                    <div className="st-contents divide-y divide-slate-100">{items.map(destination)}</div>
+                  </details>;
+                })}
               </div>
-            ))}
-            {!matched.length && <p role="status">No matching pages.</p>}
+            </>}
           </div>
         </div>
       </dialog>
@@ -218,7 +220,8 @@ export function Navigation({ tabs, admin, account }: { tabs: NavTab[]; admin: bo
               Close <Icon name="close" className="size-4" />
             </button>
           </div>
-          {actions.map(destination)}
+          {actions.map(s => path === "/projects" && s.href === "/projects#new-project" ?
+            <a key={s.href} href={s.href} onClick={close}>{s.label}</a> : destination(s))}
         </div>
       </dialog>
     </>
