@@ -271,6 +271,7 @@ export async function approveCleaning(from: string, count: number, _prev: Action
   const days = Array.from({ length: n }, (_, i) => addDays(from, i)).filter((d) => editable(d, org.timezone));
   if (!isValidDate(from) || !days.length) return { error: "Those days can't be approved." };
   await approveDays(org.id, days);
+  revalidatePath("/messages/scheduled");
   revalidatePath("/cleaning", "layout");
   if (n === 1) return { ok: `${dayLabel(days[0])} approved` };
   const db = await getDb();
@@ -278,8 +279,10 @@ export async function approveCleaning(from: string, count: number, _prev: Action
   const s = fresh.cleaning ?? {};
   // the week-ahead email keeps to its set time; it only goes now when that time has passed and it was held for approval
   if (!s.weekly || !s.vendorId || s.weekRemindedFor !== from || s.weekSentFor === from) return { ok: "Approved." };
-  const r = await sendWeek(fresh, await baseUrl(), from);
-  if (!r.emailed) return { error: `Approved, but the week-ahead email didn't go. ${r.problem ?? ""}` };
+  const r = await sendWeek(fresh, await baseUrl(), from, true);
+  if (!r.emailed) return r.problem
+    ? { error: `Approved, but the week-ahead email didn't go. ${r.problem}` }
+    : { ok: "Approved. The week-ahead email was already requested." };
   await changeCleaning(org.id, (c) => ({ ...c, weekSentFor: from }));
   return { ok: "Approved, and the week ahead was emailed to the vendor." };
 }

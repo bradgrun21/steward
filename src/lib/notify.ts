@@ -9,10 +9,17 @@ export function emailConfigured(): boolean {
   return Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
 }
 
-export async function sendEmail(msg: { to: string | string[]; subject: string; text: string }): Promise<boolean> {
-  if (!emailConfigured()) return false;
+type Mail = { to: string | string[]; subject: string; text: string };
+
+export async function sendEmail(msg: Mail): Promise<boolean> {
+  return (await sendEmailStatus(msg)) === "sent";
+}
+
+// Retain ambiguous attempts so an interrupted request cannot cause a second send.
+export async function sendEmailStatus(msg: Mail): Promise<"sent" | "failed" | "uncertain"> {
+  if (!emailConfigured()) return "failed";
   const to = (Array.isArray(msg.to) ? msg.to : [msg.to]).filter(Boolean);
-  if (!to.length) return false;
+  if (!to.length) return "failed";
   try {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
@@ -21,10 +28,10 @@ export async function sendEmail(msg: { to: string | string[]; subject: string; t
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) console.error("Email failed", res.status, await res.text().catch(() => ""));
-    return res.ok;
+    return res.ok ? "sent" : res.status >= 500 || res.status === 408 ? "uncertain" : "failed";
   } catch (e) {
     console.error("Email failed", e);
-    return false;
+    return "uncertain";
   }
 }
 

@@ -57,7 +57,7 @@ export function refusalReason(status: number, code: number | undefined, message:
   return `Twilio refused it${code ? ` (error ${code})` : ""}${message ? `: ${message.slice(0, 160)}` : "."}`;
 }
 
-export type SmsResult = { ok: boolean; reason: string | null };
+export type SmsResult = { ok: boolean; reason: string | null; uncertain?: boolean };
 
 /** Sends one text and says why if it couldn't. `body` must already be complete (see smsBody). Never throws. */
 export async function sendSmsDetailed(to: string | null | undefined, body: string, log?: SmsLog): Promise<SmsResult> {
@@ -108,10 +108,10 @@ async function deliver(number: string, body: string): Promise<SmsResult> {
     console.error("Text failed", res.status, err?.code, err?.message);
     // 21610: this person replied STOP. Forget their consent so we stop trying.
     if (err?.code === 21610) await recordOptOut(number);
-    return { ok: false, reason: refusalReason(res.status, err?.code, err?.message) };
+    return { ok: false, uncertain: res.status >= 500 || res.status === 408, reason: refusalReason(res.status, err?.code, err?.message) };
   } catch (e) {
     console.error("Text failed", e);
-    return { ok: false, reason: "Steward couldn't reach Twilio. Try again in a minute." };
+    return { ok: false, uncertain: true, reason: "Steward couldn't confirm the text with Twilio. Check delivery before trying again." };
   }
 }
 

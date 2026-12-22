@@ -1289,3 +1289,28 @@ export const scheduledTextEdits = pgTable("scheduled_text_edits", {
   uniqueIndex("scheduled_text_occurrence_idx").on(t.orgId, t.occurrenceId),
   check("scheduled_text_body_length", sql`char_length(${t.body}) BETWEEN 1 AND 480`),
 ]);
+
+export const scheduledEmailEdits = pgTable("scheduled_email_edits", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  occurrenceId: text("occurrence_id").notNull(),
+  day: date("day").notNull(),
+  subject: text("subject").notNull(),
+  body: text("body").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  editorId: uuid("editor_id").references(() => users.id, { onDelete: "set null" }),
+}, t => [
+  uniqueIndex("scheduled_email_occurrence_idx").on(t.orgId, t.occurrenceId),
+]);
+
+// One claim per occurrence, channel and recipient. The key is an opaque hash,
+// so this ledger doesn't retain addresses, phone numbers or private links.
+export const scheduledDeliveries = pgTable("scheduled_deliveries", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  key: text("delivery_key").notNull(),
+  day: date("day").notNull(),
+  state: text("state", { enum: ["sending", "sent", "uncertain"] }).notNull().default("sending"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  uniqueIndex("scheduled_delivery_key_idx").on(t.orgId, t.key),
+  check("scheduled_delivery_state", sql`${t.state} IN ('sending', 'sent', 'uncertain')`),
+]);

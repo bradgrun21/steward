@@ -21,8 +21,15 @@ export async function ensureListToken(vendor: Vendor): Promise<string> {
   if (vendor.listToken) return vendor.listToken;
   const token = crypto.randomBytes(24).toString("base64url");
   const db = await getDb();
-  await db.update(vendors).set({ listToken: token }).where(eq(vendors.id, vendor.id));
-  return token;
+  // A timer and Send now can both reach the first reminder. Do not
+  // invalidate the visit link already chosen by the other request.
+  const sameVendor = and(eq(vendors.orgId, vendor.orgId), eq(vendors.id, vendor.id));
+  const [created] = await db.update(vendors).set({ listToken: token })
+    .where(and(sameVendor, isNull(vendors.listToken))).returning({ token: vendors.listToken });
+  if (created?.token) return created.token;
+  const [current] = await db.select({ token: vendors.listToken }).from(vendors).where(sameVendor);
+  if (!current?.token) throw new Error("The vendor is no longer available.");
+  return current.token;
 }
 
 export async function vendorByListToken(token: string) {

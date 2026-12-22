@@ -12,7 +12,7 @@ import { smsConfigured } from "@/lib/sms";
 export default async function InboxLayout({ children }: { children: ReactNode }) {
   const { org } = await requireAdmin();
   const threads = await threadList(org.id);
-  const scheduled = (await scheduledMessages(org)).length;
+  const scheduled = (await scheduledMessages(org, false)).length;
   const number = process.env.TWILIO_PHONE_NUMBER?.replace(/\D/g, "");
   return (
     <>

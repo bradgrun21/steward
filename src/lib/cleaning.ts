@@ -1,5 +1,6 @@
 import { scheduledBody } from "./scheduled-delivery";
 import { cleaningText } from "./scheduled-sms";
+import { deliverMail, deliverText, emailSlot, fillLinks } from "./scheduled-outbox";
 import crypto from "node:crypto";
 import dns from "node:dns/promises";
 import net from "node:net";
@@ -326,35 +327,70 @@ export const dayLink = (base: string, token: string) => `${base}/c/${token}`;
 
 export type Sent = { texted: boolean; emailed: boolean; problems: string[]; rooms: number };
 
-/** Sends one day's list to the cleaning vendor: a short text and an email, both with the link to the map. */
-export async function sendDay(org: Organization, day: string, base: string, scheduled = false): Promise<Sent> {
+function roomSummary(n: number) {
+  return n ? `${n} room${n === 1 ? "" : "s"} to clean` : "no rooms to clean";
+}
+
+/** Previews use the same content as delivery. Only a send creates private day links. */
+export function cleaningDayEmail(org: Organization, day: string, plan: DayPlan) {
+  const n = plan.rooms.length;
+  const lines = [`Cleaning list for ${org.name}, ${dayLabel(day, true)}`, "", n ? `${n} room${n === 1 ? "" : "s"}:` : "No rooms are on the calendar for this day.", ""];
+  for (const r of plan.rooms) {
+    lines.push(r.events.length ? `- ${r.label}: ${r.events.map((e) => `${e.title} (${e.when})`).join("; ")}. ${r.freeFrom}.` : `- ${r.label}`);
+    if (r.tasks.length) lines.push(`  Cleaning: ${r.tasks.join(", ")}`);
+  }
+  lines.push("", "Map and list, where you can tick rooms off as you go: [link 1]");
+  return { subject: `Cleaning list for ${dayLabel(day)}: ${roomSummary(n)}`, text: lines.join("\n") };
+}
+
+export async function cleaningWeekEmail(org: Organization, from: string) {
+  const lines = [`The week ahead at ${org.name}: rooms to clean, ${dayLabel(from)} to ${dayLabel(addDays(from, 6))}`, "", "This is the plan as of today. Each day's link always shows the latest.", ""];
+  let total = 0;
+  for (let i = 0; i < 7; i++) {
+    const day = addDays(from, i);
+    const plan = await dayPlan(org, day);
+    total += plan.rooms.length;
+    lines.push(`${dayLabel(day, true)}: ${plan.rooms.length ? `${plan.rooms.length} room${plan.rooms.length === 1 ? "" : "s"}` : "nothing to clean"}`);
+    for (const r of plan.rooms) lines.push(`  - ${r.label}${r.added ? "" : ` (${r.freeFrom.toLowerCase()})`}${r.tasks.length ? `: ${r.tasks.join(", ")}` : ""}`);
+    lines.push(`  [link ${i + 1}]`, "");
+  }
+  return { subject: `Week ahead: ${total} room cleaning${total === 1 ? "" : "s"} at ${org.name}`, text: lines.join("\n") };
+}
+
+const emailFailed = "The email didn't go (email isn't set up, or it was refused).";
+
+/** A scheduled send can target just one channel. Sending by hand uses live defaults. */
+export async function sendDay(org: Organization, day: string, base: string, scheduled = false, only?: "email" | "sms"): Promise<Sent> {
   const db = await getDb();
   const out: Sent = { texted: false, emailed: false, problems: [], rooms: 0 };
   const vendorId = org.cleaning.vendorId;
   const [v] = vendorId ? await db.select().from(vendors).where(and(eq(vendors.id, vendorId), eq(vendors.orgId, org.id))) : [];
   if (!v) return { ...out, problems: ["Choose the cleaning vendor first."] };
+  if (only === "sms" && !v.phone) return { ...out, problems: [`${v.name} has no mobile number saved.`] };
+  if (only === "email" && !v.email) return { ...out, problems: [`${v.name} has no email address saved.`] };
   const plan = await dayPlan(org, day);
   out.rooms = plan.rooms.length;
   const row = await ensureDay(org.id, day);
   const link = dayLink(base, row.token);
-  const n = plan.rooms.length;
-  const summary = n ? `${n} room${n === 1 ? "" : "s"} to clean` : "no rooms to clean";
-  if (v.phone && v.smsConsentAt) {
-    const original = `${senderName(org, LEGAL.brand)}: Cleaning list for ${dayLabel(day)}: ${summary}. Map and list: ${link} ${FOOTER}`;
-    const body = scheduled ? await scheduledBody(org.id, cleaningText(org, day, v, n), link, original) : original;
-    const r = await sendSmsDetailed(v.phone, body, { orgId: org.id, vendorId: v.id });
+  if (only !== "email" && v.phone && v.smsConsentAt) {
+    const original = `${senderName(org, LEGAL.brand)}: Cleaning list for ${dayLabel(day)}: ${roomSummary(out.rooms)}. Map and list: ${link} ${FOOTER}`;
+    const template = cleaningText(org, day, v, out.rooms);
+    const context = { orgId: org.id, vendorId: v.id };
+    const r = scheduled
+      ? await deliverText(org.id, day, template.id, v.phone, await scheduledBody(org.id, template, link, original), context, link)
+      : await sendSmsDetailed(v.phone, original, context);
     if (r.ok) out.texted = true;
-    else out.problems.push(`The text didn't go: ${r.reason}`);
-  } else if (v.phone) out.problems.push(`${v.name} hasn't agreed to texts yet, so no text was sent.`);
-  if (v.email) {
-    const lines = [`Cleaning list for ${org.name}, ${dayLabel(day, true)}`, "", n ? `${n} room${n === 1 ? "" : "s"}:` : "No rooms are on the calendar for this day.", ""];
-    for (const r of plan.rooms) {
-      lines.push(r.events.length ? `- ${r.label}: ${r.events.map((e) => `${e.title} (${e.when})`).join("; ")}. ${r.freeFrom}.` : `- ${r.label}`);
-      if (r.tasks.length) lines.push(`  Cleaning: ${r.tasks.join(", ")}`);
-    }
-    lines.push("", `Map and list, where you can tick rooms off as you go: ${link}`);
-    if (await sendEmail({ to: v.email, subject: `Cleaning list for ${dayLabel(day)}: ${summary}`, text: lines.join("\n") })) out.emailed = true;
-    else out.problems.push("The email didn't go (email isn't set up, or it was refused).");
+    else if (r.reason) out.problems.push(`The text didn't go: ${r.reason}`);
+  } else if (only !== "email" && v.phone) out.problems.push(`${v.name} hasn't agreed to texts yet, so no text was sent.`);
+  if (only !== "sms" && v.email) {
+    const original = cleaningDayEmail(org, day, plan);
+    if (scheduled) {
+      const slot = emailSlot(org.id, "day", day, [v.email], v.id);
+      const result = await deliverMail(org.id, slot, original, [link]);
+      out.emailed = result.emailed > 0;
+      out.problems.push(...result.problems);
+    } else if (await sendEmail({ to: v.email, ...fillLinks(original, [link]) })) out.emailed = true;
+    else out.problems.push(emailFailed);
   }
   if (!v.phone && !v.email) out.problems.push(`${v.name} has no mobile number or email address saved.`);
   // sending a day by hand is the same as approving it
@@ -363,24 +399,24 @@ export async function sendDay(org: Organization, day: string, base: string, sche
 }
 
 /** The week-ahead email: seven days of rooms, each day with its own link. */
-export async function sendWeek(org: Organization, base: string, from = addDays(todayIn(org.timezone), 1)): Promise<{ emailed: boolean; problem: string | null }> {
+export async function sendWeek(org: Organization, base: string, from = addDays(todayIn(org.timezone), 1), scheduled = false): Promise<{ emailed: boolean; problem: string | null }> {
   const db = await getDb();
   const vendorId = org.cleaning.vendorId;
   const [v] = vendorId ? await db.select().from(vendors).where(and(eq(vendors.id, vendorId), eq(vendors.orgId, org.id))) : [];
   if (!v?.email) return { emailed: false, problem: v ? `${v.name} has no email address saved.` : "Choose the cleaning vendor first." };
-  const lines = [`The week ahead at ${org.name}: rooms to clean, ${dayLabel(from)} to ${dayLabel(addDays(from, 6))}`, "", "This is the plan as of today. Each day's link always shows the latest.", ""];
-  let total = 0;
+  const original = await cleaningWeekEmail(org, from);
+  const links: string[] = [];
   for (let i = 0; i < 7; i++) {
-    const day = addDays(from, i);
-    const plan = await dayPlan(org, day);
-    const row = await ensureDay(org.id, day);
-    total += plan.rooms.length;
-    lines.push(`${dayLabel(day, true)}: ${plan.rooms.length ? `${plan.rooms.length} room${plan.rooms.length === 1 ? "" : "s"}` : "nothing to clean"}`);
-    for (const r of plan.rooms) lines.push(`  - ${r.label}${r.added ? "" : ` (${r.freeFrom.toLowerCase()})`}${r.tasks.length ? `: ${r.tasks.join(", ")}` : ""}`);
-    lines.push(`  ${dayLink(base, row.token)}`, "");
+    const row = await ensureDay(org.id, addDays(from, i));
+    links.push(dayLink(base, row.token));
   }
-  const emailed = await sendEmail({ to: v.email, subject: `Week ahead: ${total} room cleaning${total === 1 ? "" : "s"} at ${org.name}`, text: lines.join("\n") });
-  return { emailed, problem: emailed ? null : "The email didn't go (email isn't set up, or it was refused)." };
+  if (scheduled) {
+    const slot = emailSlot(org.id, "week", from, [v.email], v.id);
+    const result = await deliverMail(org.id, slot, original, links);
+    return { emailed: result.emailed > 0, problem: result.problems.join(" ") || null };
+  }
+  const emailed = await sendEmail({ to: v.email, ...fillLinks(original, links) });
+  return { emailed, problem: emailed ? null : emailFailed };
 }
 
 /** Marks days as looked over by an admin. */
@@ -398,20 +434,36 @@ async function approvedAll(orgId: string, days: string[]): Promise<boolean> {
   return days.every((d) => rows.some((r) => r.day === d && r.approvedAt));
 }
 
-/** Tells the organisation's admins there is a cleaning list waiting for them. */
-async function askAdmins(org: Organization, subject: string, lines: string[]): Promise<void> {
+/** Use the same ordered set for preview, override identity and delivery. */
+export async function reviewRecipients(orgId: string): Promise<{ name: string; email: string }[]> {
   const db = await getDb();
-  const admins = await db.select({ email: users.email }).from(users).where(and(eq(users.orgId, org.id), eq(users.role, "admin")));
-  for (const a of admins.slice(0, 10)) await sendEmail({ to: a.email, subject, text: lines.join("\n") });
+  return db.select({ name: users.name, email: users.email }).from(users)
+    .where(and(eq(users.orgId, orgId), eq(users.role, "admin"), eq(users.active, true)))
+    .orderBy(asc(users.email), asc(users.id)).limit(10);
 }
 
-async function weekSummary(org: Organization, from: string): Promise<string[]> {
-  const out: string[] = [];
+/** Unscheduled notices about a cleaning list that was held for approval. */
+async function askAdmins(org: Organization, subject: string, lines: string[]): Promise<void> {
+  for (const a of await reviewRecipients(org.id)) await sendEmail({ to: a.email, subject, text: lines.join("\n") });
+}
+
+export async function cleaningReviewEmail(org: Organization, monday: string) {
+  const lines = [`Next week's cleaning list at ${org.name} is ready for you to look over before it goes to the vendor.`, ""];
   for (let i = 0; i < 7; i++) {
-    const p = await dayPlan(org, addDays(from, i));
-    out.push(`${dayLabel(p.day, true)}: ${p.rooms.length ? `${p.rooms.length} room${p.rooms.length === 1 ? "" : "s"}` : "nothing to clean"}${p.toCheck.length ? `, ${p.toCheck.length} event${p.toCheck.length === 1 ? "" : "s"} to check` : ""}`);
+    const p = await dayPlan(org, addDays(monday, i));
+    lines.push(`${dayLabel(p.day, true)}: ${p.rooms.length ? `${p.rooms.length} room${p.rooms.length === 1 ? "" : "s"}` : "nothing to clean"}${p.toCheck.length ? `, ${p.toCheck.length} event${p.toCheck.length === 1 ? "" : "s"} to check` : ""}`);
   }
-  return out;
+  lines.push("", "Add or remove rooms, then approve: [link 1]");
+  return { subject: "Next week's cleaning is ready to look over", text: lines.join("\n") };
+}
+
+export async function sendReview(org: Organization, monday: string, base: string): Promise<{ emailed: boolean; problem: string | null }> {
+  const admins = await reviewRecipients(org.id);
+  if (!admins.length) return { emailed: false, problem: "No admin email addresses are available." };
+  const slot = emailSlot(org.id, "review", monday, admins.map((a) => a.email));
+  const original = await cleaningReviewEmail(org, monday);
+  const result = await deliverMail(org.id, slot, original, [`${base}/cleaning/review?from=${monday}`]);
+  return { emailed: result.emailed > 0, problem: result.problems.join(" ") || null };
 }
 
 /** Run every ten minutes: re-reads calendars hourly, asks admins to look over next week, and sends the day's list and the week-ahead when due. */
@@ -433,7 +485,7 @@ export async function cleaningIfDue(base: string): Promise<void> {
       // next week is ready to look over
       if (review && base && s.vendorId && (s.auto || s.weekly) && askDue && s.weekAskedFor !== monday && !(await approvedAll(org.id, Array.from({ length: 7 }, (_, i) => addDays(monday, i))))) {
         await saveSettings(org.id, (c) => ({ ...c, weekAskedFor: monday }));
-        await askAdmins(org, `Next week's cleaning is ready to look over`, [`Next week's cleaning list at ${org.name} is ready for you to look over before it goes to the vendor.`, "", ...(await weekSummary(org, monday)), "", `Add or remove rooms, then approve: ${reviewLink}`]);
+        await sendReview(org, monday, base);
       }
       if (s.auto && s.vendorId && base && s.daySentOn !== now.date && now.hour >= (s.hour ?? 7) && now.hour < 22) {
         if (review && !(await approvedAll(org.id, [now.date]))) {
@@ -456,7 +508,7 @@ export async function cleaningIfDue(base: string): Promise<void> {
           }
         } else {
           await saveSettings(org.id, (c) => ({ ...c, weekSentOn: now.date, weekSentFor: monday }));
-          await sendWeek(org, base, monday);
+          await sendWeek(org, base, monday, true);
         }
       }
     } catch (e) {

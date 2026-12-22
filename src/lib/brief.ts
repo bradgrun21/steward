@@ -1,3 +1,4 @@
+import { deliverMail, deliverText, emailSlot, type EmailSlot } from "./scheduled-outbox";
 import { scheduledBody } from "./scheduled-delivery";
 import { briefText } from "./scheduled-sms";
 import { and, asc, count, eq, inArray, isNull, lte, max } from "drizzle-orm";
@@ -34,7 +35,7 @@ export async function buildBrief(org: Organization, now = new Date()): Promise<B
     db
       .select({ wo: workOrders, vendor: vendors.name })
       .from(workOrders)
-      .leftJoin(vendors, eq(vendors.id, workOrders.vendorId))
+      .leftJoin(vendors, and(eq(vendors.id, workOrders.vendorId), eq(vendors.orgId, org.id)))
       .where(active)
       .orderBy(asc(workOrders.number))
       .limit(2000),
@@ -118,28 +119,49 @@ export async function buildBrief(org: Organization, now = new Date()): Promise<B
 
 export type BriefResult = { texted: number; emailed: number; problems: string[] };
 
-/** Sends today's brief to everyone on the list. Never throws. */
-export async function sendBrief(org: Organization, base: string, now = new Date(), scheduledDay?: string): Promise<BriefResult> {
+export function briefSlot(org: Organization, day: string): EmailSlot {
+  return emailSlot(org.id, "brief", day, org.brief?.emails ?? []);
+}
+
+export function scheduledBriefEmail(org: Organization, now: Date, sections: BriefSection[], base: string) {
+  const dateLabel = now.toLocaleDateString("en-US", { timeZone: org.timezone, weekday: "long", month: "long", day: "numeric" });
+  const mail = briefEmail(org.name, dateLabel, sections, base);
+  // Item URLs are ordinary signed-in pages. Only the final link is required
+  // for a custom message, even when the live item count changes later.
+  if (base) mail.text = mail.text.slice(0, -(`${base}/brief`).length) + "[link 1]";
+  return mail;
+}
+
+/** Scheduled sends share their delivery keys with Send now. Settings tests remain independent. */
+export async function sendBrief(org: Organization, base: string, now = new Date(), scheduledDay?: string, only?: "email" | "sms"): Promise<BriefResult> {
   const s: BriefSettings = org.brief ?? {};
   const sections = await buildBrief(org, now);
   const out: BriefResult = { texted: 0, emailed: 0, problems: [] };
-  const link = base ? `${base}/brief` : null;
-  const original = briefSms(senderName(org, LEGAL.brand), sections, link, FOOTER);
-  const sms = scheduledDay && s.phones?.length
-    ? await scheduledBody(org.id, briefText(org, scheduledDay), link, original)
-    : original;
-  for (const phone of s.phones ?? []) {
-    const r = await sendSmsDetailed(phone, sms);
-    if (r.ok) out.texted++;
-    else out.problems.push(`Text to ${phone}: ${r.reason}`);
+  if (only !== "email" && s.phones?.length) {
+    const link = base ? `${base}/brief` : null;
+    const original = briefSms(senderName(org, LEGAL.brand), sections, link, FOOTER);
+    const template = scheduledDay ? briefText(org, scheduledDay) : null;
+    const sms = template ? await scheduledBody(org.id, template, link, original) : original;
+    for (const phone of s.phones) {
+      const r = scheduledDay && template
+        ? await deliverText(org.id, scheduledDay, template.id, phone, sms, undefined, link)
+        : await sendSmsDetailed(phone, sms);
+      if (r.ok) out.texted++;
+      else if (r.reason) out.problems.push(`Text to ${phone}: ${r.reason}`);
+    }
   }
-  if (s.emails?.length) {
-    const dateLabel = now.toLocaleDateString("en-US", { timeZone: org.timezone, weekday: "long", month: "long", day: "numeric" });
-    const mail = briefEmail(org.name, dateLabel, sections, base);
-    // one message each, so nobody sees the others' addresses
-    for (const to of s.emails) {
-      if (await sendEmail({ to, ...mail })) out.emailed++;
-      else out.problems.push(`Email to ${to} didn't go out. Check that email is set up.`);
+  if (only !== "sms" && s.emails?.length) {
+    if (scheduledDay) {
+      const result = await deliverMail(org.id, briefSlot(org, scheduledDay), scheduledBriefEmail(org, now, sections, base), [`${base}/brief`]);
+      out.emailed = result.emailed;
+      out.problems.push(...result.problems);
+    } else {
+      const dateLabel = now.toLocaleDateString("en-US", { timeZone: org.timezone, weekday: "long", month: "long", day: "numeric" });
+      const mail = briefEmail(org.name, dateLabel, sections, base);
+      for (const to of s.emails) {
+        if (await sendEmail({ to, ...mail })) out.emailed++;
+        else out.problems.push(`Email to ${to} didn't go out. Check that email is set up.`);
+      }
     }
   }
   return out;

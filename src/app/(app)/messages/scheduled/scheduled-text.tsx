@@ -2,32 +2,37 @@
 
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { saveScheduledText } from "@/app/actions/scheduled-text";
-import { buttonClass, inputClass, secondaryButtonClass } from "@/components/ui";
+import { buttonClass, inputClass } from "@/components/ui";
 import { useBackLayer } from "@/components/workspace-back";
 import type { Scheduled } from "@/lib/scheduled";
+import { editClass, linkButton as textButton, Recipients, SendConfirmation } from "./send-confirmation";
 
-type Props = { sms: NonNullable<Scheduled["sms"]>; date: string; brief: boolean };
+type Props = { sms: NonNullable<Scheduled["sms"]>; date: string; time: string; brief: boolean; blocked: boolean };
 type Draft = { expected: string | null; body: string; restore: boolean };
-const textButton = "min-h-11 text-sm font-semibold text-brand hover:underline disabled:opacity-50";
 const maxLength = 480;
 
-export function ScheduledText({ sms, date, brief }: Props) {
+export function ScheduledText({ sms, date, time, brief, blocked }: Props) {
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const [preview, setPreview] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
   const editButton = useRef<HTMLButtonElement>(null);
+  const sendButton = useRef<HTMLButtonElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
-  const wasEditing = useRef(false);
+  const lastPanel = useRef<"edit" | "confirm" | null>(null);
   const editing = !!draft;
   useEffect(() => {
     if (editing) editor.current?.focus({ preventScroll: true });
-    else if (wasEditing.current) editButton.current?.focus({ preventScroll: true });
-    wasEditing.current = editing;
-  }, [editing]);
+    else if (lastPanel.current === "edit") editButton.current?.focus({ preventScroll: true });
+    else if (lastPanel.current === "confirm") sendButton.current?.focus({ preventScroll: true });
+    lastPanel.current = editing ? "edit" : confirming ? "confirm" : null;
+  }, [editing, confirming]);
   const id = useId();
   const saved = sms.custom ?? sms.defaultBody;
+  const previewBody = sms.custom ?? sms.previewBody ?? sms.defaultBody;
+  const recipients = sms.to ?? [];
   const body = draft?.body.trim() ?? saved;
   const changed = draft && (draft.restore || body !== saved);
   const problem = !body ? "Enter a message." :
@@ -68,20 +73,32 @@ export function ScheduledText({ sms, date, brief }: Props) {
     });
   }
 
+  const sampleBody = draft ? (body || (brief && sms.previewBody) || "") : previewBody;
+  const showOriginal = sms.originalText && (draft ? draft.restore || (!sms.custom && !changed) : !sms.custom);
   const sample = (
     <p data-sms-preview className="mt-1 rounded-xl border border-slate-200 bg-white p-3 text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere">
-      <span className="text-slate-500">{sms.prefix}</span>{" "}
-      {body || (brief ? "[Live summary at send time]" : "")}{" "}
-      <span className="text-slate-500">{sms.suffix}</span>
+      {showOriginal ? sms.originalText : <>
+        <span className="text-slate-500">{sms.prefix}</span>{" "}
+        {sampleBody || (brief ? "[Live summary at send time]" : "")}{" "}
+        <span className="text-slate-500">{sms.suffix}</span>
+      </>}
     </p>
   );
+
+  if (confirming) return <div className="min-w-0 sm:col-span-2 sm:col-start-2" data-scheduled-text>
+    <SendConfirmation id={sms.id} channel="sms" expected={previewBody} to={recipients}
+      when={date + " · " + time} blocked={blocked} close={() => setConfirming(false)}>
+      {sample}
+      {brief && sms.custom === null && <p className="text-xs text-slate-600">This summary uses the latest figures.</p>}
+    </SendConfirmation>
+  </div>;
 
   return (
     <div className="min-w-0 sm:col-span-2 sm:col-start-2" data-scheduled-text
       onKeyDown={e => { if (e.key === "Escape" && (preview || draft)) back(); }}>
       {!draft && (
-        <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
-          <button type="button" ref={editButton} className={secondaryButtonClass + " min-h-11 text-brand!"}
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 sm:gap-x-4">
+          <button type="button" ref={editButton} className={editClass}
             onClick={() => {
               setNotice("");
               setPreview(false);
@@ -91,16 +108,24 @@ export function ScheduledText({ sms, date, brief }: Props) {
           </button>
           <button type="button" className={textButton} aria-expanded={preview}
             onClick={() => setPreview(!preview)}>{preview ? "Hide preview" : "See the text"}</button>
+          <button type="button" ref={sendButton} className={textButton} aria-label="Send text now"
+            disabled={blocked || pending || !recipients.length || !previewBody}
+            onClick={() => { setPreview(false); setConfirming(true); }}>Send now</button>
           {sms.custom !== null && <span className="rounded-md bg-brand-soft px-2 py-1 text-xs font-semibold text-brand-dark">Edited</span>}
           {notice && <span role="status" className="text-sm font-medium text-brand">{notice}</span>}
         </div>
       )}
-      {preview && sample}
+      {preview && <div className="mt-1 rounded-xl bg-slate-50 p-3">
+        <Recipients to={recipients}/>
+        {sample}
+        {brief && sms.custom === null && <p className="mt-2 text-xs text-slate-600">The automatic summary updates at send time.</p>}
+      </div>}
       {draft && (
         <form className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4" aria-label={"Edit text for " + date}
           onSubmit={e => { e.preventDefault(); save(); }}>
           <fieldset disabled={pending} className="min-w-0">
             <h3 className="font-semibold tracking-tight">Text for {date} only</h3>
+            <Recipients to={recipients}/>
             <p className="mt-1 text-sm text-slate-600">
               {brief && "Your wording replaces the automatic summary for all listed phones on this date. "}
               Saving won’t send a text now or change any emails.

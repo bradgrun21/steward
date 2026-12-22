@@ -4,8 +4,8 @@ import { formatSchedule } from "./dates";
 import { LEGAL } from "./legal";
 import { FOOTER, senderName, templateText } from "./sms-templates";
 
-/** Only these four strings cross into the editor. Links are added by the sender. */
-export type ScheduledSms = { id: string; defaultBody: string; prefix: string; suffix: string };
+/** Only safe preview strings cross into the editor. Links are added by the sender. */
+export type ScheduledSms = { id: string; defaultBody: string; prefix: string; suffix: string; originalText?: string };
 
 function occurrence(org: Organization, kind: "reminder" | "cleaning" | "brief", ...parts: unknown[]) {
   return createHash("sha256").update(JSON.stringify([org.id, kind, ...parts])).digest("hex");
@@ -38,7 +38,8 @@ export function reminderText(org: Organization, wo: WorkOrder, vendor: Vendor): 
   const defaultBody = rest.join(number).trim();
   const last = withLink.startsWith(plain + " ") ? withLink.slice(plain.length + 1) : "";
   const linkLine = last.includes("[link]") && !last.includes(marker) ? last : "Details: [link].";
-  return { id, prefix, defaultBody, suffix: wo.vendorToken ? `${linkLine} ${FOOTER}` : FOOTER };
+  const originalText = `${brand(org)} ${(wo.vendorToken ? withLink : plain).replaceAll(marker, number)} ${FOOTER}`;
+  return { id, prefix, defaultBody, originalText, suffix: wo.vendorToken ? `${linkLine} ${FOOTER}` : FOOTER };
 }
 
 export function cleaningText(org: Organization, day: string, vendor: Vendor, rooms: number): ScheduledSms {

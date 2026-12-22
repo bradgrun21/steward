@@ -1,18 +1,21 @@
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Organization } from "@/db/schema";
-import { hourLabel, localNow, showPhone } from "./brief-rules";
-import { dayLabel, nextMonday, rangeCounts, reviewOn, timing } from "./cleaning";
+import { briefSummary, hourLabel, localNow, showPhone } from "./brief-rules";
+import { dayLabel, nextMonday, rangeCounts, reviewOn, reviewRecipients, timing } from "./cleaning";
 import { ACTIVE_STATUSES } from "./constants";
 import { addDays } from "./dates";
 import { zonedToUtc } from "./ics";
 import { emailConfigured } from "./notify";
-import { REMINDER_HOUR, visitDate } from "./reminders";
+import { REMINDER_HOUR, reminderSlot, visitDate } from "./reminders";
 import { smsConfigured } from "./sms";
 import { briefText, cleaningText, reminderText, type ScheduledSms } from "./scheduled-sms";
 import { readScheduledEdits } from "./scheduled-edits";
+import { briefSlot, buildBrief } from "./brief";
+import { emailKey, emailSlot, textKey, type EmailSlot } from "./scheduled-outbox";
+import { deliveryStates, readEmailEdits } from "./scheduled-store";
 
-const { workOrders, vendors, users } = schema;
+const { workOrders, vendors } = schema;
 
 export type Scheduled = {
   key: string;
@@ -24,7 +27,9 @@ export type Scheduled = {
   to: string;
   via: string[];
   what: string;
-  sms?: ScheduledSms & { custom: string | null };
+  sms?: ScheduledSms & { custom: string | null; to: string[]; previewBody?: string };
+  email?: EmailSlot & { edited: boolean };
+  deliveryNote?: string;
   href: string;
   /** why it will wait or can't go, if it would */
   hold?: string;
@@ -56,8 +61,8 @@ function reach(v: { name: string; phone: string | null; email: string | null; sm
     : `${v.name} has no email address saved.` };
 }
 
-/** Project upcoming sends from the timer settings and load only their individual text edits. */
-export async function scheduledMessages(org: Organization): Promise<Scheduled[]> {
+/** Project upcoming sends from the timer settings and load only their individual edits. */
+export async function scheduledMessages(org: Organization, showBrief = true): Promise<Scheduled[]> {
   const db = await getDb();
   const tz = org.timezone;
   const now = localNow(tz);
@@ -87,7 +92,8 @@ export async function scheduledMessages(org: Organization): Promise<Scheduled[]>
       to: vendor.name,
       ...reach(vendor),
       what: `Reminder for work order #${wo.number}: ${wo.title}`,
-      sms: { ...reminderText(org, wo, vendor), custom: null },
+      sms: { ...reminderText(org, wo, vendor), custom: null, to: vendor.phone ? [vendor.phone] : [] },
+      email: { ...reminderSlot(org, wo, vendor), edited: false },
       href: `/work-orders/${wo.id}`,
     });
   }
@@ -111,7 +117,8 @@ export async function scheduledMessages(org: Organization): Promise<Scheduled[]>
       kind: "Morning brief",
       to: [...(b.phones ?? []).map(showPhone), ...(b.emails ?? [])].join(", "),
       ...channels(!!b.phones?.length, !!b.emails?.length),
-      sms: { ...briefText(org, day), custom: null },
+      sms: { ...briefText(org, day), custom: null, to: b.phones ?? [] },
+      email: { ...briefSlot(org, day), edited: false },
       what: `What's on that day, what is waiting on you and what has gone quiet${b.weekdays ? " (weekdays only)" : ""}`,
       href: "/settings",
     });
@@ -139,7 +146,8 @@ export async function scheduledMessages(org: Organization): Promise<Scheduled[]>
           kind: "Cleaning list",
           to: vendor.name,
           ...reach(vendor),
-          sms: { ...cleaningText(org, day, vendor, c?.rooms ?? 0), custom: null },
+          sms: { ...cleaningText(org, day, vendor, c?.rooms ?? 0), custom: null, to: vendor.phone ? [vendor.phone] : [] },
+          email: { ...emailSlot(org.id, "day", day, vendor.email ? [vendor.email] : [], vendor.id), edited: false },
           what: `Cleaning list for ${dayLabel(day)}: ${c?.rooms ? `${c.rooms} room${c.rooms === 1 ? "" : "s"}` : "no rooms to clean"}, with the link to the map`,
           href: `/cleaning?day=${day}`,
           hold: review && !c?.approved ? "Waiting for an admin to approve this day. It goes within ten minutes of approval." : undefined,
@@ -164,6 +172,7 @@ export async function scheduledMessages(org: Organization): Promise<Scheduled[]>
         kind: "Week ahead",
         to: vendor.name,
         ...reach(vendor, false),
+        email: { ...emailSlot(org.id, "week", monday, vendor.email ? [vendor.email] : [], vendor.id), edited: false },
         what: `The week ahead, ${dayLabel(monday)} to ${dayLabel(addDays(monday, 6))}: rooms to clean each day`,
         href: `/cleaning/review?from=${monday}`,
         hold: review && !weekApproved(monday) ? "Held until every day that week is approved." : undefined,
@@ -175,26 +184,66 @@ export async function scheduledMessages(org: Organization): Promise<Scheduled[]>
       const monday = nextMonday(w.day);
       // nothing to ask when the week is already approved
       if (!weekApproved(monday)) {
-        const admins = await db.select({ name: users.name }).from(users).where(and(eq(users.orgId, org.id), eq(users.role, "admin")));
+        const admins = await reviewRecipients(org.id);
         add({
           key: "ask",
           ...w,
           kind: "Review notice",
           to: admins.map((a) => a.name).join(", ") || "Admins",
           ...channels(false, true),
+          email: { ...emailSlot(org.id, "review", monday, admins.map(a => a.email)), edited: false },
           what: `A note that the cleaning for ${dayLabel(monday)} to ${dayLabel(addDays(monday, 6))} is ready to look over`,
           href: `/cleaning/review?from=${monday}`,
         });
       }
     }
   }
-  const texts = out.flatMap(m => {
+  // Only display remaining recipients. Send now and the timers use these same
+  // keys, even when an early send happened on a different calendar date.
+  const keys: string[] = [];
+  for (const m of out) {
     if (!m.via.includes("Text")) delete m.sms;
-    return m.sms ? [m.sms] : [];
-  });
-  const edits = await readScheduledEdits(org.id, texts.map(t => t.id), db);
-  for (const t of texts) t.custom = edits.get(t.id) ?? null;
-  return out.sort((a, b2) => a.at.getTime() - b2.at.getTime() || a.kind.localeCompare(b2.kind));
+    if (!m.via.includes("Email")) delete m.email;
+    if (m.email) for (const to of m.email.to) keys.push(emailKey(m.email, to));
+    if (m.sms) for (const to of m.sms.to) keys.push(textKey(m.day, m.sms.id, to, m.kind === "Morning brief"));
+  }
+  const [states, texts, emails] = await Promise.all([
+    deliveryStates(org.id, keys),
+    readScheduledEdits(org.id, out.flatMap(m => m.sms ? [m.sms.id] : []), db),
+    readEmailEdits(org.id, out.flatMap(m => m.email ? [m.email.id] : [])),
+  ]);
+  for (const m of out) {
+    let sent = 0, pending = 0;
+    const available = (key: string) => {
+      const status = states.get(key);
+      if (!status) return true;
+      if (status === "sent") sent++;
+      else pending++;
+      return false;
+    };
+    const { email, sms } = m;
+    if (email) {
+      email.to = email.to.filter(to => available(emailKey(email, to)));
+      email.edited = emails.has(email.id);
+      if (!email.to.length) delete m.email;
+    }
+    if (sms) {
+      sms.to = sms.to.filter(to => available(textKey(m.day, sms.id, to, m.kind === "Morning brief")));
+      sms.custom = texts.get(sms.id) ?? null;
+      if (!sms.to.length) delete m.sms;
+      else if (showBrief && m.kind === "Morning brief") sms.previewBody = briefSummary(await buildBrief(org, m.at));
+    }
+    m.via = m.via.filter(v => v === "Text" ? !!m.sms : !!m.email);
+    if (m.kind === "Morning brief" && m.via.length)
+      m.to = [...(m.sms?.to ?? []).map(showPhone), ...(m.email?.to ?? [])].join(", ");
+    if (pending) {
+      m.deliveryNote = "A delivery is in progress or unconfirmed. Steward won’t repeat it.";
+      if (!m.via.length) { m.problem = m.deliveryNote; delete m.deliveryNote; }
+    } else if (sent) m.deliveryNote = "Already sent to some recipients. Only remaining deliveries are shown.";
+    else if (!m.via.length && !m.problem) m.problem = "No recipients are available.";
+  }
+  const remaining = out.filter(m => m.via.length || m.problem);
+  return remaining.sort((a, b2) => a.at.getTime() - b2.at.getTime() || a.kind.localeCompare(b2.kind));
 }
 
 export { hourLabel };

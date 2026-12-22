@@ -68,9 +68,13 @@ const total = (sections: BriefSection[]) => sections.reduce((n, s) => n + s.item
 
 /** The text message: counts only, then the link. Kept short so it stays one or two segments. */
 export function briefSms(name: string, sections: BriefSection[], link: string | null, footer: string): string {
+  return `${name}: Morning brief. ${briefSummary(sections)}${link ? ` ${link}` : ""} ${footer}`;
+}
+
+export function briefSummary(sections: BriefSection[]): string {
   const counts = sections.filter((s) => s.items.length).map((s) => `${s.items.length} ${s.short}`);
   const body = counts.length ? counts.join(", ") : "nothing needs you today";
-  return `${name}: Morning brief. ${body[0].toUpperCase()}${body.slice(1)}.${link ? ` ${link}` : ""} ${footer}`;
+  return `${body[0].toUpperCase()}${body.slice(1)}.`;
 }
 
 /** The email: every item written out, with its own link. */
