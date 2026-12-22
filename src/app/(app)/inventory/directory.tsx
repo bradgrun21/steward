@@ -1,5 +1,6 @@
 "use client";
 
+import { useBackLayer } from "@/components/workspace-back";
 import Link from "next/link";
 import "./inventory.css";
 import { useSearchParams } from "next/navigation";
@@ -30,6 +31,7 @@ export default function Directory({ at, building, initial, items, ...context }: 
   const [filter, setFilter] = useState(false);
   const [category, setCategory] = useState("");
   const [status, setStatus] = useState("");
+  useBackLayer(filter && !focus && !mode, () => setFilter(false));
   const selected = places.find(p => p.id === storage);
   const siteId = buildings.find(b => site === b.id)?.id;
   const location = selected?.locationId ?? (site === building && at ? at : siteId);
@@ -106,7 +108,7 @@ export default function Directory({ at, building, initial, items, ...context }: 
     {notice}
     <ItemDetail key={item.id} item={item} context={context} previous={items.find(i => i.id === item.replaces)}
       edit={section => move("edit", item.id, section)}
-      archive={reviewer ? () => void archive(item) : undefined} back={() => move()}/>
+      archive={reviewer ? () => void archive(item) : undefined} back={() => move("", "", "", "", true)}/>
   </fieldset>;
 
   const drafts = results.filter(r => r.draft).length;

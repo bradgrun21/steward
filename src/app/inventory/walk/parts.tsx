@@ -5,6 +5,7 @@ import type { StoragePlace } from "@/lib/inventory-data";
 import { stockDetails, type Observation } from "@/lib/supply-walk";
 
 const symbols = {
+  back: "M15 5l-7 7 7 7",
   camera: "M8 6l2-3h4l2 3h4q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V8q0-2 2-2z M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
   mic: "M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z M5 10v1a7 7 0 0 0 14 0v-1 M12 18v4M9 22h6",
   photo: "M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2 M3 17l6-6 4 4 3-3 5 5 M16 8h.2",
@@ -65,8 +66,10 @@ export function WalkEditor({ value, buildings, places, save, close, locationOnly
       }
       save(next);
     }}>
-      <div className="sw-between"><h2 id="walk-edit-title">{locationOnly?"Where are you?":"Item details"}</h2>
-        <button type="button" className="sw-icon" aria-label="Cancel" onClick={close}><Glyph name="close"/></button></div>
+      <div className="sw-between sw-edit-head">
+        <button type="button" className="sw-back" onClick={close}><Glyph name="back"/>Cancel</button>
+        <h2 id="walk-edit-title">{locationOnly?"Where are you?":"Item details"}</h2>
+      </div>
       {!locationOnly&&<>
         <label>Item<input required name="name" maxLength={120} defaultValue={value.name}/></label>
         <label>Category<select required name="category" defaultValue={value.category}><option value="">Select…</option>{categories.map(c=><option key={c}>{c}</option>)}</select></label>

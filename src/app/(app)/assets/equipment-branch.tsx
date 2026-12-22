@@ -1,6 +1,7 @@
 "use client";
 
-import { useId, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useBackLayer } from "@/components/workspace-back";
+import { useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { categoryIcon } from "@/components/asset-row";
 import { Icon } from "@/components/icon";
@@ -29,6 +30,7 @@ export function EquipmentBranch({ title, kind, count, summary, nested = false, m
   title: string; kind: "type" | "building"; count: number; summary?: string; nested?: boolean;
   memoryKey?: string; initial: boolean; children: ReactNode;
 }) {
+  const trigger = useRef<HTMLButtonElement>(null);
   const panelId = useId();
   const [chosen, setChosen] = useState<boolean>();
   const saved = useSyncExternalStore(subscribe, () => {
@@ -49,8 +51,16 @@ export function EquipmentBranch({ title, kind, count, summary, nested = false, m
     }
   }
 
+  // Only step out of branches explicitly opened on this visit. A saved
+  // expansion or search result must never trap the user on this page.
+  useBackLayer(chosen === true, () => {
+    toggle();
+    trigger.current?.focus({ preventScroll: true });
+    trigger.current?.scrollIntoView({ block: "center" });
+  });
+
   return <section className={nested ? "eq-child" : "eq-branch"}>
-    <button type="button" aria-expanded={open} aria-controls={panelId} onClick={toggle}
+    <button ref={trigger} type="button" aria-expanded={open} aria-controls={panelId} onClick={toggle}
       className="eq-toggle" data-icon={icon}>
       <span className="eq-symbol">
         <Icon name={icon} className={nested ? "size-[18px]" : "size-[22px]"} />

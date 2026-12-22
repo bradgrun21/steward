@@ -24,6 +24,7 @@ export default async function WalkPage({searchParams}: {searchParams: Promise<{a
   const initial = { buildingId: saved?.buildingId ?? room?.buildingId ?? "", storageId: saved?.id ?? null,
     spot: saved ? saved.name : room?.room ?? "" };
   return <SupplyWalk key={scope.orgId + scope.userId} initial={initial}
+    scope={session.org.id + ":" + session.user.id}
     cacheKey={"walk-v1-" + scope.orgId + "-" + scope.userId}
     orgName={session.org.name} buildings={scope.buildings} places={places} items={items}
     ai={process.env.STEWARD_TEACH_ENABLED === "true" && aiConfigured()} />;

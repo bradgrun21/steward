@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import Form from "next/form";
 import Link from "next/link";
 import { getDb, schema } from "@/db";
 import { markExported } from "@/app/actions/invoices";
@@ -63,50 +64,48 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
         <Link href={`/invoices${filterQuery(filter)}`} className={tab(!all)}>Not yet sent to accounting</Link>
         <Link href={`/invoices${filterQuery(filter, { show: "all" })}`} className={tab(all)}>All</Link>
       </div>
-      {(everything.length > 0 || filtered) && (
-        <details data-invoice-filters key={JSON.stringify(sp)} open={!!(filtered || filter.sort)} className="mb-4">
-          <summary className="py-2 text-sm font-semibold text-brand">Filter and sort{filtered ? " · Filters applied" : ""}</summary>
-          <form key={JSON.stringify(sp)} className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto_auto_1fr_auto] lg:items-end" role="search">
-            {all && <input type="hidden" name="show" value="all" />}
-            <Field label="Type">
-              <select name="type" defaultValue={filter.type} className={inputClass}>
-                <option value="">All types</option>
-                {types.map((t) => (
-                  <option key={t}>{t}</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Vendor">
-              <select name="vendor" defaultValue={filter.vendor} className={inputClass}>
-                <option value="">All vendors</option>
-                {vendorNames.map((v) => (
-                  <option key={v}>{v}</option>
-                ))}
-                <option value={NO_VENDOR}>No vendor</option>
-              </select>
-            </Field>
-            <Field label="From">
-              <input type="date" name="from" defaultValue={filter.from} className={inputClass} />
-            </Field>
-            <Field label="To">
-              <input type="date" name="to" defaultValue={filter.to} className={inputClass} />
-            </Field>
-            <Field label="Sort by">
-              <select name="sort" defaultValue={filter.sort} className={inputClass}>
-                {INVOICE_SORTS.map((o) => (
-                  <option key={o.key} value={o.key}>{o.label}</option>
-                ))}
-              </select>
-            </Field>
-            <div className="flex items-center gap-3">
-              <button type="submit" className={secondaryButtonClass}>Show</button>
-              {(filtered || filter.sort) && (
-                <Link href={all ? "/invoices?show=all" : "/invoices"} className="text-sm font-medium text-brand hover:underline">Clear</Link>
-              )}
-            </div>
-          </form>
-        </details>
-      )}
+      <section data-invoice-filters aria-labelledby="invoice-filters" className="mb-4">
+        <h2 id="invoice-filters" className="py-2 text-sm font-semibold text-brand">Filter and sort{filtered ? " · Filters applied" : ""}</h2>
+        <Form action="/invoices" replace key={JSON.stringify(sp)} className="grid grid-cols-2 items-end gap-3 max-[360px]:grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto_minmax(0,1fr)_auto] [&>label]:min-w-0 [&_input]:min-w-0" role="search">
+          {all && <input type="hidden" name="show" value="all" />}
+          <Field label="Type">
+            <select name="type" defaultValue={filter.type} className={inputClass}>
+              <option value="">All types</option>
+              {types.map((t) => (
+                <option key={t}>{t}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Vendor">
+            <select name="vendor" defaultValue={filter.vendor} className={inputClass}>
+              <option value="">All vendors</option>
+              {vendorNames.map((v) => (
+                <option key={v}>{v}</option>
+              ))}
+              <option value={NO_VENDOR}>No vendor</option>
+            </select>
+          </Field>
+          <Field label="From">
+            <input type="date" name="from" defaultValue={filter.from} className={inputClass} />
+          </Field>
+          <Field label="To">
+            <input type="date" name="to" defaultValue={filter.to} className={inputClass} />
+          </Field>
+          <Field label="Sort by">
+            <select name="sort" defaultValue={filter.sort} className={inputClass}>
+              {INVOICE_SORTS.map((o) => (
+                <option key={o.key} value={o.key}>{o.label}</option>
+              ))}
+            </select>
+          </Field>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="submit" className={secondaryButtonClass}>Show</button>
+            {(filtered || filter.sort) && (
+              <Link href={all ? "/invoices?show=all" : "/invoices"} className="text-sm font-medium text-brand hover:underline">Clear</Link>
+            )}
+          </div>
+        </Form>
+      </section>
       {rows.length === 0 ? (
         <Empty title={filtered ? "No matches" : all ? "No invoices yet" : "Nothing waiting"}>
           {filtered

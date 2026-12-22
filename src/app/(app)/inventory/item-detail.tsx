@@ -1,5 +1,6 @@
 "use client";
 
+import { useBackLayer } from "@/components/workspace-back";
 import Link from "next/link";
 import { useState } from "react";
 import { Card, buttonClass, secondaryButtonClass as secondary } from "@/components/ui";
@@ -23,6 +24,11 @@ export function ItemDetail({ item, context, edit, back, previous, archive }: Pro
   const [notice, setNotice] = useState("");
   const rows = stockRows(item);
   const unit = cleanInventoryUnit(item.unit);
+  useBackLayer(!!count, () => {
+    if (!count || busy) return;
+    const changed = count.value !== rows[count.index]?.quantity || count.unit !== unit;
+    if (!changed || window.confirm("Discard this count change?")) setCount(undefined);
+  });
   const draft = item.state === "pending";
   const editable = !draft && !item.restricted;
   // Show the result of this edit before committing it, including the other spots.

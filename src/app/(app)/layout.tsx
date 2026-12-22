@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import { WorkspaceBack } from "@/components/workspace-back";
 import { AskSteward, StewardTools } from "@/components/ask-steward";
 import { pilotScope } from "@/lib/assist-pilot";
 import { inventoryScope } from "@/lib/inventory";
@@ -48,6 +50,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </a>
         <Navigation tabs={tabs} admin={admin} account={links} />
         <header className="no-print st-top">
+          <Suspense fallback={null}>
+            <WorkspaceBack scope={org.id + ":" + user.id} />
+          </Suspense>
           <Logo />
           <div className="st-org">
             {org.coverPhoto ? (

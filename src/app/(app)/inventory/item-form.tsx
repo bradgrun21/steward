@@ -1,5 +1,6 @@
 "use client";
 
+import { useBackLayer } from "@/components/workspace-back";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/icon";
 import { Card, buttonClass, inputClass, secondaryButtonClass as secondary } from "@/components/ui";
@@ -35,6 +36,14 @@ export function ItemForm({ context, item, initial, section, cancel, saved, archi
   const [identify, setIdentify] = useState(false);
   const image = useRef<HTMLImageElement>(null);
   const { prepare } = useWalkCamera();
+  const [original] = useState(form);
+  useBackLayer(true, () => {
+    if (busy) return;
+    if (identify) { setIdentify(false); return; }
+    if (picker) { setPicker(false); return; }
+    const dirty = !!photo || remove || JSON.stringify(form) !== JSON.stringify(original);
+    if (!dirty || window.confirm("Discard unsaved item changes?")) cancel();
+  });
 
   useEffect(() => {
     if (section) document.getElementById("inv-"+section)?.scrollIntoView({block:"start"});

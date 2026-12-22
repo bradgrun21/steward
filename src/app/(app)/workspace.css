@@ -363,3 +363,40 @@
   .st-compact .st-order-meta > span:last-child { white-space: nowrap; }
   .st-compact .st-order-meta { flex-wrap: nowrap; }
 }
+
+/* Keep a way out in reach even when the phone runs as a standalone app. */
+.st-back, .st-dialog button.st-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  width: auto;
+  flex-shrink: 0;
+  gap: .32rem;
+  padding: .55rem .75rem;
+  border-radius: .85rem;
+  color: var(--color-brand-dark);
+  background: var(--color-brand-soft);
+  font-size: .94rem;
+  font-weight: 610;
+  line-height: 1.25;
+}
+.st-top .st-back ~ .st-logo { display: none; }
+.st-dialog button.st-dismiss { margin: 0 0 0 auto; font-size: .9rem; }
+.st-back:hover, .st-dialog button.st-dismiss:hover { background: #cbeadd; }
+.st-directory > .st-dialog-head, .ask-panel .ask-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: white;
+}
+.ask-panel .ask-head { background: linear-gradient(#eff9f4, #f8fcfa); }
+@media (width < 33rem) {
+  .st-top:has(.st-back) { gap: .35rem; padding-inline: .65rem; }
+  .st-top .st-back { padding-inline: .55rem; gap: .15rem; }
+  .st-top .st-back ~ .st-org { padding-left: .42rem; border-left: none; }
+  .st-top .st-back ~ .st-org img { display: none; }
+  .st-top .st-back ~ div .ask-top { padding: .3rem; border: none; min-width: 2.75rem; justify-content: center; }
+  .st-top .st-back ~ div .ask-top strong { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .st-top .st-back ~ div .ask-top .ask-mark { width: 1.8rem; }
+}

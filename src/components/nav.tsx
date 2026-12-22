@@ -171,8 +171,8 @@ export function Navigation({ tabs, admin, account }: { tabs: NavTab[]; admin: bo
         <div className="st-directory">
           <div className="st-dialog-head">
             <h2>More tools</h2>
-            <button type="button" aria-label="Close" onClick={close}>
-              <Icon name="close" />
+            <button type="button" className="st-dismiss" onClick={close}>
+              Close <Icon name="close" className="size-4" />
             </button>
           </div>
           <label className="st-search">
@@ -214,8 +214,8 @@ export function Navigation({ tabs, admin, account }: { tabs: NavTab[]; admin: bo
         <div className="st-directory">
           <div className="st-dialog-head">
             <h2>Create</h2>
-            <button type="button" aria-label="Close" onClick={close}>
-              <Icon name="close" />
+            <button type="button" className="st-dismiss" onClick={close}>
+              Close <Icon name="close" className="size-4" />
             </button>
           </div>
           {actions.map(destination)}

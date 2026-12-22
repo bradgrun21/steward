@@ -148,7 +148,7 @@ function AskPanel({ access, home, path }: { access: Access; home: boolean; path:
       <div className="ask-body" data-ask>
         <div className="ask-head">
           <Mark /><div><h2>Ask Steward</h2><p>{org}</p></div>
-          <button aria-label="Close Ask Steward" onClick={() => dialog.current?.close()}><Icon name="close" /></button>
+          <button aria-label="Close Ask Steward" className="st-dismiss" onClick={() => dialog.current?.close()}>Close <Icon name="close" className="size-4" /></button>
         </div>
         <form onSubmit={e => { e.preventDefault(); if (!busy) void run(query); }}>
           {reply && query ? <button type="button" className="ask-edit" onClick={() => {

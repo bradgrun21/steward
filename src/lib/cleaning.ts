@@ -1,3 +1,5 @@
+import { scheduledBody } from "./scheduled-delivery";
+import { cleaningText } from "./scheduled-sms";
 import crypto from "node:crypto";
 import dns from "node:dns/promises";
 import net from "node:net";
@@ -325,7 +327,7 @@ export const dayLink = (base: string, token: string) => `${base}/c/${token}`;
 export type Sent = { texted: boolean; emailed: boolean; problems: string[]; rooms: number };
 
 /** Sends one day's list to the cleaning vendor: a short text and an email, both with the link to the map. */
-export async function sendDay(org: Organization, day: string, base: string): Promise<Sent> {
+export async function sendDay(org: Organization, day: string, base: string, scheduled = false): Promise<Sent> {
   const db = await getDb();
   const out: Sent = { texted: false, emailed: false, problems: [], rooms: 0 };
   const vendorId = org.cleaning.vendorId;
@@ -338,7 +340,9 @@ export async function sendDay(org: Organization, day: string, base: string): Pro
   const n = plan.rooms.length;
   const summary = n ? `${n} room${n === 1 ? "" : "s"} to clean` : "no rooms to clean";
   if (v.phone && v.smsConsentAt) {
-    const r = await sendSmsDetailed(v.phone, `${senderName(org, LEGAL.brand)}: Cleaning list for ${dayLabel(day)}: ${summary}. Map and list: ${link} ${FOOTER}`, { orgId: org.id, vendorId: v.id });
+    const original = `${senderName(org, LEGAL.brand)}: Cleaning list for ${dayLabel(day)}: ${summary}. Map and list: ${link} ${FOOTER}`;
+    const body = scheduled ? await scheduledBody(org.id, cleaningText(org, day, v, n), link, original) : original;
+    const r = await sendSmsDetailed(v.phone, body, { orgId: org.id, vendorId: v.id });
     if (r.ok) out.texted = true;
     else out.problems.push(`The text didn't go: ${r.reason}`);
   } else if (v.phone) out.problems.push(`${v.name} hasn't agreed to texts yet, so no text was sent.`);
@@ -441,7 +445,7 @@ export async function cleaningIfDue(base: string): Promise<void> {
         } else {
           await saveSettings(org.id, (c) => ({ ...c, daySentOn: now.date }));
           const [fresh] = await db.select().from(organizations).where(eq(organizations.id, org.id));
-          await sendDay(fresh, now.date, base);
+          await sendDay(fresh, now.date, base, true);
         }
       }
       if (s.weekly && s.vendorId && base && weekday === tm.weekDay && now.hour >= tm.weekHour && now.hour < 22 && s.weekSentOn !== now.date && s.weekSentFor !== monday) {

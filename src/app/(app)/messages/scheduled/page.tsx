@@ -4,6 +4,7 @@ import { requireAdmin } from "@/lib/auth";
 import { dayLabel } from "@/lib/cleaning";
 import { todayIn, addDays } from "@/lib/dates";
 import { hourLabel, scheduledMessages, type Scheduled } from "@/lib/scheduled";
+import { ScheduledText } from "./scheduled-text";
 
 export const metadata = { title: "Scheduled messages" };
 export const dynamic = "force-dynamic";
@@ -57,19 +58,12 @@ export default async function ScheduledMessagesPage() {
                         {hourLabel(m.hour)}
                         {m.day === today && <span className="block text-xs font-normal text-slate-500">or the next check</span>}
                       </p>
-                      <div className="min-w-0">
+                      <div className="min-w-0 wrap-anywhere">
                         <p className="text-sm text-slate-900">
                           <span className="font-semibold">To {m.to}</span>
                           <span className="text-slate-500"> · {m.via.length ? `by ${m.via.join(" and ").toLowerCase()}` : "no way to send"}</span>
                         </p>
                         <p className="text-sm text-slate-700">{m.what}</p>
-                        {m.preview && (
-                          <details className="mt-1">
-                            <summary className="cursor-pointer text-xs font-medium text-brand">See the text</summary>
-                            <p className="mt-1 whitespace-pre-wrap rounded bg-slate-50 px-2 py-1 text-xs text-slate-700">{m.preview}</p>
-                            <p className="mt-1 text-xs text-slate-500">The link to the job is added when it is sent.</p>
-                          </details>
-                        )}
                         {m.hold && <p className="mt-1 text-sm font-medium text-amber-800" data-hold>{m.hold}</p>}
                         {m.problem && <p className="mt-1 text-sm font-medium text-red-700" data-problem>{m.problem}</p>}
                       </div>
@@ -79,6 +73,10 @@ export default async function ScheduledMessagesPage() {
                           {m.kind === "Vendor reminder" ? "Open the work order" : m.kind === "Morning brief" ? "Brief settings" : m.kind === "Cleaning list" ? "Open that day" : "Open that week"}
                         </Link>
                       </div>
+                      {m.sms && m.via.includes("Text") && (
+                        <ScheduledText key={m.sms.id} sms={m.sms} date={dayLabel(day, true)}
+                          brief={m.kind === "Morning brief"} />
+                      )}
                     </div>
                   ))}
                 </Card>

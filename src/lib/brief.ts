@@ -1,3 +1,5 @@
+import { scheduledBody } from "./scheduled-delivery";
+import { briefText } from "./scheduled-sms";
 import { and, asc, count, eq, inArray, isNull, lte, max } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Organization } from "@/db/schema";
@@ -117,11 +119,15 @@ export async function buildBrief(org: Organization, now = new Date()): Promise<B
 export type BriefResult = { texted: number; emailed: number; problems: string[] };
 
 /** Sends today's brief to everyone on the list. Never throws. */
-export async function sendBrief(org: Organization, base: string, now = new Date()): Promise<BriefResult> {
+export async function sendBrief(org: Organization, base: string, now = new Date(), scheduledDay?: string): Promise<BriefResult> {
   const s: BriefSettings = org.brief ?? {};
   const sections = await buildBrief(org, now);
   const out: BriefResult = { texted: 0, emailed: 0, problems: [] };
-  const sms = briefSms(senderName(org, LEGAL.brand), sections, base ? `${base}/brief` : null, FOOTER);
+  const link = base ? `${base}/brief` : null;
+  const original = briefSms(senderName(org, LEGAL.brand), sections, link, FOOTER);
+  const sms = scheduledDay && s.phones?.length
+    ? await scheduledBody(org.id, briefText(org, scheduledDay), link, original)
+    : original;
   for (const phone of s.phones ?? []) {
     const r = await sendSmsDetailed(phone, sms);
     if (r.ok) out.texted++;
@@ -145,11 +151,12 @@ export async function briefsIfDue(base: string): Promise<void> {
   const orgs = await db.select().from(organizations);
   for (const org of orgs) {
     try {
-      const now = localNow(org.timezone);
+      const clock = new Date();
+      const now = localNow(org.timezone, clock);
       if (!briefDue(org.brief ?? {}, org.briefSentOn, now)) continue;
       // mark it first: a brief that fails halfway must not be sent again every hour
       await db.update(organizations).set({ briefSentOn: now.date }).where(eq(organizations.id, org.id));
-      const r = await sendBrief(org, base);
+      const r = await sendBrief(org, base, clock, now.date);
       if (r.problems.length) console.error(`Morning brief for ${org.slug}:`, r.problems.join(" | "));
     } catch (e) {
       console.error(`Morning brief failed for ${org.slug}:`, e);

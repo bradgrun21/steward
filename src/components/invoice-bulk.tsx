@@ -105,8 +105,19 @@ export function InvoiceBulk({
   useEffect(() => {
     if (!unsaved) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    const checkBack = (event: MouseEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest("[data-workspace-back]")) return;
+      if (!window.confirm("Leave invoice upload? A file or recent change is still being saved.")) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    document.addEventListener("click", checkBack, true);
     window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
+    return () => {
+      document.removeEventListener("click", checkBack, true);
+      window.removeEventListener("beforeunload", warn);
+    };
   }, [unsaved]);
 
   async function work() {

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { WorkspaceBack } from "@/components/workspace-back";
 import { useWalkCamera } from "@/components/use-walk-camera";
 import { useWalkVoice } from "@/components/use-walk-voice";
 import { WalkFind } from "@/components/walk-find";
@@ -13,7 +14,7 @@ import { correctedCount, combineDraft, emptySpot, findBuilding, freshItem, ready
   applyScanEdits, scanMatch, stockDetails, type Observation, type ScanEdits, type Spot } from "@/lib/supply-walk";
 import { Glyph, Shelf, WalkEditor } from "./parts";
 
-type Props = {initial:Spot; cacheKey:string; orgName:string; buildings:Building[]; places:StoragePlace[]; items:Item[]; ai:boolean};
+type Props = {scope:string; initial:Spot; cacheKey:string; orgName:string; buildings:Building[]; places:StoragePlace[]; items:Item[]; ai:boolean};
 type View = "walk" | "find";
 const nameOf=(b?:Building)=>b?.name.split(" (")[0]||"";
 const summary=(r:Observation)=>[r.name,r.observed].filter(Boolean).join(". ");
@@ -30,7 +31,7 @@ function Location({spot,buildings,places}:{spot:Spot;buildings:Building[];places
   return <>{[nameOf(b),where?.label,where?.name===spot.spot?"":spot.spot].filter(Boolean).join(" · ")||"Set location"}</>;
 }
 
-export default function SupplyWalk({initial,cacheKey,orgName,buildings,places,items,ai}:Props){
+export default function SupplyWalk({scope,initial,cacheKey,orgName,buildings,places,items,ai}:Props){
   const camera=useWalkCamera();
   const [view,setView]=useState<View>("walk");
   const [location,setLocation]=useState<Spot>(initial);
@@ -131,6 +132,13 @@ export default function SupplyWalk({initial,cacheKey,orgName,buildings,places,it
     voice.stop();pendingFrame.current=null;
     if(next!=="walk")camera.stop();
     setView(next);setError("");window.scrollTo(0,0);
+  }
+  function beforeExit(e:MouseEvent) {
+    if(e.defaultPrevented||e.button||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
+    if(busy || (pendingPhoto && !window.confirm("Leave this walk? Your unsaved photo will be lost."))){
+      e.preventDefault();return;
+    }
+    camera.stop();voice.stop();
   }
   function edit(row:Observation,locationOnly=false){
     voice.stop(); setEditor({row,locationOnly});setError("");
@@ -283,22 +291,21 @@ export default function SupplyWalk({initial,cacheKey,orgName,buildings,places,it
     {editor&&<WalkEditor value={editor.row} locationOnly={editor.locationOnly} buildings={buildings}
       places={places} close={()=>setEditor(null)} save={saveEdit}/>}
     <header className="sw-head"><div className="sw-inner sw-between">
-      <div className="sw-brand"><svg width="30" height="25" viewBox="0 0 34 26" aria-hidden="true"><path fill="#0c5343" d="M1 14 17 2v7L1 21z"/><path fill="#48bc92" d="M17 2 33 14v7L17 9z"/></svg>Steward <span>Inventory</span></div>
       <div className="sw-line">
-        {view!=="find"&&voice.canSpeak&&<button aria-label={soundLabel} title={soundLabel} className="sw-icon" onClick={voice.toggleMute}><Glyph name={voice.muted?"mute":"sound"}/></button>}
-        <Link className="sw-icon" title="Back to inventory" aria-label="Back to inventory" href="/inventory" onClick={e=>{
-          if(busy || (pendingPhoto && !window.confirm("Leave this walk? Your unsaved photo will be lost."))){
-            e.preventDefault();return;
-          }
-          camera.stop();voice.stop();
-        }}><Glyph name="close"/></Link>
+        {view==="find" ? <button type="button" className="sw-back" onClick={()=>switchView("walk")}>
+          <Glyph name="back"/>Back to scan
+        </button> : <WorkspaceBack className="sw-back" scope={scope} onClick={beforeExit}/>}
+        <div className="sw-brand"><svg width="30" height="25" viewBox="0 0 34 26" aria-hidden="true"><path fill="#0c5343" d="M1 14 17 2v7L1 21z"/><path fill="#48bc92" d="M17 2 33 14v7L17 9z"/></svg><b>Steward</b><span>Inventory</span></div>
       </div>
+      {view!=="find"&&voice.canSpeak&&<button aria-label={soundLabel} title={soundLabel} className="sw-icon" onClick={voice.toggleMute}><Glyph name={voice.muted?"mute":"sound"}/></button>}
     </div></header>
     <nav className="sw-nav" aria-label="Supply walk">
       {(["walk","find"] as const).map(v=><button key={v} disabled={busy} onClick={()=>switchView(v)} aria-current={view===v?"page":undefined}>
         <Glyph name={v==="walk"?"camera":"find"}/>{v==="walk"?"Scan":"Find"}</button>)}
     </nav>
-    <div className="sw-inner sw-body">
+    <div className="sw-inner sw-body" onClickCapture={e=>{
+      if(e.target instanceof Element && e.target.closest("a[href]"))beforeExit(e);
+    }}>
       <div className="sw-layout" hidden={view!=="walk"}>
         <div className="sw-capture">
         <div className="sw-stage">
@@ -308,7 +315,7 @@ export default function SupplyWalk({initial,cacheKey,orgName,buildings,places,it
           <div className="sw-frame" aria-hidden="true"><i/><i/><i/><i/></div>
           <div className="sw-stage-top">
             <span><Glyph name="pin"/>{orgName}</span>
-            {cameraOn&&<button onClick={camera.stop} aria-label="Stop camera"><Glyph name="close"/>Camera off</button>}
+            {cameraOn&&<button onClick={camera.stop}><Glyph name="stop"/>Stop camera</button>}
           </div>
           <div className="sw-stage-bottom">{busy?work:voice.listening?"Listening…":showPhoto?"Photo captured":camera.starting?"Opening camera…":camera.active?"Live preview":"Camera off"}</div>
           {busy&&<div className="sw-beam"/>}

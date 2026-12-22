@@ -31,8 +31,8 @@ export function EquipmentSheet({ title, trigger, className, children }: {
         <div className="px-5 pb-5">
           <div className="st-dialog-head sticky top-0 z-10 bg-white pt-3">
             <h2>{title}</h2>
-            <button type="button" aria-label="Close" onClick={() => dialog.current?.close()}>
-              <Icon name="close" />
+            <button type="button" className="st-dismiss" onClick={() => dialog.current?.close()}>
+              Close <Icon name="close" className="size-4" />
             </button>
           </div>
           {children}

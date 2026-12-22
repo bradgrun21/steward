@@ -1275,3 +1275,17 @@ export const facilityGuides = pgTable("facility_guides", {
   index("facility_guides_location_idx").on(t.orgId, t.locationId, t.state),
   index("facility_guides_asset_idx").on(t.orgId, t.assetId, t.state),
 ]);
+
+// One scheduled occurrence only. Recurring template text, recipient details,
+// delivery links and consent remain in their original records.
+export const scheduledTextEdits = pgTable("scheduled_text_edits", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  occurrenceId: text("occurrence_id").notNull(),
+  day: date("day").notNull(),
+  body: text("body").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  editorId: uuid("editor_id").references(() => users.id, { onDelete: "set null" }),
+}, t => [
+  uniqueIndex("scheduled_text_occurrence_idx").on(t.orgId, t.occurrenceId),
+  check("scheduled_text_body_length", sql`char_length(${t.body}) BETWEEN 1 AND 480`),
+]);

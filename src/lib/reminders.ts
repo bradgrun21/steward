@@ -1,3 +1,5 @@
+import { scheduledBody } from "./scheduled-delivery";
+import { reminderText } from "./scheduled-sms";
 import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Organization, Vendor, WorkOrder } from "@/db/schema";
@@ -48,11 +50,16 @@ export async function reminderMessage(org: Organization, wo: WorkOrder, base: st
 export async function sendReminder(org: Organization, wo: WorkOrder, vendor: Vendor, base: string, userId: string | null = null) {
   const db = await getDb();
   const msg = await reminderMessage(org, wo, base, await ensureListToken(vendor));
-  const emailed = vendor.email ? await sendEmail({ to: vendor.email, subject: msg.subject, text: msg.text }) : false;
   const when = wo.scheduledFor ? formatSchedule(wo.scheduledFor) : null;
+  const link = wo.vendorToken && base ? vendorLink(base, wo.vendorToken) : null;
+  const original = reminderSms(org, wo.number, when, link);
+  const body = userId === null && vendor.smsConsentAt && vendor.phone
+    ? await scheduledBody(org.id, reminderText(org, wo, vendor), link, original)
+    : original;
+  const emailed = vendor.email ? await sendEmail({ to: vendor.email, subject: msg.subject, text: msg.text }) : false;
   const texted =
     vendor.smsConsentAt && vendor.phone
-      ? await sendSms(vendor.phone, reminderSms(org, wo.number, when, wo.vendorToken && base ? vendorLink(base, wo.vendorToken) : null), {
+      ? await sendSms(vendor.phone, body, {
           orgId: org.id,
           vendorId: vendor.id,
           workOrderId: wo.id,
@@ -85,7 +92,7 @@ export async function sendDueReminders(base: string, orgId?: string): Promise<nu
   const rows = await db
     .select({ wo: workOrders, vendor: vendors, org: organizations })
     .from(workOrders)
-    .innerJoin(vendors, eq(vendors.id, workOrders.vendorId))
+    .innerJoin(vendors, and(eq(vendors.id, workOrders.vendorId), eq(vendors.orgId, workOrders.orgId)))
     .innerJoin(organizations, eq(organizations.id, workOrders.orgId))
     .where(
       and(
