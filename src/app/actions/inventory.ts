@@ -6,7 +6,7 @@ import { requireSession, requireTab } from "@/lib/auth";
 import type { ActionState } from "@/lib/form";
 import { saveStoragePin } from "@/lib/storage-pins";
 import { inventoryScope } from "@/lib/inventory";
-import { archiveItem, saveInventory, verifiedInventory, suggestPlace, decidePlace } from "@/lib/inventory-data";
+import { archiveItem, saveInventory, verifiedInventory, suggestPlace, decidePlace, setStorageCounts, type StorageCountChange } from "@/lib/inventory-data";
 
 async function access() {
   const gate = inventoryScope(await requireSession());
@@ -32,6 +32,13 @@ export async function saveItemDetails(data: FormData) {
   catch { return { ok: false as const, error: "Check the item fields." }; }
   const result = await saveInventory(db, scope, input,
     photo instanceof File ? photo : undefined, data.get("removePhoto") === "1");
+  refreshInventory();
+  return result;
+}
+
+export async function saveStorageCounts(storageId: string, changes: StorageCountChange[]) {
+  const { db, scope } = await access();
+  const result = await setStorageCounts(db, scope, storageId, changes);
   refreshInventory();
   return result;
 }

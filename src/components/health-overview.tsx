@@ -2,9 +2,11 @@
 import { GroupSummary } from "@/components/nested-list";
 import { useState } from "react";
 import Link from "next/link";
-import type { Snapshot } from "@/lib/repair";
+import type { healthSummary } from "@/lib/unit-health";
 
-type Row = Pick<Snapshot, "id" | "name" | "label" | "upper" | "band" | "loss" | "critical" | "rating"> & {
+type Row = Pick<ReturnType<typeof healthSummary>, "label" | "upper" | "band" | "loss" | "critical"> & {
+  id: string;
+  name: string;
   place: string;
 };
 const bands = ["Review", "Monitor", "Maintain", "Incomplete"];
@@ -71,9 +73,7 @@ export function HealthOverview({ rows }: { rows: Row[] }) {
                     ? "Inspect now"
                     : r.band === "Incomplete"
                       ? "Review data"
-                      : r.band === "Review"
-                        ? "Assess repair"
-                        : r.band}
+                      : r.band}
                 </p>
               </div>
             </Link>

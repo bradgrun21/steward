@@ -1,3 +1,4 @@
+import type { Asset } from "@/db/schema";
 import { daysBetween } from "./dates";
 import { dollars } from "./money";
 
@@ -131,5 +132,31 @@ export function health(
               : score >= 40
                 ? "Poor"
                 : "Critical",
+  };
+}
+
+/** The directory and equipment map use the same health bands and score labels. */
+export function healthSummary(
+  unit: Pick<Asset, "installDate" | "expectedLifeYears" | "replacementCost" | "healthReview">,
+  rows: Entry[],
+  today: string,
+) {
+  const days = unit.installDate ? daysBetween(unit.installDate, today) : -1;
+  const age = days < 0 ? null : days / 365.25;
+  const h = health(rows, unit.healthReview, today, age, unit.expectedLifeYears, unit.replacementCost);
+  const critical = unit.healthReview.condition === "critical" &&
+    h.factors.some(f => f.name === "Physical condition" && f.loss !== null);
+  const band = critical || h.range[1] < 60 ? "Review" : h.score === null ? "Incomplete" : h.score < 75 ? "Monitor" : "Maintain";
+  return {
+    age,
+    critical,
+    band,
+    label: h.score !== null ? h.score + "/100" : h.available ? h.range.join("–") + " / 100" : "Needs data",
+    upper: h.range[1],
+    rating: h.rating,
+    loss: h.factors[0].loss ? h.factors[0].name : null,
+    repairCents: h.spending.repair,
+    pending: h.unknown.length + h.classified.filter(r =>
+      r.cents === null && (r.category === "repair" || r.category === "major")).length,
   };
 }

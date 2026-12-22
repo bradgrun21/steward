@@ -45,8 +45,8 @@ test("Ask Steward finds approved storage and supplies in the correct room and ke
     ]);
     const directory = storageContents(await storageList(db, scope), await listItems(db, scope));
     assert.deepEqual(directory.find(p => p.id === cabinet)?.contents, [
-      { id: aaId, name: "AA batteries", spots: [{ spot: "Shelf 2", count: "Not counted" }] },
-      { id: aaaId, name: "AAA batteries", spots: [{ spot: "Shelf 2", count: "Not counted" }] },
+      { id: aaId, name: "AA batteries", revision: 0, restricted: false, unit: "", spots: [{ spot: "Shelf 2", quantity: null, spotIndex: 0 }] },
+      { id: aaaId, name: "AAA batteries", revision: 0, restricted: false, unit: "", spots: [{ spot: "Shelf 2", quantity: null, spotIndex: 0 }] },
     ]);
     assert.deepEqual(directory.find(p => p.id === pending)?.contents, []);
     assert.deepEqual(directory.find(p => p.id === empty)?.contents, []);

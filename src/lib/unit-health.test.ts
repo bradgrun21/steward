@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { health, type Entry, type Review } from "./unit-health";
+import { health, healthSummary, type Entry, type Review } from "./unit-health";
 const today = "2026-06-02";
 const row: Entry = {
   key: "a",
@@ -55,4 +55,27 @@ test("deductions are capped and stale assessments expire", () => {
   const h = health([{ ...row, key: "c", cents: 500000 }], { ...review, inspected: "2024-02-01" }, today, 28, 10, 1000);
   assert.equal(h.lost, 65);
   assert.equal(h.score, null);
+});
+
+const unit = { installDate: "2021-06-01", expectedLifeYears: 10, replacementCost: 1000, healthReview: review };
+
+test("directory and map show existing health scores and historical spending", () => {
+  const summary = healthSummary(unit, [row], today);
+  assert.equal(summary.label, "92/100");
+  assert.equal(summary.band, "Maintain");
+  assert.equal(summary.loss, "Equipment age");
+  const mixed = healthSummary(unit, [row, { ...row, key: "b" }, { ...row, key: "c" }], today);
+  assert.equal(mixed.label, "72/100");
+  assert.equal(mixed.band, "Monitor");
+  assert.equal(mixed.repairCents, 20000);
+  assert.equal(mixed.pending, 0);
+});
+
+test("health summaries distinguish incomplete history from a current critical assessment", () => {
+  const partial = healthSummary(unit, [{ ...row, key: "unknown" }, { ...row, key: "c", cents: null }], today);
+  assert.equal(partial.band, "Incomplete");
+  assert.equal(partial.pending, 2);
+  const critical = { condition: "critical", inspected: today } as const;
+  assert.equal(healthSummary({ ...unit, healthReview: critical }, [], today).band, "Review");
+  assert.equal(healthSummary({ ...unit, healthReview: { ...critical, inspected: "2024-06-01" } }, [], today).band, "Incomplete");
 });

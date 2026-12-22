@@ -2,7 +2,7 @@ import { z } from "zod";
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { schema, type DB } from "@/db";
 import { savePhotos, removeStored } from "./uploads";
-import { cleanInventoryUnit, countingUnit, unitError, inventoryScope, detailsInput, MAX_COUNT, countLabel, stockRows, spotKey, type Item } from "./inventory";
+import { cleanInventoryUnit, countingUnit, unitError, inventoryScope, detailsInput, MAX_COUNT, stockRows, spotKey, type Item } from "./inventory";
 const { locations: l, inventoryEntries: t, inventoryStock: stockTable, inventoryUses: usesTable } = schema;
 type Scope = NonNullable<ReturnType<typeof inventoryScope>>;
 
@@ -227,23 +227,84 @@ export type StoragePlace = Awaited<ReturnType<typeof storageList>>[number];
 
 export function storageContents(places: StoragePlace[], items: Awaited<ReturnType<typeof listItems>>) {
   // Count a supply once per closet, even when it has stock on several shelves.
-  type Supply = { id: string; name: string; spots: { spot: string; count: string }[] };
+  type Supply = Pick<Item, "id" | "name" | "revision" | "restricted" | "unit"> & {
+    spots: { spot: string; spotIndex: number; quantity: number | null }[];
+  };
   const approved = new Map(places.filter(p => p.approved).map(p => [p.id, { place: p, supplies: new Map<string, Supply>() }]));
   for (const item of items) {
     if (item.state !== "approved") continue;
-    for (const row of stockRows(item)) {
+    // The index belongs to the whole product, before filtering by closet.
+    for (const [spotIndex, row] of stockRows(item).entries()) {
       const group = row.storageId && approved.get(row.storageId);
       if (!group || row.buildingId !== group.place.buildingId) continue;
       const { supplies, place } = group;
       let supply = supplies.get(item.id);
       if (!supply) {
-        supply = { id: item.id, name: item.name, spots: [] };
+        const { id, name, revision, restricted, unit } = item;
+        supply = { id, name, revision, restricted, unit, spots: [] };
         supplies.set(item.id, supply);
       }
-      supply.spots.push({ spot: row.spot === place.name ? "" : row.spot, count: countLabel(row.quantity, item.unit) });
+      supply.spots.push({ spot: row.spot === place.name ? "" : row.spot, spotIndex, quantity: row.quantity });
     }
   }
   return places.map(p => ({ ...p, contents: Array.from(approved.get(p.id)?.supplies.values() ?? []) }));
+}
+
+const storageChange = z.strictObject({
+  itemId: newCount.shape.itemId,
+  revision: newCount.shape.revision,
+  spotIndex: newCount.shape.spotIndex,
+  quantity: newCount.shape.quantity.nullable(),
+});
+export type StorageCountChange = z.infer<typeof storageChange>;
+
+// One closet count is atomic. A product can have several shelves in this
+// closet, but all of those edits share one revision and must commit together.
+export async function setStorageCounts(db: DB, s: Scope, storageId: string, changes: unknown):
+  Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!z.uuid().safeParse(storageId).success) return { ok: false, error: denied };
+  const parsed = z.array(storageChange).min(1).safeParse(changes);
+  if (!parsed.success) return { ok: false, error: "Enter a whole count from 0 to 999,999 or leave it blank." };
+  const conflict = new Error("An item changed. No counts were saved. Cancel and edit again to see the latest counts.");
+  try {
+    return await db.transaction(async tx => {
+      if (!await lockBuildings(tx, s)) return { ok: false, error: denied };
+      const place = (await storageList(tx, s)).find(p => p.id === storageId && p.approved);
+      if (!place) return { ok: false, error: denied };
+      const items = new Map((await listItems(tx, s)).map(i => [i.id, i]));
+      const edits = new Map<Item, Map<number, number | null>>();
+      for (const { itemId, revision, spotIndex, quantity } of parsed.data) {
+        const item = items.get(itemId);
+        if (!item || item.state !== "approved" || item.restricted || item.revision !== revision) throw conflict;
+        const row = stockRows(item)[spotIndex];
+        if (!row || row.storageId !== storageId || row.buildingId !== place.buildingId) throw conflict;
+        const spots = edits.get(item) ?? new Map<number, number | null>();
+        if (spots.has(spotIndex)) throw conflict;
+        spots.set(spotIndex, quantity);
+        edits.set(item, spots);
+      }
+
+      for (const [item, spots] of edits) {
+        const [updated] = await tx.update(t).set({ revision: item.revision + 1, quantity: spots.get(0) })
+          .where(and(visible(s), eq(t.id, item.id), eq(t.state, "approved"), eq(t.revision, item.revision)))
+          .returning({ id: t.id });
+        if (!updated) throw conflict;
+        for (const [spotIndex, quantity] of spots) {
+          if (spotIndex === 0) continue;
+          const [row] = await tx.update(stockTable).set({ quantity }).where(and(
+            eq(stockTable.orgId, s.orgId), eq(stockTable.itemId, item.id), eq(stockTable.position, spotIndex - 1),
+            eq(stockTable.storageId, storageId), eq(stockTable.buildingId, place.buildingId),
+            eq(stockTable.spot, item.extraStock[spotIndex - 1].spot),
+          )).returning({ id: stockTable.itemId });
+          if (!row) throw conflict;
+        }
+      }
+      return { ok: true };
+    });
+  } catch (error) {
+    if (error === conflict) return { ok: false, error: conflict.message };
+    throw error;
+  }
 }
 
 export async function suggestPlace(db: DB, s: Scope, locationId: string, input: unknown) {

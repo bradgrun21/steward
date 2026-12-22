@@ -26,8 +26,6 @@ export type CapitalRow = {
   /** dollars billed against this unit in the last three years, and ever */
   repairs3: number;
   repairsAll: number;
-  /** repairs are a large share of replacement on a unit late in its life */
-  flag: boolean;
 };
 
 export type CapitalPlan = {
@@ -127,7 +125,6 @@ export async function capitalPlan(orgId: string, today: string): Promise<Capital
       overdue: due !== null && due <= year,
       repairs3: s.recent,
       repairsAll: s.all,
-      flag: !!replacement && !!life && age !== null && s.recent > replacement * 0.3 && age / life > 2 / 3,
     };
   });
   const rows = all.filter((r) => r.due !== null).sort((a, b) => a.due! - b.due! || a.name.localeCompare(b.name));

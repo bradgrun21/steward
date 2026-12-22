@@ -274,7 +274,7 @@ export default async function MonthlyReportPage({ searchParams }: { searchParams
           </section>
         )}
 
-        {(r.equipment.pastLife.length > 0 || r.equipment.soon.length > 0 || r.equipment.watch.length > 0) && (
+        {(r.equipment.pastLife.length > 0 || r.equipment.soon.length > 0) && (
           <section className="mt-6 break-inside-avoid">
             <h2 className="mb-1 font-semibold text-slate-900">Equipment to plan for</h2>
             <ul className="text-sm text-slate-800">
@@ -290,11 +290,6 @@ export default async function MonthlyReportPage({ searchParams }: { searchParams
                   <span className="font-medium">{r.equipment.soon.length} due within two years</span>
                   {r.equipment.soon.some((u) => u.replacement) && ` (about ${money(r.equipment.soon.reduce((n, u) => n + (u.replacement ?? 0), 0))})`}: {r.equipment.soon.slice(0, 6).map((u) => `${u.name} (${u.due})`).join(", ")}
                   {r.equipment.soon.length > 6 && ` and ${r.equipment.soon.length - 6} more`}
-                </li>
-              )}
-              {r.equipment.watch.length > 0 && (
-                <li className="border-t border-slate-100 py-1">
-                  <span className="font-medium">Costing a lot to keep running:</span> {r.equipment.watch.slice(0, 6).map((u) => `${u.name} (${money(u.repairs3)} in three years)`).join(", ")}
                 </li>
               )}
             </ul>

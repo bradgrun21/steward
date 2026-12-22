@@ -3,7 +3,7 @@ import { EquipmentHeader, EquipmentViews, EquipmentTree, SORTS } from "./equipme
 import { EquipmentSearch, EquipmentSheet } from "./equipment-controls";
 import { HealthOverview } from "@/components/health-overview";
 import { fleetRecords } from "@/lib/unit-records";
-import { snapshot } from "@/lib/repair";
+import { healthSummary } from "@/lib/unit-health";
 import { todayIn } from "@/lib/dates";
 import { ResearchControls } from "@/components/equipment-research";
 import Link from "next/link";
@@ -90,8 +90,8 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
     ? await fleetRecords(org.id, activeUnits.map(a => a.id), org.timezone) : null;
   const today = todayIn(org.timezone);
   const healthRows = records && activeUnits.map((a) => {
-    const { id, name, label, upper, band, loss, critical, rating } = snapshot(a, records.get(a.id) ?? [], today);
-    return { id, name, label, upper, band, loss, critical, rating, place: place(a.locationId) || "No location" };
+    const { label, upper, band, loss, critical } = healthSummary(a, records.get(a.id) ?? [], today);
+    return { id: a.id, name: a.name, label, upper, band, loss, critical, place: place(a.locationId) || "No location" };
   });
   const urgentUnits = healthRows?.filter((a) => a.critical || a.band === "Review").length ?? 0;
   const ready = equipment.filter(a => a.manufacturer?.trim() && a.model?.trim()).length;

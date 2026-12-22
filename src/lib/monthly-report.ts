@@ -74,7 +74,6 @@ export async function monthlyReport(org: Organization, month: string) {
     equipment: {
       pastLife: plan.rows.filter((r) => r.overdue),
       soon: plan.rows.filter((r) => !r.overdue && r.due !== null && r.due <= year + 2),
-      watch: plan.rows.filter((r) => r.flag),
     },
   };
 }

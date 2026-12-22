@@ -21,7 +21,7 @@ test("inventory details respect stock, usage, photo and access boundaries", asyn
   });
   const { schema, DATA_DIR } = await import("@/db");
   assert.equal(DATA_DIR, dir);
-  const { saveInventory, archiveItem, setScannedCount, listItems, storageList, storageContents } = await import("./inventory-data");
+  const { saveInventory, archiveItem, setScannedCount, setStorageCounts, listItems, storageList, storageContents } = await import("./inventory-data");
   const { readInventoryPhoto } = await import("./inventory-photo");
   const { storedFiles } = await import("./uploads");
   const client = new PGlite();
@@ -101,10 +101,12 @@ test("inventory details respect stock, usage, photo and access boundaries", asyn
     assert.equal(stockSummary({ ...saved, quantity: null, extraStock: [] }), "Not counted");
     const places = storageContents(await storageList(db, staff), await listItems(db, staff));
     assert.deepEqual(places.find(p => p.id === cabinet)?.contents, [
-      { id: created.id, name: "AA batteries", spots: [{ spot: "Bin A", count: "0 packs" }] },
+      { id: created.id, name: "AA batteries", revision: 0, restricted: false, unit: "packs",
+        spots: [{ spot: "Bin A", quantity: 0, spotIndex: 0 }] },
     ]);
     assert.deepEqual(places.find(p => p.id === closet)?.contents, [
-      { id: created.id, name: "AA batteries", spots: [{ spot: "Shelf 1", count: "3 packs" }] },
+      { id: created.id, name: "AA batteries", revision: 0, restricted: false, unit: "packs",
+        spots: [{ spot: "Shelf 1", quantity: 3, spotIndex: 1 }] },
     ]);
     assert.deepEqual(places.find(p => p.id === pendingPlace)?.contents, []);
     assert.equal((await saveInventory(db, manager, { ...item, ...extra, extraStock: [], name: " aa  BATTERIES " })).ok, false);
@@ -122,14 +124,17 @@ test("inventory details respect stock, usage, photo and access boundaries", asyn
       { ...saved, id: secondId, spot: "Cabinet", quantity: null, extraStock: [] },
     ]);
     assert.deepEqual(places.find(p => p.id === cabinet)?.contents, [
-      { id: created.id, name: "AA batteries", spots: [{ spot: "Bin A", count: "0 packs" }, { spot: "Bin B", count: "2 packs" }] },
-      { id: secondId, name: "AA batteries", spots: [{ spot: "", count: "Not counted" }] },
+      { id: created.id, name: "AA batteries", revision: 0, restricted: false, unit: "packs",
+        spots: [{ spot: "Bin A", quantity: 0, spotIndex: 0 }, { spot: "Bin B", quantity: 2, spotIndex: 2 }] },
+      { id: secondId, name: "AA batteries", revision: 0, restricted: false, unit: "packs",
+        spots: [{ spot: "", quantity: null, spotIndex: 0 }] },
     ]);
   });
 
   await t.test("restricted views cannot remove stock or usage hidden in another building", async () => {
     const [visible] = await listItems(db, limited);
     assert.equal(visible.restricted, true);
+    assert.equal(storageContents(await storageList(db, limited), [visible]).find(p => p.id === cabinet)?.contents[0].restricted, true);
     assert.deepEqual(visible.usedIn, [office]);
     assert.deepEqual(visible.extraStock, []);
     assert.equal(stockSummary(visible), "0 packs");
@@ -216,6 +221,61 @@ test("inventory details respect stock, usage, photo and access boundaries", asyn
     assert.equal((await readInventoryPhoto(db, staff, created.id))?.data.at(-1), 4);
   });
 
+  await t.test("one cupboard save updates several products and shelves without touching other locations", async () => {
+    const second = await saveInventory(db, staff, { ...item, ...extra, name: "AAA batteries",
+      extraStock: [{ ...primary, quantity: 10 }, { ...primary, spot: "Bin B", quantity: 18 }] });
+    assert.ok(second.ok);
+    const before = await current();
+    const other = async () => (await all()).find(i => i.id === second.id)!;
+    const previous = await other();
+    const change = { itemId: created.id, spotIndex: 0, quantity: 4, revision: before.revision };
+    const binA = { itemId: second.id, spotIndex: 1, quantity: 0, revision: previous.revision };
+    const binB = { ...binA, spotIndex: 2, quantity: null };
+    const batch = [binB, change, binA];
+    assert.deepEqual(await setStorageCounts(db, staff, cabinet, batch), { ok: true });
+    assert.deepEqual(await current(), { ...before, quantity: 4, revision: before.revision + 1 });
+    assert.deepEqual(await other(), { ...previous, revision: previous.revision + 1,
+      extraStock: [{ ...primary, quantity: 0 }, { ...primary, spot: "Bin B", quantity: null }] });
+    assert.equal((await readInventoryPhoto(db, staff, created.id))?.data.at(-1), 4);
+    const again = { ...change, quantity: 999999, revision: before.revision + 1 };
+    assert.equal((await setStorageCounts(db, staff, cabinet, [again, binA])).ok, false);
+    assert.equal((await current()).quantity, 4);
+    assert.ok((await setStorageCounts(db, staff, cabinet, [again])).ok);
+    assert.equal((await current()).quantity, 999999);
+    assert.ok((await setStorageCounts(db, staff, cabinet, [{ ...again, revision: again.revision + 1, quantity: null }])).ok);
+    assert.equal((await current()).quantity, null);
+  });
+
+  await t.test("closet counts reject stale, invalid, duplicate, restricted and out-of-place changes atomically", async () => {
+    const before = await current();
+    const change = { itemId: before.id, spotIndex: 0, quantity: 8, revision: before.revision };
+    for (const invalid of [{ revision: before.revision - 1 }, { spotIndex: 1 }, { spotIndex: 2 }, { spotIndex: -1 },
+      { itemId: randomUUID() }, { quantity: -1 }, { quantity: 1000000 }, { quantity: 1.5 }, { quantity: "5" }, { quantity: undefined },
+      { unit: "boxes" }]) {
+      assert.equal((await setStorageCounts(db, staff, cabinet, [{ ...change, ...invalid }])).ok, false);
+    }
+    assert.equal((await setStorageCounts(db, staff, cabinet, [])).ok, false);
+    assert.equal((await setStorageCounts(db, staff, cabinet, [change, change])).ok, false);
+    assert.equal((await setStorageCounts(db, staff, closet, [change])).ok, false);
+    assert.equal((await setStorageCounts(db, staff, pendingPlace, [change])).ok, false);
+    assert.equal((await setStorageCounts(db, limited, cabinet, [change])).ok, false);
+    assert.equal((await setStorageCounts(db, { ...staff, orgId: foreignOrg }, cabinet, [change])).ok, false);
+    assert.deepEqual(await current(), before);
+  });
+
+  await t.test("a failed extra shelf write rolls back primary counts and revisions", async () => {
+    const second = (await all()).find(i => i.name === "AAA batteries")!;
+    const before = await current();
+    await client.exec("ALTER TABLE inventory_stock ADD CONSTRAINT count_failure CHECK (quantity <> 731)");
+    await assert.rejects(setStorageCounts(db, staff, cabinet, [
+      { itemId: before.id, revision: before.revision, spotIndex: 0, quantity: 9 },
+      { itemId: second.id, revision: second.revision, spotIndex: 2, quantity: 731 },
+    ]));
+    await client.exec("ALTER TABLE inventory_stock DROP CONSTRAINT count_failure");
+    assert.deepEqual(await current(), before);
+    assert.deepEqual((await all()).find(i => i.id === second.id), second);
+  });
+
   await t.test("old drafts must be deliberately finished and retain stable links", async () => {
     const draftId = randomUUID(), replacement = randomUUID();
     const record = { ...primary, id: draftId, orgId, proposedBy: userId, name: "Gloves", category: "Cleaning",
@@ -223,6 +283,9 @@ test("inventory details respect stock, usage, photo and access boundaries", asyn
     await db.insert(schema.inventoryEntries).values(record);
     const oldDraft = (await all()).find(i => i.id === draftId)!;
     assert.equal(oldDraft.state, "pending");
+    assert.equal((await setStorageCounts(db, staff, cabinet, [
+      { itemId: draftId, revision: 0, spotIndex: 0, quantity: 8 },
+    ])).ok, false);
     assert.equal(oldDraft.unit, "");
     assert.equal(stockSummary(oldDraft), "6");
     const correction = { ...oldDraft, replaces: draftId, unit: "boxes" };

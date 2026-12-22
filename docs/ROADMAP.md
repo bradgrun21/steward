@@ -43,7 +43,7 @@ Kept here so they are not lost between sessions. Order is the suggested priority
 
 ## Shipped after the list above
 - Invoice line items with a unit per line; "Billed to this unit" on each unit's page.
-- Capital plan page: replacement forecast, book value, repair-or-replace flag, fixed-asset export.
+- Capital plan page: replacement forecast, book value, fixed-asset export.
 
 ## Held back on purpose
 - A tax-treatment column on the capital plan (set by the client's accountant). Add when a real client's accountant asks for it.

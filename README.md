@@ -111,7 +111,7 @@ Not built: reading invoices from an email inbox and a direct QuickBooks connecti
 ## Invoice lines and the capital plan
 
 - Uploaded bills keep the vendor's line items, and each line can be tied to a unit. A unit's page lists what was billed to it.
-- **Capital plan** shows equipment cost, straight-line book value, replacement cost falling due by year, a suggested yearly reserve, and a repair-or-replace flag. It prints, and exports a fixed-asset list as CSV. Figures are for planning, not tax depreciation.
+- **Capital plan** shows equipment cost, straight-line book value, replacement cost falling due by year, and a suggested yearly reserve. It prints, and exports a fixed-asset list as CSV. Figures are for planning, not tax depreciation.
 - Each unit has a **Price paid** field; without it the replacement cost stands in and the row is marked as an estimate.
 
 ## Not in version 1

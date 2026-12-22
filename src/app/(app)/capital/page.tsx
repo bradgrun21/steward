@@ -134,11 +134,6 @@ export default async function CapitalPage() {
                       <td className="px-2 py-2.5">{usd(r.replacement)}</td>
                       <td className="py-2.5 pl-2">
                         {r.repairs3 > 0 ? usd(r.repairs3) : <span className="text-slate-400">—</span>}
-                        {r.flag && (
-                          <span data-flag className="block text-xs font-semibold text-red-700">
-                            ▲ {Math.round((r.repairs3 / r.replacement!) * 100)}% of replacement: plan to replace
-                          </span>
-                        )}
                       </td>
                     </tr>
                   ))}
@@ -150,9 +145,6 @@ export default async function CapitalPage() {
                 {totals.estimated} unit{totals.estimated === 1 ? " has" : "s have"} no price paid entered, so book value uses the approved original estimate when available, otherwise replacement cost. Add the price paid on the unit&apos;s page.
               </p>
             )}
-            <p className="mt-3 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">
-              <strong>Repair-or-replace flag:</strong> a unit in the last third of its life whose billed work over three years passes 30% of its replacement cost is marked, so the replacement can be planned before the next repair.
-            </p>
             <p className="mt-2 text-xs text-slate-500">
               These are planning figures on a straight-line basis. They are not tax depreciation; your accountant decides how equipment is treated for tax.
             </p>

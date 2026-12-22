@@ -1,6 +1,5 @@
 "use client";
 
-import { DraftCheck } from "./draft-check";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { discardBillFile, discardInbound, dropDraft, readBills, readInbound, saveBill, updateDraft, type BillRow } from "@/app/actions/invoice-upload";
@@ -367,9 +366,6 @@ export function InvoiceBulk({
                   )}
                 </div>
                 <Items items={l.items} total={l.amount} assets={assets} rooms={rooms} onChange={(items) => edit(l.key, { items })} />
-                {(l.attachTo || l.items.some(i=>i.assetId || i.assetIds?.length)) && (
-                  <DraftCheck key={JSON.stringify([l.items,l.amount,l.attachTo])} items={JSON.stringify(l.items)} job={l.attachTo} total={l.amount} />
-                )}
                 {l.error && (
                   <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
                     {l.error}

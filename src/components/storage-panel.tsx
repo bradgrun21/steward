@@ -8,6 +8,7 @@ import { ActionForm, Submit } from "./action-form";
 import { GroupSummary } from "./nested-list";
 import { Icon } from "./icon";
 import { PinPicker } from "./pin-picker";
+import { StorageSupplies } from "./storage-supplies";
 import { useBackLayer } from "./workspace-back";
 import type { storageMapData } from "@/lib/storage-pins";
 import type { Building } from "@/lib/inventory";
@@ -82,32 +83,6 @@ export function StoragePanel(props: StorageProps & { locationId: string }) {
   return <StorageList {...props} />;
 }
 
-function Supplies({ place }: { place: Place }) {
-  const [all, setAll] = useState(false);
-  if (!place.contents.length) return <p className="text-sm text-slate-600">No items yet.</p>;
-  return <>
-    <ul className="divide-y divide-slate-100 text-sm">
-      {(all ? place.contents : place.contents.slice(0, 3)).map(item => (
-        <li key={item.id}>
-          <Link href={`/inventory?storage=${place.id}&item=${item.id}`} prefetch={false}
-            className="flex min-h-11 items-center justify-between gap-3 py-2.5 hover:text-brand">
-            <span className="min-w-0 wrap-anywhere font-medium">{item.name}</span>
-            <span className="max-w-[40%] shrink-0 text-right text-xs text-slate-600">
-              {item.spots.map(({ spot, count }, i) => <span key={i} className="block wrap-anywhere">
-                {spot && <span className="block">{spot}</span>}
-                <span className="text-sm font-semibold text-brand-dark">{count}</span>
-              </span>)}
-            </span>
-          </Link>
-        </li>
-      ))}
-    </ul>
-    {place.contents.length > 3 && <button type="button" aria-expanded={all} className="st-link min-h-11" onClick={() => setAll(!all)}>
-      {all ? "Show fewer" : `Show all ${place.contents.length} items`}
-    </button>}
-  </>;
-}
-
 function StorageList({ places, locationId, reviewer, buildings, mapData, picker, onAdded }: StorageProps & {
   locationId: string; buildings?: Building[]; picker?: ReactNode; onAdded?: () => void;
 }) {
@@ -145,14 +120,11 @@ function StorageList({ places, locationId, reviewer, buildings, mapData, picker,
           <Icon name="camera" className="size-[18px]" /> Scan
         </Link> : undefined} />
       <div className="st-contents bg-white px-3 pb-3 text-sm sm:px-5">
-        {p.approved ? <>
-          <div className="flex flex-wrap items-center justify-between gap-x-3 border-b border-slate-100">
-            <Link href={"/inventory?storage=" + p.id} className="st-link inline-flex min-h-11 items-center">View or add supplies</Link>
-            {mapData?.pins[p.id] && <Link href={"/map?type=storage&place=" + p.id} className="st-link inline-flex min-h-11 items-center">Show on map</Link>}
-          </div>
-          <Supplies place={p} />
-          {reviewer && mapData && <div className="mt-2"><StoragePinEditor place={p} data={mapData} /></div>}
-        </> : reviewer ? (
+        {p.approved ? (
+          <StorageSupplies place={p} mapped={!!mapData?.pins[p.id]}>
+            {reviewer && mapData && <div className="mt-2"><StoragePinEditor place={p} data={mapData} /></div>}
+          </StorageSupplies>
+        ) : reviewer ? (
           <div className="flex flex-wrap gap-2 pt-3">
             <button className={button} onClick={() => send(p.id, "approve")}>Approve</button>
             <button className={button} onClick={() => send(p.id, "reject")}>Reject</button>

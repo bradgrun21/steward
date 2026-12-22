@@ -5,7 +5,7 @@ import { dayPlan, reviewOn } from "./cleaning";
 import { cleanArea, middle } from "./areas";
 import { ACTIVE_STATUSES } from "./constants";
 import { dueLabel, formatDate } from "./dates";
-import { snapshot } from "./repair";
+import { healthSummary } from "./unit-health";
 import { fleetRecords } from "./unit-records";
 import { dollars } from "./money";
 import { cleaningSpot, dueSpot, legends, type Spot, type Layer } from "./map-layer";
@@ -110,7 +110,7 @@ export async function mapData({ org, hidden }: Session, layer: Layer, today: str
     const base = { id: u.id, name: u.name, x: u.pinX!, y: u.pinY!, map: u.pinMapId! };
     const links = [{ label: "Equipment", href: "/assets/" + u.id }];
     if (records) {
-      const h = snapshot(u, records.get(u.id) ?? [], today);
+      const h = healthSummary(u, records.get(u.id) ?? [], today);
       const work = jobs.filter((j) => j.unit === u.id);
       const tone = legends.health.indexOf(h.band);
       spots.push({
@@ -121,8 +121,8 @@ export async function mapData({ org, hidden }: Session, layer: Layer, today: str
         facts: [
           h.loss ? "Largest factor · " + h.loss : "",
           h.age === null ? "Age unknown" : h.age.toFixed(1) + " years old",
-          "Confirmed repairs · " + dollars(h.prior),
-          "Replacement · " + (h.replacement ? dollars(h.replacement) : "Unknown"),
+          "Confirmed repairs · " + dollars(h.repairCents),
+          "Replacement · " + (u.replacementCost ? dollars(u.replacementCost * 100) : "Unknown"),
           work.length + (work.length === 1 ? " open work order" : " open work orders"),
           h.pending ? h.pending + " records need review" : "",
         ].filter(Boolean),
