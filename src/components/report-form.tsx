@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { submitReport } from "@/app/actions/public";
 import type { LocationOption } from "@/lib/queries";
 import { ActionForm, Submit } from "./action-form";
@@ -6,17 +7,20 @@ import { PhotoInput } from "./photo-input";
 import { SmsConsent } from "./sms-consent";
 import { Card, Field, inputClass } from "./ui";
 import { LocationOptions } from "./location-options";
+import { Icon } from "./icon";
 
 export function ReportForm({
   orgName,
   orgSlug,
   locations,
   asset,
+  guides,
 }: {
   orgName: string;
   orgSlug: string;
   locations: LocationOption[];
   asset?: { code: string; name: string; location?: string };
+  guides?: string;
 }) {
   return (
     <main className="mx-auto w-full max-w-lg px-4 py-8">
@@ -29,6 +33,13 @@ export function ReportForm({
             <div className="rounded-lg bg-brand-soft px-3 py-2 text-sm">
               <p className="font-semibold text-brand-dark">{asset.name}</p>
               {asset.location && <p className="text-slate-600">{asset.location}</p>}
+              {guides && (
+                <Link href={guides} prefetch={false} className="mt-2 flex min-h-12 items-center gap-3 rounded-lg bg-brand px-3 py-2 text-white hover:bg-brand-dark">
+                  <Icon name="list" />
+                  <span><strong className="block">Equipment guides</strong>Troubleshoot or teach Steward</span>
+                  <Icon name="down" className="ml-auto size-4 -rotate-90" />
+                </Link>
+              )}
               <input type="hidden" name="assetCode" value={asset.code} />
             </div>
           )}

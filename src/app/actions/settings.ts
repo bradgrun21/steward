@@ -48,6 +48,10 @@ export async function deleteLocation(id: string, _prev: ActionState): Promise<Ac
   const [record] = await db.select({ id: schema.inventoryEntries.id }).from(schema.inventoryEntries)
     .where(and(eq(schema.inventoryEntries.orgId, org.id), eq(schema.inventoryEntries.buildingId, id))).limit(1);
   if (record) return { error: "This building has inventory history and cannot be removed." };
+  const guides = schema.facilityGuides;
+  const [guide] = await db.select({ id: guides.id }).from(guides)
+    .where(and(eq(guides.orgId, org.id), eq(guides.locationId, id))).limit(1);
+  if (guide) return { error: "This location has guide history and cannot be removed." };
   await db.delete(locations).where(and(eq(locations.id, id), eq(locations.orgId, org.id)));
   revalidatePath("/", "layout");
   return { ok: "Removed" };

@@ -1,3 +1,4 @@
+import { GuidePanel } from "@/components/guide-panel";
 import { StoragePanel } from "@/components/storage-panel";
 import { inventoryScope } from "@/lib/inventory";
 import { listItems, storageList, verifiedInventory } from "@/lib/inventory-data";
@@ -107,6 +108,7 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
       />
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-6 lg:col-span-2">
+          {inventory && <GuidePanel scope={inventory} type="location" id={id} />}
           {inventory && scoped && <StoragePanel key={id} locationId={id} places={storage} reviewer={inventory.reviewer} />}
           {CAPTURE_KINDS.filter((k) => k.home === "location").map((kind) => {
             const list = notes.filter((n) => n.kind === kind.id);

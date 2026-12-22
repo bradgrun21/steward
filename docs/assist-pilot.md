@@ -126,3 +126,30 @@ Exact duplicate checks cover names and storage spots, not alternate spellings.
 Validate on iPhone with a camera scan, voice correction, a second item in the
 same room, a reload before submission, and camera denial. To test without
 adding records, discard the draft and remove any remaining rows before leaving.
+
+## Room and equipment guides
+
+Migration 0052 adds facility_guides. Guide access uses the verified inventory pilot organization,
+account list, visible Locations and Equipment tabs and configured building roots. The inventory
+reviewer list controls publication. STEWARD_TEACH_ENABLED and the existing Anthropic key enable
+optional text organization. Manual teaching, approval, guide search and playback work with AI disabled.
+
+Open Assist → Guides or use Teach Steward on an eligible room or equipment page. Equipment must
+be active and have an assigned location. Reviewers can find unassigned records under Needs a location
+in the teaching picker. The existing public equipment QR page keeps its reporting form. Signed-in
+eligible staff also get a shortcut to the unit's guides. A building includes its rooms and equipment.
+A room includes its own guides and the equipment assigned directly to it.
+
+- Teach by typing or using short browser speech recognition turns. The browser or operating system
+  may process audio using its own speech services. This feature sends no audio to Steward or Anthropic.
+  Organize with AI sends the note and guide type to Anthropic. Keep sensitive data out of notes.
+  Only phrases from the transcript can become steps. Check the order, boundaries and warnings in preview.
+- Unsubmitted drafts use per-account, per-target session storage with an eight-hour recovery window.
+  Submitted guides contain structured text and authorship. Pending submissions are visible to their
+  author and designated reviewers. Staff search and guided playback use approved versions only.
+  Reviewers can explicitly publish a preview. Approved changes archive the previous version.
+- Guide me reads the approved steps on demand. Tap the microphone for one navigation command.
+  Stop and get help can prefill a new work order if the user has access. The user reviews and submits
+  the existing form. The walkthrough itself never dispatches work or records a resolution.
+- Physical phone checks should include microphone denial, keyboard dictation, short pauses, replay,
+  switching tabs, escalation from an intermediate step and scanning a QR label while signed out.

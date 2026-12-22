@@ -1,5 +1,7 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   date,
   doublePrecision,
   index,
@@ -1213,3 +1215,25 @@ export const inventoryEntries = pgTable("inventory_entries", {
   reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("inventory_scope_idx").on(t.orgId, t.buildingId, t.state)]);
+
+// Each proposal is a separate version. A new approval archives its predecessor
+// without overwriting the original steps or who approved them.
+export const facilityGuides = pgTable("facility_guides", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  locationId: uuid("location_id").references(() => locations.id, { onDelete: "restrict" }),
+  assetId: uuid("asset_id").references(() => assets.id, { onDelete: "restrict" }),
+  draft: jsonb("draft").$type<import("../lib/guides").GuideDraft>().notNull(),
+  state: text("state", { enum: ["pending", "approved", "rejected", "archived"] }).notNull().default("pending"),
+  replaces: uuid("replaces").references((): AnyPgColumn => facilityGuides.id),
+  proposedBy: uuid("proposed_by").notNull().references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  reviewedBy: uuid("reviewed_by").references(() => users.id),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  archivedBy: uuid("archived_by").references(() => users.id),
+  archivedAt: timestamp("archived_at", { withTimezone: true }),
+}, t => [
+  check("facility_guides_one_target", sql`(${t.locationId} IS NULL) <> (${t.assetId} IS NULL)`),
+  index("facility_guides_location_idx").on(t.orgId, t.locationId, t.state),
+  index("facility_guides_asset_idx").on(t.orgId, t.assetId, t.state),
+]);
