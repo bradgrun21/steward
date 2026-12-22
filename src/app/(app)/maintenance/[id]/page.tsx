@@ -98,7 +98,6 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
       </Card>
       <div className="mt-6">
         <FocusCard
-          target="task"
           id={task.id}
           items={current}
           timezone={org.timezone}

@@ -16,12 +16,14 @@ export function PinPicker({
   maps,
   initial,
   open = false,
-  storageActions,
+  storage = false,
+  saveAction,
 }: {
   maps: MapChoice[];
   initial?: { pinMapId: string | null; pinX: number | null; pinY: number | null };
   open?: boolean;
-  storageActions?: React.ReactNode;
+  storage?: boolean;
+  saveAction?: React.ReactNode;
 }) {
   const start: Spot | null =
     initial?.pinMapId && initial.pinX !== null && initial.pinY !== null && maps.some((m) => m.id === initial.pinMapId)
@@ -68,7 +70,7 @@ export function PinPicker({
             <span
               data-pin
               style={{ left: `${here.x * 100}%`, top: `${here.y * 100}%` }}
-              className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 ${pinClass(false, false, false, !!storageActions)}`}
+              className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 ${pinClass(false, false, false, storage)}`}
             >
               •
             </span>
@@ -76,16 +78,16 @@ export function PinPicker({
         </button>
         </ZoomBox>
         <p className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-          <span>{here ? "Tap again to move the pin." : storageActions ? "Tap the storage location." : "Tap the spot where the work is."}</span>
-          {spot && (!storageActions || here) && (
+          <span>{here ? "Tap again to move the pin." : storage ? "Tap the storage location." : "Tap the spot where the work is."}</span>
+          {spot && (!saveAction || here) && (
             <button type="button" onClick={() => setSpot(null)} className="font-medium text-red-700 hover:underline">
               Remove pin
             </button>
           )}
         </p>
-        {storageActions && (here || (start && !spot) ? <>
+        {saveAction && (here || (start && !spot) ? <>
           {start && !spot && <p className="text-sm text-red-700">Save to remove this pin.</p>}
-          {storageActions}
+          {saveAction}
         </> : null)}
       </div>
     </details>

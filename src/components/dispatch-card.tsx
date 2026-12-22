@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { dispatchAction, recallDispatch } from "@/app/actions/vendors";
+import { remindNow } from "@/app/actions/focus";
 import type { Organization, Vendor, WorkOrder } from "@/db/schema";
 import { formatSchedule } from "@/lib/dates";
 import { vendorLink, vendorMessage, type VendorMatch } from "@/lib/dispatch";
@@ -89,6 +90,13 @@ export function DispatchCard({
                 )}
               </div>
             </div>
+          )}
+          {link && !closed && (
+            <ActionForm action={remindNow.bind(null, wo.id)}>
+              <Submit variant="secondary" confirm={`Send ${vendor.name} the summary and focus items now?`}>
+                Send summary to vendor now
+              </Submit>
+            </ActionForm>
           )}
           {!closed && (
             <ActionForm action={recallDispatch.bind(null, wo.id)}>

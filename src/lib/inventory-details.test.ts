@@ -100,11 +100,31 @@ test("inventory details respect stock, usage, photo and access boundaries", asyn
     assert.equal(stockSummary({ ...saved, quantity: null }), "3 packs counted");
     assert.equal(stockSummary({ ...saved, quantity: null, extraStock: [] }), "Not counted");
     const places = storageContents(await storageList(db, staff), await listItems(db, staff));
-    assert.deepEqual(places.find(p => p.id === cabinet)?.contents, ["AA batteries · Bin A · 0 packs"]);
-    assert.deepEqual(places.find(p => p.id === closet)?.contents, ["AA batteries · Shelf 1 · 3 packs"]);
+    assert.deepEqual(places.find(p => p.id === cabinet)?.contents, [
+      { id: created.id, name: "AA batteries", spots: [{ spot: "Bin A", count: "0 packs" }] },
+    ]);
+    assert.deepEqual(places.find(p => p.id === closet)?.contents, [
+      { id: created.id, name: "AA batteries", spots: [{ spot: "Shelf 1", count: "3 packs" }] },
+    ]);
     assert.deepEqual(places.find(p => p.id === pendingPlace)?.contents, []);
     assert.equal((await saveInventory(db, manager, { ...item, ...extra, extraStock: [], name: " aa  BATTERIES " })).ok, false);
     assert.equal((await saveInventory(db, manager, { ...item, spot: "Bin B" })).ok, false);
+  });
+
+  await t.test("storage groups shelves by item ID and excludes mismatched buildings", async () => {
+    const saved = await current();
+    const secondId = randomUUID();
+    const places = storageContents(await storageList(db, staff), [
+      { ...saved, extraStock: [
+        extra, { ...primary, spot: "Bin B", quantity: 2 },
+        { ...primary, buildingId: south, spot: "Wrong building", quantity: 8 },
+      ] },
+      { ...saved, id: secondId, spot: "Cabinet", quantity: null, extraStock: [] },
+    ]);
+    assert.deepEqual(places.find(p => p.id === cabinet)?.contents, [
+      { id: created.id, name: "AA batteries", spots: [{ spot: "Bin A", count: "0 packs" }, { spot: "Bin B", count: "2 packs" }] },
+      { id: secondId, name: "AA batteries", spots: [{ spot: "", count: "Not counted" }] },
+    ]);
   });
 
   await t.test("restricted views cannot remove stock or usage hidden in another building", async () => {

@@ -34,17 +34,20 @@ test("Ask Steward finds approved storage and supplies in the correct room and ke
       { ...place, id: empty, name: "AV rack", normalized: "av rack" },
       { ...place, locationId: other, name: "Hidden rack", normalized: "hidden rack" },
     ]);
-    const aaId = randomUUID();
+    const aaId = randomUUID(), aaaId = randomUUID();
     const record = { orgId, proposedBy: userId, state: "approved" as const, reviewedBy: userId,
       buildingId: root, storageId: cabinet, category: "Batteries", spot: "Shelf 2" };
     await db.insert(schema.inventoryEntries).values([
-      { ...record, id: aaId, name: "AA batteries" }, { ...record, name: "AAA batteries" },
+      { ...record, id: aaId, name: "AA batteries" }, { ...record, id: aaaId, name: "AAA batteries" },
       { ...record, name: "AA batteries", storageId: pending },
       { ...record, name: "AA batteries", state: "pending", reviewedBy: null },
       { ...record, name: "Jumbo toilet tissue", category: "Cleaning", storageId: null, spot: "Hall" },
     ]);
     const directory = storageContents(await storageList(db, scope), await listItems(db, scope));
-    assert.deepEqual(directory.find(p => p.id === cabinet)?.contents, ["AA batteries · Shelf 2", "AAA batteries · Shelf 2"]);
+    assert.deepEqual(directory.find(p => p.id === cabinet)?.contents, [
+      { id: aaId, name: "AA batteries", spots: [{ spot: "Shelf 2", count: "Not counted" }] },
+      { id: aaaId, name: "AAA batteries", spots: [{ spot: "Shelf 2", count: "Not counted" }] },
+    ]);
     assert.deepEqual(directory.find(p => p.id === pending)?.contents, []);
     assert.deepEqual(directory.find(p => p.id === empty)?.contents, []);
     const ask = (path: string, text = "") => searchRecords(db, null, scope, text, path);

@@ -4,7 +4,6 @@ import { repairData } from "@/lib/repair-data";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
-import { remindNow } from "@/app/actions/focus";
 import { setPin } from "@/app/actions/maps";
 import { addComment, updateWorkOrder } from "@/app/actions/work-orders";
 import { ActionForm, Submit } from "@/components/action-form";
@@ -16,7 +15,8 @@ import { DispatchCard } from "@/components/dispatch-card";
 import { prettyPhone } from "@/lib/inbox";
 import { techsFor } from "@/lib/job-techs";
 import { DocumentsCard } from "@/components/documents-card";
-import { FocusCard } from "@/components/focus-card";
+import { FocusList } from "@/components/focus-card";
+import { WorkOrderFocus } from "@/components/work-order-focus";
 import { reporterToText } from "@/lib/done-text";
 import { SuggestionList, openSuggestions } from "@/components/suggestion-list";
 import { VisitCard } from "@/components/visit-card";
@@ -131,6 +131,23 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
             <span className="mr-2 font-mono text-lg font-normal text-slate-400">#{wo.number}</span>
             {wo.title}
           </>
+        }
+        action={
+          <WorkOrderFocus
+            key={wo.id}
+            id={wo.id}
+            number={wo.number}
+            title={wo.title}
+            total={focus.length}
+            remaining={focus.filter(f => !f.done).length}
+            maps={maps}
+            hint={vendor && wo.vendorToken
+              ? `${vendor.name} can see these notes and photos on the job link${active && wo.reminderDays !== null && !wo.reminderSentAt ? " and in the reminder email" : ""}.`
+              : "Vendors can see notes and photos when you share this job."}
+            context={!active ? "Adding an item won’t reopen this order." : waitingOn ? "This item stays on this order, separate from the recurring visit." : undefined}
+          >
+            <FocusList items={focus} timezone={org.timezone} maps={maps} />
+          </WorkOrderFocus>
         }
         subtitle={
           <span className="flex flex-wrap items-center gap-2">
@@ -271,36 +288,9 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               </details>
               <Submit>Save changes</Submit>
             </ActionForm>
+            {active && !waitingOn && !wo.pmTaskId && <VisitCard workOrderId={wo.id} tasks={visitTasks} waiting={null} />}
           </Card>
           {waitingOn && <VisitCard workOrderId={wo.id} tasks={visitTasks} waiting={{ task: waitingOn.task, done: waitingOn.focus.done }} />}
-
-          {/* a request waiting on a visit is itself a focus item there, so its own list only shows if it has one */}
-          {((active && !waitingOn) || focus.length > 0) && (
-            <details open={focus.length > 0} className="st-tree st-branch">
-              <GroupSummary icon="work" title="Checklist and visit options" count={focus.length || undefined} />
-              <FocusCard
-                target="workOrder"
-                id={wo.id}
-                items={focus}
-                timezone={org.timezone}
-                maps={maps}
-                hint={
-                  vendor
-                    ? `${vendor.name} sees these, with photos, on their job link${wo.reminderDays !== null && !wo.reminderSentAt ? " and in the reminder email" : ""}.`
-                    : "Things to make sure get done on this job. A vendor sees them once the work order is sent."
-                }
-              >
-                {vendor && wo.vendorToken && active && (
-                  <ActionForm action={remindNow.bind(null, wo.id)} className="mt-3 border-t border-slate-100 pt-3">
-                    <Submit variant="secondary" confirm={`Send ${vendor.name} the summary and focus items now?`}>
-                      Send summary to vendor now
-                    </Submit>
-                  </ActionForm>
-                )}
-                {active && !waitingOn && !wo.pmTaskId && <VisitCard workOrderId={wo.id} tasks={visitTasks} waiting={null} />}
-              </FocusCard>
-            </details>
-          )}
 
           {techs.length > 0 && (
             <Card className="p-5">

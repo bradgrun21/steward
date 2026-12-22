@@ -337,7 +337,7 @@
 }
 @media (width < 42rem) {
   .st-heading .st-menu > div { right: auto; left: 0; }
-  .st-heading > div > div:has(.st-menu) { width: 100%; justify-content: flex-start; }
+  .st-heading > div > div:has(.st-menu, [data-focus-actions]) { width: 100%; justify-content: flex-start; }
 }
 .steward-shell .st-tool-groups h3 { color: #45615a; font-weight: 650; }
 .st-main [data-task] { overflow-wrap: anywhere; }

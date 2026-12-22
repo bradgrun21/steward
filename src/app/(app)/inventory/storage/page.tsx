@@ -25,8 +25,7 @@ export default async function StoragePage({ searchParams }: { searchParams: Prom
   const rooms = locations.filter(l => l.room).sort((a, b) => a.room.localeCompare(b.room, undefined, { numeric: true }));
   return <>
     <PageHeader grouped title="Storage locations" back={{ href: "/inventory", label: "Inventory" }}
-      action={mapData && <Link href="/map?type=storage" className="st-link">Storage map</Link>}
-      subtitle="Find a closet, cabinet or rack and see what’s inside." />
+      action={mapData && <Link href="/map?type=storage" className="st-link">Storage map</Link>} />
     <StorageDirectory key={selected?.id || "all"} buildings={scope.buildings} rooms={rooms}
       building={selected?.buildingId} room={selected?.room ? selected.id : undefined}
       mapData={mapData} places={storageContents(places, items)} reviewer={scope.reviewer} />

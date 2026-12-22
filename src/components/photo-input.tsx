@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 // Phone photos are often 5-12 MB. Shrink them in the browser before upload so
 // reporting a problem works on a weak signal.
@@ -21,10 +21,13 @@ export async function shrink(file: File, maxSide = 1600): Promise<File> {
   }
 }
 
-export function PhotoInput({ name, multiple = true, label = "Add photos" }: { name: string; multiple?: boolean; label?: string }) {
+export function PhotoInput({ name, multiple = true, label = "Add photos", onPreparingChange }: {
+  name: string; multiple?: boolean; label?: string; onPreparingChange?: (busy: boolean) => void;
+}) {
   const ref = useRef<HTMLInputElement>(null);
   const [previews, setPreviews] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  useEffect(() => () => previews.forEach(URL.revokeObjectURL), [previews]);
 
   async function onChange() {
     const input = ref.current;
@@ -33,12 +36,19 @@ export function PhotoInput({ name, multiple = true, label = "Add photos" }: { na
       return;
     }
     setBusy(true);
-    const dt = new DataTransfer();
-    for (const f of Array.from(input.files).slice(0, 4)) dt.items.add(await shrink(f));
-    input.files = dt.files;
-    previews.forEach(URL.revokeObjectURL);
-    setPreviews(Array.from(dt.files, (f) => URL.createObjectURL(f)));
-    setBusy(false);
+    onPreparingChange?.(true);
+    try {
+      const dt = new DataTransfer();
+      for (const f of Array.from(input.files).slice(0, 4)) dt.items.add(await shrink(f));
+      if (ref.current !== input) return;
+      input.files = dt.files;
+      setPreviews(Array.from(dt.files, (f) => URL.createObjectURL(f)));
+    } finally {
+      if (ref.current === input) {
+        setBusy(false);
+        onPreparingChange?.(false);
+      }
+    }
   }
 
   return (
@@ -55,6 +65,7 @@ export function PhotoInput({ name, multiple = true, label = "Add photos" }: { na
           name={name}
           accept="image/jpeg,image/png,image/webp"
           multiple={multiple}
+          disabled={busy && !!onPreparingChange}
           onChange={onChange}
           className="sr-only"
         />

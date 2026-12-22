@@ -226,20 +226,24 @@ export async function storageList(db: DB, s: Scope, allowed?: StorageLocation[])
 export type StoragePlace = Awaited<ReturnType<typeof storageList>>[number];
 
 export function storageContents(places: StoragePlace[], items: Awaited<ReturnType<typeof listItems>>) {
-  const contents = new Map<string, string[]>();
-  const approved = new Map(places.filter(p => p.approved).map(p => [p.id, p]));
+  // Count a supply once per closet, even when it has stock on several shelves.
+  type Supply = { id: string; name: string; spots: { spot: string; count: string }[] };
+  const approved = new Map(places.filter(p => p.approved).map(p => [p.id, { place: p, supplies: new Map<string, Supply>() }]));
   for (const item of items) {
     if (item.state !== "approved") continue;
     for (const row of stockRows(item)) {
-      const place = row.storageId && approved.get(row.storageId);
-      if (!place || row.buildingId !== place.buildingId) continue;
-      const entries = contents.get(place.id) ?? [];
-      entries.push([item.name, row.spot === place.name ? "" : row.spot,
-        row.quantity === null ? "" : countLabel(row.quantity, item.unit)].filter(Boolean).join(" · "));
-      contents.set(place.id, entries);
+      const group = row.storageId && approved.get(row.storageId);
+      if (!group || row.buildingId !== group.place.buildingId) continue;
+      const { supplies, place } = group;
+      let supply = supplies.get(item.id);
+      if (!supply) {
+        supply = { id: item.id, name: item.name, spots: [] };
+        supplies.set(item.id, supply);
+      }
+      supply.spots.push({ spot: row.spot === place.name ? "" : row.spot, count: countLabel(row.quantity, item.unit) });
     }
   }
-  return places.map(p => ({ ...p, contents: contents.get(p.id) ?? [] }));
+  return places.map(p => ({ ...p, contents: Array.from(approved.get(p.id)?.supplies.values() ?? []) }));
 }
 
 export async function suggestPlace(db: DB, s: Scope, locationId: string, input: unknown) {
