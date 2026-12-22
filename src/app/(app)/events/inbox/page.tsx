@@ -1,3 +1,4 @@
+import {option} from "@/lib/event-series";
 import Link from "next/link";
 import { and, eq, asc } from "drizzle-orm";
 import { requireAdmin } from "@/lib/auth";
@@ -22,7 +23,7 @@ export default async function Inbox() {
     schedule(org.id, db)
   ]);
   const fmt = (date: Date) => formatDateTime(date, org.timezone);
-  const options = events.map(e => ({ id: e.id, label: [e.title, fmt(e.startsAt), e.location].filter(Boolean).join(" · ") }));
+  const options = events.map(e=>option(e,org.timezone));
   return <div className="mx-auto max-w-2xl space-y-4">
     <Link className="st-link" href="/events">‹ Events</Link>
     <header className="st-group-header"><h1>Event inbox</h1>

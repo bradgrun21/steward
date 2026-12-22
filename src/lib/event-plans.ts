@@ -27,7 +27,7 @@ export async function schedule(orgId: string, database?: DB) {
     const list = tasksByPlan.get(plan.id) ?? [];
     for (const id of plan.details.sharedTasks ?? []) {
       const task = taskById.get(id);
-      if (task) list.push(task);
+      if (task && !list.includes(task)) list.push(task);
     }
     tasksByPlan.set(plan.id, list);
   }

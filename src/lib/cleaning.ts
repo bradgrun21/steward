@@ -1,3 +1,4 @@
+import { extendSeries } from "./event-series";
 import { scheduledBody } from "./scheduled-delivery";
 import { cleaningText } from "./scheduled-sms";
 import { deliverMail, deliverText, emailSlot, fillLinks } from "./scheduled-outbox";
@@ -160,6 +161,7 @@ export async function syncCalendar(org: Pick<Organization, "id" | "timezone" | "
   // gone from the calendar: gone from here
   const dropped = old.filter((e) => !seen.has(e.key)).map((e) => e.id);
   if (dropped.length) await db.delete(calendarEvents).where(and(eq(calendarEvents.orgId, org.id), eq(calendarEvents.manual, false), inArray(calendarEvents.id, dropped)));
+  await extendSeries(db,org.id,org.timezone);
   await saveSettings(org.id, (s) => ({ ...s, syncedAt: new Date().toISOString(), syncError: null }));
   return { ok: true, events: seen.size, withRooms, toCheck };
 }

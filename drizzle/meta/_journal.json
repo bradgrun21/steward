@@ -428,6 +428,13 @@
       "when": 1797960178415,
       "tag": "0060_event_messages",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1797960178416,
+      "tag": "0061_event_series",
+      "breakpoints": true
     }
   ]
 }

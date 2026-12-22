@@ -12,6 +12,7 @@ import { briefInput, generateBrief } from "@/lib/event-brief";
 import { aiConfigured } from "@/lib/nameplate";
 import { alertVersion } from "@/lib/event-alerts";
 import { toE164, smsConfigured } from "@/lib/sms";
+import { SeriesError,distribute,taskPayload,seriesId } from "@/lib/event-series";
 import { schedule, snapshot } from "@/lib/event-plans";
 import { saveManual } from "@/lib/manual-events";
 import { str, type ActionState } from "@/lib/form";
@@ -35,8 +36,12 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
     const e=data.current.get(key), plan=data.byKey.get(key);
     if(!e || (id!==e.id && id!==plan?.id)) return {error:stale};
     const jobs=data.tasksByPlan.get(plan?.id??"")??[], a=schema.asanaItems;
-    const rows=jobs.length ? await db.select().from(a).where(and(eq(a.orgId,orgId),inArray(a.taskId,jobs.map(t=>t.id)))) : [];
-    const input=briefInput(e,org.timezone,plan?.details??{},jobs,rows.map(r=>({task:r.taskId,notes:r.data.notes})),plan?.id);
+    const rows=jobs.length ? await db.select().from(a).where(and(eq(a.orgId,orgId),inArray(a.taskId,jobs.map(t=>t.copiedFrom??t.id)))) : [];
+    const sources=jobs.flatMap(j=>{
+      const source=rows.find(r=>r.taskId===(j.copiedFrom??j.id));
+      return source?[{task:j.id,notes:source.data.notes}]:[];
+    });
+    const input=briefInput(e,org.timezone,plan?.details??{},jobs,sources,plan?.id);
     if(input.hash!==str(fd,"hash")) return {error:stale};
     const diagrams=(plan?.details.files??[]).filter(f=>fd.getAll("diagram").includes(f.storedName));
     try { generated=await generateBrief(orgId,input,diagrams); }
@@ -85,7 +90,30 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
       }
       if (!event) throw new Invalid(stale);
       const values = { title, assignedToId, due: due || null, teardown: str(fd, "phase") === "teardown" };
+      const spread=(payload:import("@/db/schema").SeriesPayload)=>distribute(tx,event,org.timezone,fd,payload);
       switch (op) {
+        case "stopRule": {
+          if(!valid(ref)||user.role!=="admin") throw new Invalid(stale);
+          const r=schema.eventRules;
+          await tx.delete(r).where(and(eq(r.id,ref),eq(r.orgId,orgId),eq(r.series,seriesId(event))));
+          break;
+        }
+        case "spread":{
+          if(!valid(ref))throw new Invalid(stale);
+          const [task]=await tx.select().from(t).where(and(eq(t.orgId,orgId),eq(t.planId,plan.id),eq(t.id,ref)));
+          if(!task)throw new Invalid(stale);
+          await spread(taskPayload(task,event,org.timezone,fd));break;
+        }
+        case "spreadNote":{
+          const note=d.notes?.find(n=>n.id===ref);
+          if(!note)throw new Invalid(stale);
+          await spread({kind:"note",note});break;
+        }
+        case "spreadFile":{
+          const file=d.files?.find(f=>f.storedName===ref);
+          if(!file)throw new Invalid(stale);
+          await spread({kind:"file",file});break;
+        }
         case "brief":
           if(!brief) throw new Invalid(stale);
           d.brief=brief; break;
@@ -108,17 +136,20 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
         }
         case "contact":
           if(d.phone!==str(fd,"phone",50) || d.contact!==str(fd,"contact",120)) delete d.alerts;
-          d.contact = str(fd, "contact", 120); d.phone = str(fd, "phone", 50); d.campus = str(fd, "campus", 100); break;
+          d.contact = str(fd, "contact", 120); d.phone = str(fd, "phone", 50); d.campus = str(fd, "campus", 100);
+          if(d.contact||d.phone) await spread({kind:"contact",name:d.contact,phone:d.phone}); break;
         case "note": {
           const text = str(fd, "text");
           if (!text) throw new Invalid("Add a note first.");
-          d.notes = [{ id: randomUUID(), text, by: user.name, at: new Date().toISOString() }, ...d.notes ?? []]; break;
+          d.notes = [{ id: randomUUID(), text, by: user.name, at: new Date().toISOString() }, ...d.notes ?? []]; await spread({kind:"note",note:d.notes[0]}); break;
         }
         case "file":
           if (!upload) throw new Invalid("Choose a file.");
-          d.files = [...d.files ?? [], { filename: upload.filename, storedName: upload.storedName }]; break;
-        case "task":
-          await tx.insert(t).values({ ...values, orgId, planId: plan.id }); break;
+          d.files = [...d.files ?? [], { filename: upload.filename, storedName: upload.storedName }]; await spread({kind:"file",file:d.files.at(-1)!});break;
+        case "task": {
+          const [task]=await tx.insert(t).values({ ...values, orgId, planId: plan.id }).returning();
+          await spread(taskPayload(task,event,org.timezone,fd)); break;
+        }
         case "share": {
           if (!valid(ref)) throw new Invalid("Choose a task.");
           const [other] = await tx.select().from(t).where(and(eq(t.orgId, orgId), eq(t.id, ref)));
@@ -128,7 +159,7 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
         case "unshare": d.sharedTasks = d.sharedTasks?.filter(x => x !== ref); break;
         case "edit": case "done": case "remove": {
           if (!valid(ref)) throw new Invalid(stale);
-          const ownTask = and(eq(t.orgId, orgId), eq(t.id, ref), eq(t.planId, plan.id));
+          const ownTask = and(eq(t.orgId, orgId), eq(t.id, ref), op==="done"&&d.sharedTasks?.includes(ref)?undefined:eq(t.planId, plan.id));
           if (op === "remove") {
             if (user.role !== "admin") throw new Invalid("Only admins can remove tasks.");
             await tx.delete(t).where(ownTask);
@@ -148,7 +179,7 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
             ]);
             order = created.id;
           } else if (!valid(ref) || !(await tx.$count(w, and(eq(w.orgId, orgId), eq(w.id, ref))))) throw new Invalid("Choose a work order.");
-          d.orders = [...new Set([...(d.orders ?? []), order])]; break;
+          d.orders = [...new Set([...(d.orders ?? []), order])]; await spread({kind:"order",id:order}); break;
         }
         default: throw new Invalid("Unknown event action.");
       }
@@ -157,7 +188,7 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
     });
   } catch (error) {
     if (upload) await removeStored(orgId, upload.storedName);
-    if (error instanceof Invalid) return { error: error.message };
+    if (error instanceof Invalid||error instanceof SeriesError) return { error: error.message };
     throw error;
   }
   revalidatePath("/events", "layout");
@@ -170,6 +201,7 @@ export async function saveManualEvent(id: string | null, _: ActionState, fd: For
   const { org } = await requireTab("calendar");
   if (id !== null && !valid(id)) return { error: stale };
   const result = await saveManual(await getDb(), org, id, {
+    count:Number(str(fd,"count")||1),interval:Number(str(fd,"interval"))||7,
     title: str(fd, "title", 200), date: str(fd, "date"), start: str(fd, "start"), end: str(fd, "end"),
     overnight: fd.has("overnight"), allDay: fd.has("allDay"), campus: str(fd, "campus", 100),
     location: str(fd, "location", 200), description: str(fd, "description"),

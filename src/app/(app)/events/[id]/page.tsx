@@ -1,3 +1,5 @@
+import { option, seriesId } from "@/lib/event-series";
+import { Scope } from "../scope";
 import { AlertEditor } from "./alerts";
 import { alertVersion, message } from "@/lib/event-alerts";
 import { smsConfigured, toE164 } from "@/lib/sms";
@@ -45,8 +47,12 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
   const canOrder = !hidden.includes("work-orders");
   const db = await getDb();
   const a = schema.asanaItems;
-  const sources = jobs.length ? await db.select({ id:a.id, task:a.taskId, notes:sql<string>`${a.data}->>'notes'`, completed:sql<boolean>`(${a.data}->>'completed')::boolean` })
-    .from(a).where(and(eq(a.orgId,org.id),inArray(a.taskId,jobs.map(j=>j.id)))) : [];
+  const rawSources = jobs.length ? await db.select({ id:a.id, task:a.taskId, notes:sql<string>`${a.data}->>'notes'`, completed:sql<boolean>`(${a.data}->>'completed')::boolean` })
+    .from(a).where(and(eq(a.orgId,org.id),inArray(a.taskId,jobs.map(j=>j.copiedFrom??j.id)))) : [];
+  const sources=jobs.flatMap(j=>{
+    const a=rawSources.find(r=>r.task===(j.copiedFrom??j.id));
+    return a?[{...a,task:j.id}]:[];
+  });
   const w = schema.workOrders;
   const [rooms, team, orders] = await Promise.all([locationOptions(org.id), teamOptions(org.id),
   canOrder ? db.select({ id: w.id, number: w.number, locationId:w.locationId, title: w.title, status: w.status }).from(w).where(eq(w.orgId, org.id)).orderBy(desc(w.number)) : []]);
@@ -70,12 +76,21 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
   const sent=history.filter(h=>h.kind==="ready"||h.kind==="missing");
   const paused=d.alerts&&!recipients.some(r=>r.version===d.alerts?.version);
   const checks=flags.length+repairs.length;
+  const options=events.map(e=>option(e,org.timezone));
+  const series=event?seriesId(event):"";
+  const dates=series?options.filter(o=>o.series===series):[];
+  const rules=schema.eventRules;
+  const activeRules=admin&&series?await db.select().from(rules).where(and(eq(rules.orgId,org.id),eq(rules.series,series))):[];
+  const scope=(task=false,hint?:string,existing=false)=>event&&options.length>1?<Scope options={options} id={event.id} task={task} hint={hint} existing={existing}/>:null;
   const form = (op: string, children: ReactNode, ref?: string, confirm?: string) => (
     event || op === "reconnect" ? <ActionForm action={updateEvent.bind(null, plan?.id ?? id, key, op)} className="space-y-3">
       {ref && <input type="hidden" name="ref" value={ref} />}
       {children}{confirm && <Submit variant="link-danger" confirm={confirm}>{op === "remove" ? "Remove" : "Unlink"}</Submit>}
     </ActionForm> : null
   );
+  const again=(op:string,ref:string)=>event&&options.length>1&&<details className="my-2 text-sm"><summary className="st-link cursor-pointer">Apply to more events</summary>
+    {form(op,<>{scope(op==="spread",undefined,true)}<Submit variant="secondary">Apply to events</Submit></>,ref)}
+  </details>;
   const select = (options: { id: string; label: string }[], label: string) =>
     <div className="flex items-center gap-2"><select name="ref" required aria-label={label} defaultValue="" className={inputClass + " min-w-0"}>
       <option value="" disabled>{label}</option>{options.map(x => <option value={x.id} key={x.id}>{x.label}</option>)}
@@ -87,7 +102,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
     <div className="grid gap-3 sm:grid-cols-2">
       <Field label="Assign to"><select name="owner" className={inputClass} defaultValue={task?.assignedToId ?? ""}><option value="">Unassigned</option>{team.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</select></Field>
       <Field label="Due" hint={phase !== "order" ? "Blank follows the event date." : undefined}><input name="due" type="date" className={inputClass} defaultValue={task?.due ?? ""} /></Field>
-    </div><Submit>{task ? "Save changes" : phase === "order" ? "Create work order" : "Add task"}</Submit>
+    </div>{!task&&scope(phase!=="order",phase==="order"?"One work order is linked to each selected event.":undefined)}<Submit>{task ? "Save changes" : phase === "order" ? "Create work order" : "Add task"}</Submit>
   </>, task?.id);
   function checklist(teardown: boolean) {
     const phase = teardown ? "teardown" : "setup";
@@ -97,21 +112,22 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
       {list.map(t => {
         const remote = sources.find(r=>r.task===t.id);
         const shared = t.planId !== plan?.id;
+        const group=plans.filter(other=>other.details.sharedTasks?.includes(t.id)&&other.id!==t.planId).length;
         return <div key={t.id} className="border-b border-slate-100 pb-3">
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1 wrap-anywhere"><span className={t.done ? "line-through text-slate-500" : "font-semibold"}>{t.title}</span>
               <p className="text-xs text-slate-600">{team.find(m => m.id === t.assignedToId)?.name ?? "Unassigned"} · {t.due ? formatDate(t.due) : "Event day"}</p>
             </div>
-            {shared ? <Link className="st-link" href={"/events/" + t.planId}>Source task ›</Link> :
-              form("done", <Submit variant="secondary" name="done" value={t.done ? "no" : "yes"}>{t.done ? "Reopen" : "Done"}</Submit>, t.id)}
+            {form("done", <Submit confirm={group?"Change completion on all "+(group+1)+" linked events?":undefined} variant="secondary" name="done" value={t.done ? "no" : "yes"}>{t.done ? "Reopen" : "Done"}</Submit>, t.id)}
           </div>
+          {group>0&&<p className="text-xs text-teal-800">Shared · {group+1} events {shared&&<Link className="st-link" href={"/events/"+t.planId}>View original ›</Link>}</p>}
           {remote && <details className="mt-1 text-sm">
             <summary className="st-link cursor-pointer">Asana · {remote.completed?"Complete":"Open"}</summary>
             <p className="my-2 whitespace-pre-wrap wrap-anywhere">{remote.notes}</p>
             {user.role==="admin"&&!home&&<Link className="st-link" href={"/events/asana?item="+remote.id}>Review link & comments ›</Link>}
           </details>}
           {shared ? form("unshare", null, t.id, "Unlink this shared task?") : event && <details className="mt-1 text-sm">
-            <summary className="st-link cursor-pointer">Edit</summary>{editor(phase, t)}
+            <summary className="st-link cursor-pointer">Edit</summary>{editor(phase, t)}{again("spread",t.id)}
             {user.role === "admin" && form("remove", null, t.id, "Remove this task from all events?")}
           </details>}
         </div>;
@@ -132,6 +148,9 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
         <span className="rounded-xl bg-white px-3 py-2 text-sm font-semibold">{event ? readiness(jobs) : "Off calendar"}</span></div>
       <p className="mt-2 font-medium">{start}{end && " – " + end}</p>
       <p className="mt-1 text-sm wrap-anywhere">{[campus, places.join(", ") || record.location].filter((v, i, a) => v && a.indexOf(v) === i).join(" · ")}</p>
+      {dates.length>1&&<details className="mt-2 text-sm"><summary className="cursor-pointer font-semibold">Series · {dates.findIndex(o=>o.id===event?.id)+1} of {dates.length} dates</summary>
+        <div className="mt-2 max-h-60 overflow-auto rounded-xl bg-white p-3">{dates.map(o=><Link key={o.id} className="block st-link py-2 wrap-anywhere" href={"/events/"+o.id}>{o.id===event?.id?"✓ ":""}{o.label}</Link>)}</div>
+      </details>}
       {d.contact && <p className="mt-2 text-sm">{d.contact} {d.phone && <a className="st-link" href={"tel:" + d.phone.replace(/[^0-9+]/g, "")}>{d.phone}</a>}</p>}
     </header>
     {!event && <div className="mb-4 space-y-3 rounded-xl bg-amber-50 p-4">
@@ -140,6 +159,11 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
     </div>}
     {!event?.manual && org.cleaning?.syncError && <p className="mb-4 text-amber-900">Calendar refresh failed. Verify the time before setup.</p>}
     <div className="st-tree">
+      {event&&!!activeRules.length&&section("calendar","Series assignments","Following new calendar dates",activeRules.map(rule=><div key={rule.id} className="border-b pb-2 text-sm wrap-anywhere">
+        <b>{rule.payload.kind==="task"?rule.payload.title:rule.payload.kind==="note"?rule.payload.note.text.slice(0,90):rule.payload.kind==="file"?rule.payload.file.filename:rule.payload.kind==="order"?"Linked work order":rule.payload.name}</b>
+        <p>{rule.since?"From "+when(rule.since):"Entire series"}</p>
+        {form("stopRule",<Submit variant="link-danger" confirm="Stop adding this to newly synced dates? Existing dates stay unchanged.">Stop following</Submit>,rule.id)}
+      </div>),activeRules.length)}
       {event && section("work","Facilities brief",stale?"Sources changed · refresh brief":checks?checks+" to review":b?"Updated "+when(new Date(b.at)):"Setup needs, supplies & timing",<>
         {checks>0&&<div className="rounded-xl bg-amber-50 p-3 text-sm space-y-1">
           {flags.map((f,i)=><p key={i}>{f}</p>)}
@@ -155,7 +179,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
           {!stale&&b.actions.filter(a=>!jobs.some(j=>j.title===a.title)).map((a,i)=><div key={i}>{form("task",<>
             <input type="hidden" name="phase" value={a.teardown?"teardown":"setup"}/>
             <Field label={a.teardown?"Suggested teardown":"Suggested setup"}><input name="title" className={inputClass} required defaultValue={a.title} maxLength={200}/></Field>
-            <Submit variant="secondary">Add task</Submit></>)}</div>)}
+            {scope(true)}<Submit variant="secondary">Add task</Submit></>)}</div>)}
         </div>}
         {admin&&aiConfigured()&&form("brief",<>
           <input type="hidden" name="hash" value={hash}/>
@@ -187,21 +211,21 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
           <Link className="st-link wrap-anywhere" href={"/work-orders/" + o.id}>#{o.number} {o.title} · {STATUS_LABEL[o.status]}</Link>
           {form("unlink", null, o.id, "Remove this link and keep the work order?")}</div>)}
         {event && <><details><summary className="st-link cursor-pointer py-2">+ New internal work order</summary>{editor("order")}</details>
-          {orders.length > linked.length && form("link", select(orders.filter(o => !linked.includes(o)).map(o => ({ id: o.id, label: "#" + o.number + " " + o.title + " · " + STATUS_LABEL[o.status] })), "Choose a work order"))}</>}
+          {orders.length > linked.length && form("link", <>{scope(false,"The same repair will be linked to all selected dates.")}{select(orders.filter(o => !linked.includes(o)).map(o => ({ id: o.id, label: "#" + o.number + " " + o.title + " · " + STATUS_LABEL[o.status] })), "Choose a work order")}</>)}</>}
       </>, linked.length)}
       {section("vendors", "Contact & campus", d.contact || "Event organizer and location", form("contact", <>
         <Field label="Staff contact"><input className={inputClass} name="contact" list="staff" defaultValue={d.contact} maxLength={120} />
           <datalist id="staff">{team.map(m => <option key={m.id} value={m.name} />)}</datalist></Field>
         <Field label="Phone"><input type="tel" className={inputClass} name="phone" maxLength={50} defaultValue={d.phone} /></Field>
         <Field label="Campus override"><input name="campus" placeholder={campus} className={inputClass} defaultValue={d.campus} maxLength={100} /></Field>
-        <Submit>Save details</Submit></>))}
+        {scope(false,"Only fills blank contacts. Campus and text approvals stay on this date.")}<Submit>Save details</Submit></>))}
       {section("chat", "Facilities notes", "Internal instructions", <>
-        {d.notes?.map(n => <div key={n.id}><p className="whitespace-pre-wrap wrap-anywhere">{n.text}</p><small>{n.by} · {when(new Date(n.at))}</small></div>)}
-        {form("note", <><textarea className={inputClass} name="text" aria-label="New note" maxLength={5000} required /><Submit>Add note</Submit></>)}
+        {d.notes?.map(n => <div key={n.id}><p className="whitespace-pre-wrap wrap-anywhere">{n.text}</p><small>{n.by} · {when(new Date(n.at))}</small>{again("spreadNote",n.id)}</div>)}
+        {form("note", <><textarea className={inputClass} name="text" aria-label="New note" maxLength={5000} required />{scope()}<Submit>Add note</Submit></>)}
       </>, d.notes?.length ?? 0)}
       {section("camera", "Diagrams & files", "Floor plans, photos and PDFs", <>
-        {d.files?.map(f => <a className="block st-link wrap-anywhere" key={f.storedName} href={"/events/" + plan!.id + "/files/" + f.storedName} target="_blank" rel="noopener noreferrer">{f.filename} ↗</a>)}
-        {form("file", <><Field label="PDF, JPEG, PNG or WebP up to 15 MB"><input required type="file" name="file" className={inputClass} accept="image/jpeg,image/png,image/webp,application/pdf" /></Field><Submit>Attach file</Submit></>)}
+        {d.files?.map(f => <div key={f.storedName}><a className="block st-link wrap-anywhere" href={"/events/" + plan!.id + "/files/" + f.storedName} target="_blank" rel="noopener noreferrer">{f.filename} ↗</a>{again("spreadFile",f.storedName)}</div>)}
+        {form("file", <><Field label="PDF, JPEG, PNG or WebP up to 15 MB"><input required type="file" name="file" className={inputClass} accept="image/jpeg,image/png,image/webp,application/pdf" /></Field>{scope()}<Submit>Attach file</Submit></>)}
       </>, d.files?.length ?? 0)}
     </div>
   </>;

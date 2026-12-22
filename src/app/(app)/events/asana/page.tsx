@@ -1,3 +1,4 @@
+import {option} from "@/lib/event-series";
 import { updateEvent } from "@/app/actions/events";
 import Link from "next/link";
 import { and, desc, eq } from "drizzle-orm";
@@ -78,7 +79,7 @@ export default async function AsanaPage({ searchParams }: { searchParams: Promis
         <h2 className="font-semibold">{item.taskId ? "Change event or phase" : "Link to event"}</h2>
         {chosen && <p className="text-sm">{requested ? "Selected" : active ? "Current" : "Suggested"} · {label(chosen)}</p>}
         {form("link", <>
-          <Picker options={all.map(e => ({ id: e.id, label: label(e) }))} initial={chosen?.id ?? ""} />
+          <Picker task options={all.map(e=>option(e,org.timezone))} initial={chosen?.id ?? ""} />
           <select name="phase" aria-label="Phase" className={inputClass} defaultValue={(item.teardown ?? /tear\s*down|reset|clean\s*up/i.test(item.data.title)) ? "teardown" : "setup"}>
             <option value="setup">Setup</option><option value="teardown">Teardown</option>
           </select>

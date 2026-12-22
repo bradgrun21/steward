@@ -1,3 +1,4 @@
+import { distribute, taskPayload, SeriesError } from "./event-series";
 import { and, eq, isNotNull, asc } from "drizzle-orm";
 import { getDb, schema, type DB } from "@/db";
 import type { AsanaConnection, AsanaData } from "@/db/schema";
@@ -7,7 +8,7 @@ import { suggest } from "./asana-match";
 
 const { asanaConnections: connections, asanaItems: items, calendarEvents: events, eventPlans: plans, eventTasks: tasks } = schema;
 export function failure(e: unknown) {
-  return e instanceof AsanaError ? e.message : "Could not finish the Asana request. Refresh and check the connection.";
+  return e instanceof AsanaError || e instanceof SeriesError ? e.message : "Could not finish the Asana request. Refresh and check the connection.";
 }
 
 export async function connection(db: DB, orgId: string) {
@@ -48,7 +49,7 @@ export async function receive(db: DB, c: AsanaConnection, gid: string, data: Asa
   });
 }
 
-export async function linkTask(db: DB, c: AsanaConnection, itemId: string, eventId: string, teardown: boolean, automatic = false) {
+export async function linkTask(db: DB, c: AsanaConnection, itemId: string, eventId: string, teardown: boolean, automatic = false, bulk?:{fd:FormData;zone:string}) {
   return db.transaction(async tx => {
     await check(tx, c);
     const { orgId } = c;
@@ -67,6 +68,10 @@ export async function linkTask(db: DB, c: AsanaConnection, itemId: string, event
       const { title, due, completed } = item.data;
       const [created] = await tx.insert(tasks).values({ orgId, title, due, done: completed, planId, teardown }).returning();
       taskId = created.id;
+    }
+    if(bulk){
+      const [linked]=await tx.select().from(tasks).where(and(eq(tasks.orgId,orgId),eq(tasks.id,taskId)));
+      await distribute(tx,event,bulk.zone,bulk.fd,taskPayload(linked,event,bulk.zone,bulk.fd));
     }
     // If staff remove the linked checklist task later, do not silently recreate it.
     await tx.update(items).set({ taskId, dismissed: true }).where(and(source(c), eq(items.id, item.id)));

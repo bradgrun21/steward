@@ -1347,6 +1347,7 @@ export const eventPlans = pgTable("event_plans", {
 export type EventPlan = typeof eventPlans.$inferSelect;
 
 export const eventTasks = pgTable("event_tasks", {
+  copiedFrom: uuid("copied_from"),
   id: uuid("id").primaryKey().defaultRandom(),
   orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
   planId: uuid("plan_id").notNull().references(() => eventPlans.id, { onDelete: "cascade" }),
@@ -1356,7 +1357,7 @@ export const eventTasks = pgTable("event_tasks", {
   due: date("due"),
   done: boolean("done").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-}, t => [index("event_tasks_org_plan").on(t.orgId,t.planId)]);
+}, t => [uniqueIndex("event_copy_once").on(t.planId,t.copiedFrom),index("event_tasks_org_plan").on(t.orgId,t.planId)]);
 export type EventTask = typeof eventTasks.$inferSelect;
 
 export type AsanaRules = {
@@ -1414,3 +1415,19 @@ export const eventMessages = pgTable("event_messages", {
   state: text("state").notNull().default("review"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [index("event_messages_review").on(t.orgId, t.state)]);
+
+export type SeriesPayload =
+  | { kind: "task"; id: string; shared: boolean; title: string; teardown: boolean; owner: string | null; offset: number | null }
+  | { kind: "note"; note: NonNullable<EventDetails["notes"]>[number] }
+  | { kind: "file"; file: NonNullable<EventDetails["files"]>[number] }
+  | { kind: "order"; id: string }
+  | { kind: "contact"; name: string; phone: string };
+
+export const eventRules = pgTable("event_rules", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  series: text("series").notNull(),
+  since: timestamp("since", { withTimezone:true }),
+  payload: jsonb("payload").$type<SeriesPayload>().notNull(),
+  applied: jsonb("applied").$type<string[]>().notNull(),
+}, t=>[index("event_rules_series").on(t.orgId,t.series)]);

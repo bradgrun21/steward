@@ -85,7 +85,7 @@ export async function asanaAction(op: string, _: ActionState, fd: FormData): Pro
         if (!row) return { error: "Task no longer available." };
         if (op === "link") {
           if (!uuid(eventId)) return { error: "Choose an event." };
-          const target = await linkTask(db, c, itemId, eventId, fd.get("phase") === "teardown");
+          const target = await linkTask(db, c, itemId, eventId, fd.get("phase") === "teardown",false,{fd,zone:org.timezone});
           destination = "/events/" + target;
         } else if (op === "dismiss" || op === "restore") {
           await db.update(items).set({ dismissed: op === "dismiss" }).where(and(where, isNull(items.taskId)));

@@ -10,6 +10,7 @@ export function clockTime(d: Date, timeZone: string) {
 }
 
 export type EventInput = {
+  count?: number; interval?: number;
   title: string; date: string; start: string; end: string; allDay: boolean; overnight: boolean;
   location: string; campus: string; description: string;
 };
@@ -22,19 +23,27 @@ export async function saveManual(db: DB, org: { id: string; timezone: string }, 
   const start = allDay ? "00:00" : input.start;
   const end = allDay ? "00:00" : input.end;
   if (![start, end].every(t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t))) return { error: "Choose start and end times." };
-  const startsAt = zonedToUtc(date, start, org.timezone);
-  const endsAt = zonedToUtc(allDay || overnight ? addDays(date, 1) : date, end, org.timezone);
-  if (clockTime(startsAt, org.timezone) !== start || clockTime(endsAt, org.timezone) !== end)
-    return { error: "That time falls in a daylight saving change. Choose a different time." };
-  if (endsAt <= startsAt) return { error: "End after the start time or choose Ends next day." };
-  const values = { title, startsAt, endsAt, allDay, location, description };
+  const count = input.count ?? 1, interval = input.interval ?? 7;
+  if (!Number.isInteger(count) || count < 1 || count > 52 || ![1, 7, 14].includes(interval) || id && count !== 1) return { error: "Choose 1 to 52 occurrences." };
+  const series = "manual:" + randomUUID();
+  const dates: Pick<typeof schema.calendarEvents.$inferInsert,"startsAt"|"endsAt"|"title"|"location"|"description"|"allDay">[] = [];
+  for (let i = 0; i < count; i++) {
+    const day = addDays(date, i * interval);
+    const endDay = allDay || overnight ? addDays(day, 1) : day;
+    const startsAt = zonedToUtc(day, start, org.timezone), endsAt = zonedToUtc(endDay, end, org.timezone);
+    if (clockTime(startsAt, org.timezone) !== start || clockTime(endsAt, org.timezone) !== end)
+      return { error: "That time falls in a daylight saving change on " + day + ". Choose a different time." };
+    if (endsAt <= startsAt) return { error: "End after the start time or choose Ends next day." };
+    dates.push({ title, startsAt, endsAt, allDay, location, description });
+  }
+  const values = dates[0];
   const orgId = org.id;
   const { calendarEvents: c, eventPlans: p } = schema;
   return db.transaction(async tx => {
     if (!id) {
-      const [event] = await tx.insert(c).values({ ...values, orgId, key: "manual:" + randomUUID(), manual: true, fixed: true }).returning();
-      const [plan] = await tx.insert(p).values({ orgId, ...snapshot(event), details: { campus } }).returning();
-      return { planId: plan.id };
+      const rows = await tx.insert(c).values(dates.map((v, i) => ({ ...v, orgId, key: count === 1 ? series : series + "|" + i, manual: true, fixed: true }))).returning();
+      const plans = await tx.insert(p).values(rows.map(e => ({ orgId, ...snapshot(e), details: { campus } }))).returning();
+      return { planId: plans.find(x => x.key === (count === 1 ? series : series + "|0"))!.id };
     }
     const [event] = await tx.update(c).set(values).where(and(eq(c.orgId, orgId), eq(c.id, id), eq(c.manual, true))).returning();
     if (!event) return { error: "This manual event is unavailable." };

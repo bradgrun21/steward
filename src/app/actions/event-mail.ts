@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
 import { requireAdmin } from "@/lib/auth";
+import { distribute,SeriesError } from "@/lib/event-series";
 import { snapshot } from "@/lib/event-plans";
 import { str, type ActionState } from "@/lib/form";
 
@@ -31,10 +32,11 @@ export async function reviewMail(id: string, _: ActionState, fd: FormData): Prom
     const [plan] = await tx.select().from(p).where(and(eq(p.orgId, orgId), eq(p.key, e.key))).for("update");
     const label = row.kind === "reply" ? "Staff text" : "Email";
     const note = { id: randomUUID(), text: label + " · " + text, by: user.name, at: new Date().toISOString() };
+    await distribute(tx,e,org.timezone,fd,{kind:"note",note});
     await tx.update(p).set({ details: { ...plan.details, notes: [note, ...plan.details.notes ?? []] } }).where(and(eq(p.id, plan.id), eq(p.orgId, orgId)));
     await tx.update(m).set({ state: "linked", planId: plan.id, body: "" }).where(owned);
     return plan.id;
-  });
+  }).catch(error=>{if(error instanceof SeriesError)return undefined;throw error;});
   if (!target) return { error: "Event or message changed. Refresh the inbox." };
   revalidatePath("/events", "layout");
   if (target === "dismissed") return { ok: "Dismissed." };
