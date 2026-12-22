@@ -24,7 +24,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   const adding = mode === "teach";
   return <>
     <PageHeader title="Inventory" subtitle="Palm Valley · Facilities" back={{ href: "/assets", label: "Assets" }} />
-    <Directory key={JSON.stringify([storage, adding, at])} adding={adding} building={building} places={places} initial={storage || ""} buildings={s.buildings} reviewer={s.reviewer} items={await listItems(db, s)}
+    <Directory key={JSON.stringify([storage, mode, at])} reviewing={mode === "review"} at={context?.id} adding={adding} building={building} places={places} initial={storage || ""} buildings={s.buildings} reviewer={s.reviewer} items={await listItems(db, s)}
       teach={process.env.STEWARD_TEACH_ENABLED === "true" && aiConfigured()} />
   </>;
 }

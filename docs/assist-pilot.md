@@ -96,3 +96,33 @@ staff login and a separate reviewer. Leave provider keys, SMS, mail and Teach AI
 off for the first pass. Test 390px width and landscape, bottom dock clearance,
 keyboard, dialog dismissal, room-only versus global results, review, and a
 non-pilot login. Check photo drafting separately after enabling it explicitly.
+
+## Step 5 — Supply walk
+
+Open /inventory/walk from Assist or Inventory. The existing verified inventory
+gate controls the page. No new database, schema, provider keys or grants.
+Room context comes from ?at= and approved storage from ?storage=. Both are
+validated against the signed-in scope. The classic inventory form remains.
+
+Open camera requests the rear camera. Scan submits one frame. Talk & scan
+captures a frame at the tap and sends it with the final transcript. Selecting
+a photo also submits a single compressed still. Speak without the camera for
+a description alone. Browser speech recognition can involve a device vendor's
+speech service. If unsupported, type or use keyboard dictation. Enable voice
+playback or tap Replay when the browser restricts automatic playback.
+
+The Anthropic draft endpoint uses the same pilot access and rate limit as
+Teach. It accepts corrections to one draft at a time. Simple building answers
+and short quantity corrections can be handled without another model call.
+A reported count is an observation stored in notes, not a stock transaction.
+
+Use Add to walk to queue a draft. Text drafts recover in the same tab for up
+to eight hours since the last edit, scoped to user and organization. No photo
+or audio is persisted by Steward. Review submits up to 30 new items in one
+transaction. An exact retry with the same IDs is safe. Approval still happens
+in Inventory → Review. Find matches approved records and speaks directions.
+Exact duplicate checks cover names and storage spots, not alternate spellings.
+
+Validate on iPhone with a camera scan, voice correction, a second item in the
+same room, a reload before submission, and camera denial. To test without
+adding records, discard the draft and remove any remaining rows before leaving.

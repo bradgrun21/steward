@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { Icon } from "@/components/icon";
 import type { StoragePlace } from "@/lib/inventory-data";
 import { useEffect, useEffectEvent, useState } from "react";
 import { Card, buttonClass, secondaryButtonClass as secondary, inputClass } from "@/components/ui";
@@ -9,10 +11,10 @@ import { decideItem, submitItem } from "@/app/actions/inventory";
 
 const blank = { storageId: null as string | null, name: "", category: "", spot: "", notes: "", buildingId: "", replaces: null as string | null };
 
-export default function Directory({ adding, building, places, initial, buildings, items, reviewer, teach }: {
-  adding: boolean; building: string; places: StoragePlace[]; initial: string; buildings: Building[]; items: Item[]; reviewer: boolean; teach: boolean;
+export default function Directory({ at, reviewing, adding, building, places, initial, buildings, items, reviewer, teach }: {
+  at?: string; reviewing: boolean; adding: boolean; building: string; places: StoragePlace[]; initial: string; buildings: Building[]; items: Item[]; reviewer: boolean; teach: boolean;
 }) {
-  const [view, setView] = useState(adding ? "Add" : "Find");
+  const [view, setView] = useState(adding ? "Add" : reviewing ? "Review" : "Find");
   const [query, setQuery] = useState("");
   const [storage, setStorage] = useState(initial);
   const label = (id: string | null) => places.find(p => p.id === id)?.label;
@@ -61,6 +63,10 @@ export default function Directory({ adding, building, places, initial, buildings
   }
 
   return <fieldset disabled={busy} className="min-w-0 space-y-4">
+    {view === "Find" && <Link className="flex items-center justify-center gap-2 rounded-xl bg-brand py-3 font-semibold text-white" prefetch={false}
+      href={"/inventory/walk" + (storage ? "?storage=" + storage : at ? "?at=" + at : "")}>
+      <Icon name="camera"/>Supply walk
+    </Link>}
     <div className="flex flex-wrap gap-2">
       {["Find", "Add", "Review"].map(tab => <button key={tab} className={view === tab ? buttonClass : secondary}
         aria-pressed={view === tab} onClick={() => open(tab)}>

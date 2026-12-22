@@ -33,6 +33,12 @@ function Launcher({ path, inventory, equipment, photos }: Props & { path: string
         <div className="st-dialog-head"><h2>Steward Assist</h2>
           <button aria-label="Close Assist" onClick={() => dialog.current?.close()}><Icon name="close" /></button>
         </div>
+        {inventory && <Link href={"/inventory/walk"+(location?"?at="+location:"")} prefetch={false}
+          className="flex items-center gap-3 rounded-xl bg-brand p-4 text-white">
+          <Icon name="camera" className="size-7"/><div><strong>Supply walk</strong>
+            <p className="text-sm">{photos?"Scan supplies, talk and review your walk.":"Record supplies and find approved items."}</p>
+          </div>
+        </Link>}
         <form className="space-y-3 rounded-xl bg-slate-50 p-4" onSubmit={async e => {
           e.preventDefault();
           const query = String(new FormData(e.currentTarget).get("query") || "");
@@ -72,9 +78,6 @@ function Launcher({ path, inventory, equipment, photos }: Props & { path: string
           <Icon name="plus" /><div><strong>Teach Steward</strong>
             <p className="text-sm">{photos ? "Draft from a photo or description." : "Enter supplies or use keyboard dictation."} Submit for review.</p>
           </div></Link>}
-        <div className={card + " text-slate-500"}><Icon name="chat" /><div>
-          <strong>Live Assist</strong><p className="text-sm">Camera and voice support is not connected yet.</p>
-        </div></div>
         <div className="flex gap-4 text-sm font-medium text-brand">
           {inventory && <Link href="/inventory">Inventory</Link>}
           {equipment && <Link href="/assist">Equipment lookup</Link>}
