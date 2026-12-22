@@ -104,10 +104,15 @@ export function sameItem(a: Spot & { name: string; extraStock?: Spot[] }, b: Obs
 export type ScanEdits = Partial<z.infer<typeof stock>>;
 
 /** Manual edits win over a delayed model response, including zero and a cleared input. */
-export function applyScanEdits(row: Observation, edits: ScanEdits): Observation {
+export function applyScanEdits(row: Observation, edits: ScanEdits, items: Item[] = []): Observation {
   if (edits.quantity === undefined && edits.unit === undefined) return row;
   const base = stockDetails(row);
-  const {quantity = base.quantity} = edits;
+  // A photo-only rescan may display the count from a matching spot even
+  // though the observation has no count. Choosing a unit keeps that value.
+  // An explicit clear, an ambiguous match or a unit conflict stays blank.
+  const quantity = edits.quantity !== undefined ? edits.quantity
+    : !row.stock && !row.observed ? scanMatch(row, items).target?.quantity ?? null
+    : base.quantity;
   const unit = cleanInventoryUnit(edits.unit ?? base.unit);
   const observed = quantity === null ? (base.quantity === null ? row.observed : "")
     : [quantity, unit.trim()].join(" ").trim();

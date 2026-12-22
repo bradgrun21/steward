@@ -101,3 +101,21 @@ test("scan updates only an unambiguous live spot and requires recount for confli
   assert.equal(scanMatch(row,[{...item,restricted:true}]).target,null);
   assert.equal(scanMatch(row,[{...item,state:"pending"}]).target,null);
 });
+
+test("choosing boxes on a photo-only rescan keeps the count at that specific spot", () => {
+  const row = combineDraft(freshItem(emptySpot), { ...sample, name: "Kitchen bags, 200 ct", observed: "" }, buildings);
+  const item: Item = { ...submission(row), id: crypto.randomUUID(), state: "approved", unit: "6", quantity: 6,
+    purchaseUrls: [], revision: 1, hasPhoto: true, restricted: false, usedIn: [],
+    extraStock: [{ buildingId: buildings[2].id, storageId: null, spot: "Lobby cabinet", quantity: 0 }] };
+  const choose = { unit: "boxes" };
+  const next = applyScanEdits(row, choose, [item]);
+  assert.equal(scanMatch(next, [item]).target?.quantity, 6);
+  assert.equal(submission(next).unit, "boxes");
+  assert.equal(submission(applyScanEdits({ ...row, ...item.extraStock[0] }, choose, [item])).quantity, 0);
+  assert.equal(submission(applyScanEdits(row, { ...choose, quantity: null }, [item])).quantity, null);
+  assert.equal(submission(applyScanEdits(row, choose, [item, { ...item, id: crypto.randomUUID() }])).quantity, null);
+  assert.equal(submission(applyScanEdits(row, choose, [])).quantity, null);
+  assert.equal(submission(applyScanEdits({ ...row, observed: "3 boxes" }, choose, [item])).quantity, 3);
+  const fixed = { ...item, unit: "rolls" };
+  assert.equal(scanMatch(applyScanEdits(row, choose, [fixed]), [fixed]).target?.quantity, null);
+});

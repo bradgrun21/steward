@@ -38,7 +38,7 @@ export default function SupplyWalk({initial,cacheKey,orgName,buildings,places,it
   const [rows,setRows]=useState<Observation[]>([]);
   const [draft,setDraft]=useState<Observation|null>(null);
   const [edits,setEdits]=useState<ScanEdits>({});
-  const current=useMemo(()=>draft && applyScanEdits(draft, edits),[draft, edits]);
+  const current=useMemo(()=>draft && applyScanEdits(draft, edits, items),[draft, edits, items]);
   const [editor,setEditor]=useState<{row:Observation;locationOnly:boolean}|null>(null);
   const [loaded,setLoaded]=useState(false);
   const [photo,setPhoto]=useState<File|null>(null);
@@ -353,7 +353,9 @@ export default function SupplyWalk({initial,cacheKey,orgName,buildings,places,it
             {target?<div className="sw-info">
               <div className="sw-between"><strong>Current stock · {countLabel(target.previous,target.item.unit)}</strong>
                 <Link className="sw-link shrink-0 underline" href={"/inventory?item="+target.item.id}>Open item</Link></div>
-              <p>Only this spot’s count will change. The photo stays the same.</p>
+              <p>{!target.fixedUnit && target.item.extraStock.length > 0
+                ? "The count is for this spot. All storage spots share the same unit."
+                : "Only this spot’s count will change. The photo stays the same."}</p>
             </div>:blocked?<div className="sw-warning">
               <p>There’s an existing entry at this spot. Check inventory or change the location.</p>
               {match?.matches.map(item=><Link className="sw-link mr-2 underline" key={item.id}
