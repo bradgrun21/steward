@@ -19,6 +19,8 @@ export type Pin = {
   waiting?: boolean;
   /** a piece of equipment rather than work to do */
   asset?: boolean;
+  /** A saved storage location that stays pinned between jobs. */
+  storage?: boolean;
   /** a shutoff or safety item: this letter code shows instead of the number */
   code?: string;
   /** equipment: the number painted on the unit, shown instead of the running number */

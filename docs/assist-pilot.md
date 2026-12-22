@@ -18,6 +18,12 @@ in another room stays separate. Each approved location has a Scan here link
 and a View or add supplies link. Verify the selected building and exact spot
 on both paths. A room lists supplies physically stored there.
 
+A reviewer with Map access can expand Pin it on the map on an approved
+storage location. Choose the floor plan, tap the spot and Save pin. If a
+plan is missing, add one under Map first. Confirm Show on map opens the
+correct pin and that the green storage pin opens inventory for that spot.
+Test with a second staff member who has Map and Inventory access.
+
 ## Inventory
 
 Use Scan here from a storage location or open Assist → Inventory → Supply walk.
@@ -46,17 +52,31 @@ Verify the actual supplies at the shelf without coaching the tester.
 
 ## Walkthroughs for work orders
 
-Open Assist → Walkthroughs, choose a building and start. Select a room and
-save a photo or note. This captures a finding for a decision. Check for an
-existing order first. Expand Title, room, trade, priority, who to check the
-owner. In house immediately creates the team work order and defaults to
-the current user. Vendor work order can notify a vendor. Do not use it
-during the pilot.
+Open Assist → Walkthroughs, choose a building and tap Start. Select the
+room once, then change it when you move. Use Open camera → Snap & speak,
+or choose a photo and type or dictate in the description. Try “Two lights
+out by the front door. Assign to me. High priority. Due tomorrow.” Use
+the keyboard mic if browser dictation is unavailable.
 
-For a real authorized internal task, verify the room, photo, note, owner
-and source on the linked order. Finish the walkthrough and reopen to check
-the link. If there is no suitable real issue, use a synthetic database for
-practice. If a request times out, check for the saved record before retrying.
+Save & draft saves the original finding and sends the note and first
+compressed photo per issue to Anthropic. Keep people and private
+information out of frame. Save without AI skips this step. Keep the page
+open during uploads. Capture the next issue while drafting runs. For
+separate issues from a set of photos, select Each photo is a separate
+issue. The note applies to every photo. Check manual findings in Review
+if drafting fails. Retry any unconfirmed uploads before leaving.
+
+In Review, verify the room, task, owner, priority, trade, due date and
+photos. Compare possible duplicates with recent open work. Select ready
+skips flagged issues. Review and include those individually as appropriate.
+Review edits apply when orders are created. Saving a finding writes it to
+Steward even if you stop before order creation. Confirm only real work.
+
+Create up to 50 in-house orders at once. Check the linked orders and
+report, finish the walk and reopen it. The batch follows approval rules
+and contacts no vendors. Individual actions, vendor orders & holds opens
+the separate decision screen. A vendor order there may notify a vendor.
+Keep vendor dispatch out of the pilot.
 
 ## Access and setup
 
@@ -80,8 +100,9 @@ a switched organization. Confirm signed-out equipment QR reporting still works.
 - Walkthroughs uses its existing tab permissions. Keep Walkthroughs and
   Work orders visible for the staff tester. Existing equipment lookup
   uses STEWARD_ASSIST_ENABLED and STEWARD_ASSIST_BUILDING_ID separately.
-- STEWARD_TEACH_ENABLED=true and ANTHROPIC_API_KEY enable paid inventory
-  drafting. The per-process limit of six requests per minute per user/IP
+- STEWARD_TEACH_ENABLED=true and ANTHROPIC_API_KEY enable paid inventory and
+  walkthrough drafting for eligible pilot users. The per-process limit of six requests per minute per user/IP
   does not cap spend. Leave these off for the first manual test.
-- Keep applied migrations and backup schemas intact. This revision needs
-  no new migration or provider credentials.
+- Keep applied migrations and backup schemas intact. Migration 0053 adds
+  storage pins and walkthrough draft fields at database startup. The pilot
+  reuses the existing provider credentials.

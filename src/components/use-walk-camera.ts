@@ -28,7 +28,7 @@ async function encode(source: HTMLVideoElement | HTMLImageElement, width: number
   } finally {
     canvas.width = canvas.height = 0;
   }
-  throw new Error("The photo is too large. Move closer to the label or choose a smaller photo.");
+  throw new Error("The photo is too large. Move closer or choose a smaller photo.");
 }
 
 async function prepare(file: File) {
@@ -138,7 +138,7 @@ export function useWalkCamera() {
   const snap = useCallback(async () => {
     const preview = video.current;
     if (!preview?.srcObject || !preview.videoWidth || !preview.videoHeight || preview.readyState < 2) {
-      throw new Error("Camera isn’t ready. Wait until you see the shelf and try again.");
+      throw new Error("Camera isn’t ready. Wait until you see the preview and try again.");
     }
     return encode(preview, preview.videoWidth, preview.videoHeight);
   }, []);

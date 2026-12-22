@@ -1,4 +1,5 @@
 import { StoragePanel } from "@/components/storage-panel";
+import { storageMapData } from "@/lib/storage-pins";
 import { inventoryScope } from "@/lib/inventory";
 import { listItems, storageContents, storageList, verifiedInventory } from "@/lib/inventory-data";
 import Link from "next/link";
@@ -38,8 +39,8 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
   const db = await getDb();
   const inventory = await verifiedInventory(db, inventoryScope(session));
   const scoped = inventory?.buildings.some(b => b.id === (here.parentId ?? here.id));
-  const [places, supplies] = inventory && scoped
-    ? await Promise.all([storageList(db, inventory), listItems(db, inventory)]) : [[], []];
+  const [places, supplies, storageMap] = inventory && scoped
+    ? await Promise.all([storageList(db, inventory), listItems(db, inventory), storageMapData(db, inventory, hidden)]) : [[], [], null];
   const storage = storageContents(places.filter(p => ids.includes(p.locationId)), supplies);
   const [notes, units, stats] = await Promise.all([
     notesAt(org.id, ids),
@@ -104,7 +105,7 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
       />
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-6 lg:col-span-2">
-          {inventory && scoped && <StoragePanel key={id} locationId={id} places={storage} reviewer={inventory.reviewer} />}
+          {inventory && scoped && <StoragePanel key={id} locationId={id} mapData={storageMap} places={storage} reviewer={inventory.reviewer} />}
           {CAPTURE_KINDS.filter((k) => k.home === "location").map((kind) => {
             const list = notes.filter((n) => n.kind === kind.id);
             return (

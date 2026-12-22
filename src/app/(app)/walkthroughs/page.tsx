@@ -42,7 +42,7 @@ export default async function WalkthroughsPage() {
 
   return (
     <>
-      <PageHeader title="Walkthroughs" subtitle="Save issues as you walk. Choose which ones become work orders." />
+      <PageHeader title="Walkthroughs" subtitle="Snap photos or dictate issues as you walk. Review and assign work orders together." />
       <Card className="mb-6 p-5">
         <h2 className="mb-3 font-semibold text-slate-900">Start a walkthrough</h2>
         <ActionForm action={startWalkthrough} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">

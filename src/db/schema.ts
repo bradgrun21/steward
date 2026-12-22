@@ -681,6 +681,13 @@ export const walkthroughItems = pgTable(
       .notNull()
       .references(() => walkthroughs.id, { onDelete: "cascade" }),
     locationId: uuid("location_id").references(() => locations.id, { onDelete: "set null" }),
+    // These editable fields stay on the finding until a person creates an order.
+    title: text("title").notNull().default(""),
+    priority: text("priority", { enum: ["low", "normal", "high", "urgent"] }).notNull().default("normal"),
+    assignedToId: uuid("assigned_to_id").references(() => users.id, { onDelete: "set null" }),
+    category: text("category"),
+    dueDate: date("due_date"),
+    draftFlags: jsonb("draft_flags").$type<string[]>().notNull().default([]),
     note: text("note"),
     photos: jsonb("photos").$type<string[]>().notNull().default([]),
     // null until someone decides. work_order = send to a vendor, in_house = our
@@ -1192,6 +1199,9 @@ export const storagePlaces = pgTable("storage_places", {
   locationId: uuid("location_id").notNull().references(() => locations.id, { onDelete: "restrict" }),
   name: text("name").notNull(),
   normalized: text("normalized").notNull(),
+  pinMapId: uuid("pin_map_id").references(() => siteMaps.id, { onDelete: "set null" }),
+  pinX: doublePrecision("pin_x"),
+  pinY: doublePrecision("pin_y"),
   proposedBy: uuid("proposed_by").notNull(),
   reviewedBy: uuid("reviewed_by"),
   reviewedAt: timestamp("reviewed_at", { withTimezone: true }),

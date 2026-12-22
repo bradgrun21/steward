@@ -3,7 +3,9 @@ import { PrintButton } from "@/components/print-button";
 import { PageHeader } from "@/components/ui";
 import { ActionBadge } from "@/components/walk-item";
 import { requireTab } from "@/lib/auth";
-import { formatDateTime } from "@/lib/dates";
+import { teamOptions } from "@/lib/queries";
+import { PRIORITY_LABEL } from "@/lib/constants";
+import { formatDate, formatDateTime } from "@/lib/dates";
 import { loadWalkthrough } from "@/lib/walkthrough-data";
 import { ACTIONS, ACTION_LABEL } from "@/lib/walkthroughs";
 
@@ -15,6 +17,7 @@ export default async function WalkthroughReport({ params }: { params: Promise<{ 
   const data = await loadWalkthrough(org.id, (await params).id);
   if (!data) notFound();
   const { walk, items, roomLabel, workOrder } = data;
+  const team = new Map((await teamOptions(org.id)).map(u=>[u.id, u.name]));
   const counts = [
     ...ACTIONS.map((a) => ({ label: ACTION_LABEL[a], n: items.filter((i) => i.action === a).length })),
     { label: "To decide", n: items.filter((i) => !i.action).length },
@@ -42,6 +45,8 @@ export default async function WalkthroughReport({ params }: { params: Promise<{ 
       <div className="space-y-5">
         {items.map((item, i) => {
           const wo = item.workOrderId ? workOrder.get(item.workOrderId) : null;
+          const detail = wo ?? item;
+          const owner = detail.assignedToId ? team.get(detail.assignedToId) : null;
           return (
             <div key={item.id} className="break-inside-avoid border-b border-slate-200 pb-5">
               <div className="flex items-start justify-between gap-3">
@@ -50,6 +55,10 @@ export default async function WalkthroughReport({ params }: { params: Promise<{ 
                 </p>
                 <ActionBadge action={item.action} />
               </div>
+              {!wo && item.title && <p className="mt-1 font-medium">{item.title}</p>}
+              {(wo || item.title) && <p className="mt-1 text-sm text-slate-600">
+                {[PRIORITY_LABEL[detail.priority], owner, detail.category, detail.dueDate && "Due "+formatDate(detail.dueDate)].filter(Boolean).join(" · ")}
+              </p>}
               {item.note && <p className="mt-1 whitespace-pre-wrap text-sm text-slate-800">{item.note}</p>}
               {wo && (
                 <p className="mt-1 text-sm text-slate-600">

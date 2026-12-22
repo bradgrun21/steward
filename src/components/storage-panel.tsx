@@ -2,14 +2,21 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { storageAction } from "@/app/actions/inventory";
+import { pinStoragePlace, storageAction } from "@/app/actions/inventory";
 import { Card, Field, inputClass, secondaryButtonClass as button } from "@/components/ui";
+import { ActionForm, Submit } from "./action-form";
+import { PinPicker } from "./pin-picker";
+import type { storageMapData } from "@/lib/storage-pins";
 import type { Building } from "@/lib/inventory";
 import type { StorageLocation, storageContents } from "@/lib/inventory-data";
 
-type StorageProps = { places: ReturnType<typeof storageContents>; reviewer: boolean };
+type StorageProps = {
+  places: ReturnType<typeof storageContents>;
+  reviewer: boolean;
+  mapData: Awaited<ReturnType<typeof storageMapData>>;
+};
 
-export function StorageDirectory({ buildings, rooms, building, room, places, reviewer }: StorageProps & {
+export function StorageDirectory({ buildings, rooms, building, room, places, reviewer, mapData }: StorageProps & {
   buildings: Building[]; rooms: StorageLocation[]; building?: string; room?: string;
 }) {
   const [site, setSite] = useState(building ?? "");
@@ -38,7 +45,7 @@ export function StorageDirectory({ buildings, rooms, building, room, places, rev
     </Card>
     <Card className="p-4">
       <h2 className="font-semibold">Storage locations · {visible.length}</h2>
-      <StorageList key={area || site} places={visible} locationId={area} reviewer={reviewer} labels={labels} />
+      <StorageList key={area || site} mapData={mapData} places={visible} locationId={area} reviewer={reviewer} labels={labels} />
     </Card>
   </div>;
 }
@@ -51,7 +58,7 @@ export function StoragePanel(props: StorageProps & { locationId: string }) {
   </details>;
 }
 
-function StorageList({ places, locationId, reviewer, labels }: StorageProps & {
+function StorageList({ places, locationId, reviewer, labels, mapData }: StorageProps & {
   locationId: string; labels?: Map<string, string>;
 }) {
   const [notice, setNotice] = useState("");
@@ -82,7 +89,9 @@ function StorageList({ places, locationId, reviewer, labels }: StorageProps & {
           <div className="flex flex-wrap items-center gap-3">
             <Link href={"/inventory/walk?storage=" + p.id} prefetch={false} className={button}>Scan here</Link>
             <Link href={"/inventory?storage=" + p.id} className="text-sm font-medium text-brand underline">View or add supplies</Link>
+            {mapData?.pins[p.id] && <Link href={"/map?type=storage&place=" + p.id} className="st-link">Show on map</Link>}
           </div>
+          {reviewer && mapData && <StoragePinEditor place={p} data={mapData} />}
         </> : <div className="flex flex-wrap items-center gap-2">
           Pending review
           {reviewer && <>
@@ -94,4 +103,16 @@ function StorageList({ places, locationId, reviewer, labels }: StorageProps & {
       <p role="status" className="text-sm">{busy ? "Working…" : notice}</p>
     </fieldset>
   );
+}
+
+function StoragePinEditor({ place, data }: {
+  place: StorageProps["places"][number]; data: NonNullable<StorageProps["mapData"]>;
+}) {
+  const plans = data.plans.filter(m => !m.locationId || m.locationId === place.buildingId);
+  const pin = data.pins[place.id];
+  if (!plans.length) return <Link className="st-link" href="/map#maps">Add a floor plan to pin this spot</Link>;
+  return <ActionForm action={pinStoragePlace.bind(null, place.id)}>
+    <PinPicker key={JSON.stringify(pin)} initial={pin} maps={plans}
+      storageActions={<Submit className="w-full">Save pin</Submit>} />
+  </ActionForm>;
 }

@@ -105,7 +105,7 @@ export function WalkItem({
             <summary className="cursor-pointer text-sm font-medium text-brand">Title, room, trade, priority, who</summary>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <Field label="Work order title" hint="Blank uses the first line of the description." className="sm:col-span-2">
-                <input name="title" maxLength={200} defaultValue={titleFrom(item.note, "")} className={inputClass} />
+                <input name="title" maxLength={200} defaultValue={item.title || titleFrom(item.note, "")} className={inputClass} />
               </Field>
               <Field label="Room">
                 <select name="locationId" defaultValue={item.locationId ?? ""} className={inputClass}>
@@ -116,7 +116,7 @@ export function WalkItem({
                 </select>
               </Field>
               <Field label="Trade">
-                <select name="category" defaultValue="" className={inputClass}>
+                <select name="category" defaultValue={item.category ?? ""} className={inputClass}>
                   <option value="">Not set</option>
                   {trades.map((c) => (
                     <option key={c}>{c}</option>
@@ -124,14 +124,17 @@ export function WalkItem({
                 </select>
               </Field>
               <Field label="Priority">
-                <select name="priority" defaultValue="normal" className={inputClass}>
+                <select name="priority" defaultValue={item.priority} className={inputClass}>
                   {PRIORITIES.map((p) => (
                     <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>
                   ))}
                 </select>
               </Field>
+              <Field label="Due date">
+                <input type="date" name="dueDate" defaultValue={item.dueDate ?? ""} className={inputClass}/>
+              </Field>
               <Field label="In house: who does it">
-                <select name="assignedToId" defaultValue="" className={inputClass}>
+                <select name="assignedToId" defaultValue={item.assignedToId ?? ""} className={inputClass}>
                   <option value="">Me</option>
                   {team.map((t) => (
                     <option key={t.id} value={t.id}>{t.name}</option>

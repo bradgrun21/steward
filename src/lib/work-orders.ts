@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
-import { getDb, schema } from "@/db";
-import type { Organization } from "@/db/schema";
+import { getDb, schema, type DB } from "@/db";
+import type { Organization, WorkOrder } from "@/db/schema";
 import { ACTIVE_STATUSES, type Priority } from "./constants";
 import { addDays, addInterval, todayIn } from "./dates";
 import { dispatchWorkOrder, maybeAutoDispatch } from "./dispatch";
@@ -30,7 +30,43 @@ type NewWorkOrder = {
   base?: string;
 };
 
-export async function createWorkOrder({ base, ...input }: NewWorkOrder) {
+type OrderValues = Omit<NewWorkOrder, "orgId" | "base"> &
+  Partial<Pick<WorkOrder, "reminderDays" | "pinMapId" | "pinX" | "pinY">>;
+
+/** Reserve consecutive numbers and record creation in the caller's transaction.
+ * Delivery and vendor dispatch stay outside this function. */
+export async function insertWorkOrders(
+  tx: DB,
+  org: Pick<Organization, "id" | "requireApproval">,
+  byAdmin: boolean,
+  inputs: OrderValues[],
+) {
+  if (!inputs.length) return [];
+  const [{ first }] = await tx
+    .update(organizations)
+    .set({ nextWorkOrderNumber: sql`${organizations.nextWorkOrderNumber} + ${inputs.length}` })
+    .where(eq(organizations.id, org.id))
+    .returning({ first: sql<number>`${organizations.nextWorkOrderNumber} - ${inputs.length}` });
+  const orders = await tx.insert(workOrders).values(inputs.map((input, i): typeof workOrders.$inferInsert => ({
+    ...input, orgId: org.id, number: first + i, photos: input.photos ?? [],
+    approvalStatus: !org.requireApproval ? "not_required" : input.source === "pm" || byAdmin ? "approved" : "pending",
+  }))).returning();
+  // SQL RETURNING does not guarantee row order.
+  orders.sort((a, b) => a.number - b.number);
+  await tx.insert(workOrderEvents).values(orders.map(wo => ({
+    orgId: org.id, workOrderId: wo.id, userId: wo.createdById, type: "created" as const,
+    body: wo.source === "public" ? `Reported by ${wo.reporterName || "a visitor"} using the public form`
+      : wo.source === "pm" ? "Opened automatically from the maintenance schedule"
+      : wo.source === "monitor" ? "Opened automatically from a thermostat reading"
+      : wo.source === "text" ? "Sent in by text message" : null,
+  })));
+  return orders;
+}
+
+export async function createWorkOrder(
+  { base, ...input }: NewWorkOrder,
+  link?: (tx: DB, order: WorkOrder) => Promise<void>,
+) {
   const db = await getDb();
   // The trade defaults to the asset's category so routing works from a QR scan.
   if (!input.category && input.assetId) {
@@ -38,45 +74,15 @@ export async function createWorkOrder({ base, ...input }: NewWorkOrder) {
     input.category = a?.category ?? null;
   }
   const [org] = await db.select().from(organizations).where(eq(organizations.id, input.orgId));
-  // Who must approve: scheduled maintenance was approved when it was scheduled,
-  // and an admin's own work orders need no second sign-off. Everything else waits.
-  let approvalStatus: "not_required" | "pending" | "approved" = "not_required";
-  if (org.requireApproval) {
-    let byAdmin = false;
-    if (input.createdById) {
-      const [u] = await db.select({ role: users.role }).from(users).where(eq(users.id, input.createdById));
-      byAdmin = u?.role === "admin";
-    }
-    approvalStatus = input.source === "pm" || byAdmin ? "approved" : "pending";
+  let byAdmin = false;
+  if (org.requireApproval && input.createdById) {
+    const [u] = await db.select({ role: users.role }).from(users).where(eq(users.id, input.createdById));
+    byAdmin = u?.role === "admin";
   }
   const [task] = input.pmTaskId ? await db.select().from(pmTasks).where(eq(pmTasks.id, input.pmTaskId)) : [];
   const wo = await db.transaction(async (tx) => {
-    // Claim the next number for this organisation.
-    const [{ number }] = await tx
-      .update(organizations)
-      .set({ nextWorkOrderNumber: sql`${organizations.nextWorkOrderNumber} + 1` })
-      .where(eq(organizations.id, input.orgId))
-      .returning({ number: sql<number>`${organizations.nextWorkOrderNumber} - 1` });
-    const [wo] = await tx
-      .insert(workOrders)
-      .values({ ...input, number, photos: input.photos ?? [], approvalStatus, reminderDays: task?.reminderDays ?? null })
-      .returning();
-    await tx.insert(workOrderEvents).values({
-      orgId: input.orgId,
-      workOrderId: wo.id,
-      userId: input.createdById ?? null,
-      type: "created",
-      body:
-        input.source === "public"
-          ? `Reported by ${input.reporterName || "a visitor"} using the public form`
-          : input.source === "pm"
-            ? "Opened automatically from the maintenance schedule"
-            : input.source === "monitor"
-              ? "Opened automatically from a thermostat reading"
-              : input.source === "text"
-                ? "Sent in by text message"
-              : null,
-    });
+    const [wo] = await insertWorkOrders(tx, org, byAdmin, [{ ...input, reminderDays: task?.reminderDays ?? null }]);
+    if (link) await link(tx, wo);
     // focus items collected on the recurring task since the last visit ride along
     if (task) {
       await tx
@@ -93,7 +99,7 @@ export async function createWorkOrder({ base, ...input }: NewWorkOrder) {
     }
     return wo;
   });
-  if (task?.vendorId && base && approvalStatus !== "pending") {
+  if (task?.vendorId && base && wo.approvalStatus !== "pending") {
     // a recurring task with its own vendor skips matching
     const [vendor] = await db.select().from(vendors).where(and(eq(vendors.id, task.vendorId), eq(vendors.active, true)));
     if (vendor) {
@@ -101,7 +107,7 @@ export async function createWorkOrder({ base, ...input }: NewWorkOrder) {
       return wo;
     }
   }
-  if (approvalStatus === "pending") {
+  if (wo.approvalStatus === "pending") {
     await notifyStaff(
       org.id,
       null,

@@ -3,7 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { requireSession } from "@/lib/auth";
+import { requireSession, requireTab } from "@/lib/auth";
+import type { ActionState } from "@/lib/form";
+import { saveStoragePin } from "@/lib/storage-pins";
 import { inventoryScope } from "@/lib/inventory";
 import { propose, review, verifiedInventory, suggestPlace, decidePlace } from "@/lib/inventory-data";
 
@@ -44,4 +46,18 @@ export async function storageAction(id: string, action: string, name = "") {
   revalidatePath("/inventory/walk");
   revalidatePath("/inventory");
   return ok;
+}
+
+export async function pinStoragePlace(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  const session = await requireTab("map");
+  const db = await getDb();
+  const scope = await verifiedInventory(db, inventoryScope(session));
+  if (!scope?.reviewer) return { error: "Only inventory reviewers can change storage pins." };
+  const ok = await saveStoragePin(db, scope, session.hidden, id, fd);
+  if (!ok) return { error: "Tap the spot on a map for this building, or refresh if the location changed." };
+  revalidatePath("/inventory/storage");
+  revalidatePath("/inventory");
+  revalidatePath("/locations/[id]", "page");
+  revalidatePath("/map");
+  return { ok: fd.get("pinMapId") ? "Pin saved." : "Pin removed." };
 }

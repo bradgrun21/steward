@@ -372,6 +372,13 @@
       "when": 1797906565049,
       "tag": "0052_facility_guides",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1797912176011,
+      "tag": "0053_walkthrough_drafts_storage_pins",
+      "breakpoints": true
     }
   ]
 }

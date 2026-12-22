@@ -3,7 +3,8 @@ import { pinText } from "@/lib/map-look";
 import type { Pin } from "@/lib/maps";
 
 /** Shared look of a pin so the picker, the maps and the lists all match. */
-export function pinClass(waiting?: boolean, asset?: boolean, safety?: boolean): string {
+export function pinClass(waiting?: boolean, asset?: boolean, safety?: boolean, storage?: boolean): string {
+  if (storage) return "grid min-h-8 min-w-8 place-items-center whitespace-nowrap rounded-lg border-2 border-white bg-brand px-1 text-xs font-bold text-white shadow";
   // equipment is a square so it never reads as work to do, even without colour;
   // shutoffs and safety items are a yellow tag with a letter code
   return `grid h-7 min-w-7 place-items-center whitespace-nowrap border-2 px-1 text-xs font-bold shadow ${safety ? "rounded-sm" : asset ? "rounded-md" : "rounded-full"} ${
@@ -11,9 +12,9 @@ export function pinClass(waiting?: boolean, asset?: boolean, safety?: boolean): 
   }`;
 }
 
-export function PinNumber({ n, waiting, asset, code, label, icon }: { n: number; waiting?: boolean; asset?: boolean; code?: string; label?: string | null; icon?: string | null }) {
+export function PinNumber({ n, waiting, asset, storage, code, label, icon }: { n: number; storage?: boolean; waiting?: boolean; asset?: boolean; code?: string; label?: string | null; icon?: string | null }) {
   return (
-    <span className={`${pinClass(waiting, asset, !!code)} shrink-0 print:border-slate-900`} aria-hidden>
+    <span className={`${pinClass(waiting, asset, !!code, storage)} shrink-0 print:border-slate-900`} aria-hidden>
       {code ?? pinText(n, label, icon)}
     </span>
   );
@@ -28,7 +29,7 @@ export function PinMap({ src, name, pins }: { src: string; name: string; pins: P
         <img src={src} alt={`Map: ${name}`} className="block h-auto w-full" />
         {pins.map((p) => {
           const style = { left: `${p.x * 100}%`, top: `${p.y * 100}%` };
-          const cls = `absolute -translate-x-1/2 -translate-y-1/2 ${pinClass(p.waiting, p.asset, !!p.code)}`;
+          const cls = `absolute -translate-x-1/2 -translate-y-1/2 ${pinClass(p.waiting, p.asset, !!p.code, p.storage)}`;
           const text = p.code ?? pinText(p.n, p.label, p.icon);
           const label = `${p.code ?? p.label ?? p.n}: ${p.title}${p.waiting ? " (reported done, waiting for a check)" : ""}`;
           return p.href ? (

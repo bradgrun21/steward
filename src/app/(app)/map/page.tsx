@@ -1,3 +1,8 @@
+import { notFound } from "next/navigation";
+import { inventoryScope } from "@/lib/inventory";
+import { verifiedInventory } from "@/lib/inventory-data";
+import { storagePins } from "@/lib/storage-pins";
+import { StoragePlan } from "@/components/storage-plan";
 import { LayerPlan } from "@/components/layer-plan";
 import { allowedLayers, mapData } from "@/lib/map-data";
 import { todayIn, isValidDate, addDays } from "@/lib/dates";
@@ -24,7 +29,7 @@ import { capturePins } from "@/lib/capture-queries";
 
 export const metadata = { title: "Map" };
 
-export default async function MapPage({ searchParams }: { searchParams: Promise<{ vendor?: string; type?: string; day?: string }> }) {
+export default async function MapPage({ searchParams }: { searchParams: Promise<{ vendor?: string; type?: string; day?: string; place?: string }> }) {
   const session = await requireTab("map");
   const { org, hidden } = session;
   const sp = await searchParams;
@@ -37,12 +42,17 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
   const equipment = sp.type === "asset";
   const safety = sp.type === "safety";
   const rooms = sp.type === "rooms";
-  const [maps, all, markers, places, data] = await Promise.all([
+  const storage = sp.type === "storage";
+  const gate = inventoryScope(session);
+  const inventory = gate && await verifiedInventory(await getDb(), gate);
+  if (storage && !inventory) notFound();
+  const [maps, all, markers, places, data, pins] = await Promise.all([
     placedMaps(org.id),
-    layer || safety || rooms ? [] : equipment ? assetPins(org.id) : openPins(org.id),
+    layer || safety || rooms || storage ? [] : equipment ? assetPins(org.id) : openPins(org.id),
     safety ? listMarkers(org.id) : [],
-    locationOptions(org.id),
+    storage ? [] : locationOptions(org.id),
     layer ? mapData(session,layer,today,day) : null,
+    storage && inventory ? storagePins(await getDb(), inventory, hidden) : [],
   ]);
   const buildings = places.filter((p) => !p.parentId);
   const outlined = rooms
@@ -75,6 +85,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
           layer==="health" ? "Tap a score for costs and open work. A question mark means incomplete records."
           : layer==="service" ? "Each pin shows the next scheduled visit. Tap it for all due dates."
           : layer==="cleaning" ? "Tap an outlined room for events and cleaning tasks."
+          : storage ? "Tap a green pin to see the supplies stored there."
           : equipment ? "Tap a unit to open its record."
           : safety
             ? "Shutoffs, panels and safety equipment, marked where they are. Print this page for the on-call binder."
@@ -83,7 +94,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
               : "Open work pinned where it is. A pin comes off when your team closes the work order or ticks the item as checked."
         }
       />
-      {maps.length === 0 ? (
+      {maps.length === 0 && !storage ? (
         <Empty title="No maps yet">
           Add a picture of the site below: a screenshot from a satellite map, a site plan, or a floor plan. Then pin work orders and visit items on it.
         </Empty>
@@ -91,8 +102,9 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
         <>
           <nav aria-label="What to show" className="no-print mb-4 flex flex-wrap gap-2" data-map-views>
             {[
-              { href: "/map", label: "Open work", on: !layer && !equipment && !safety && !rooms },
+              { href: "/map", label: "Open work", on: !layer && !equipment && !safety && !rooms && !storage },
               { href: "/map?type=asset", label: `All equipment${equipment ? ` · ${all.length}` : ""}`, on: equipment },
+              ...(inventory ? [{ href: "/map?type=storage", label: "Storage", on: storage }] : []),
               ...layers.map(l=>({href:"/map?type="+l,label:labels[l],on:l===layer})),
               { href: "/map?type=safety", label: "Shutoffs and safety", on: safety },
               { href: "/map?type=rooms", label: "Rooms and areas", on: rooms },
@@ -107,6 +119,9 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
               </Link>
             ))}
           </nav>
+          {storage && inventory && (
+            <StoragePlan maps={maps} pins={pins} buildings={inventory.buildings} selected={sp.place} />
+          )}
           {equipment && unpinned.length > 0 && (
             <details className="no-print mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-unpinned>
               <summary className="cursor-pointer font-medium">
@@ -134,7 +149,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
             {data.missing} {layer==="cleaning"?"on the cleaning list without room outlines.":"active units without pins."}{" "}
             <Link className="underline" href={layer==="cleaning"?"/cleaning?day="+day:"/map?type=asset"}>View list</Link>
           </p>}
-          {!layer && !equipment && !safety && !rooms && (
+          {!layer && !equipment && !safety && !rooms && !storage && (
           <form key={JSON.stringify(sp)} className="no-print mb-4 flex flex-wrap items-end gap-3">
             <Field label="Vendor">
               <select name="vendor" defaultValue={sp.vendor ?? ""} className={inputClass}>
@@ -159,7 +174,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
             )}
           </form>
           )}
-          <div className="space-y-6">
+          {!storage && <div className="space-y-6">
             {maps.map((m, i) => {
               const pins = numbered.filter((p) => p.mapId === m.id);
               const marks = markers.filter((k) => k.mapId === m.id);
@@ -301,12 +316,12 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
                 </div>
               );
             })}
-          </div>
+          </div>}
         </>
       )}
 
-      <Card className="no-print mt-8 p-5">
-        <h2 className="font-semibold text-slate-900">Maps</h2>
+      {!storage && <Card className="no-print mt-8 p-5">
+        <h2 id="maps" className="font-semibold text-slate-900">Maps</h2>
         <p className="mt-1 text-sm text-slate-500">
           Any picture works. For outdoor work, screenshot the satellite view of the property; for indoor work, add a floor plan for each building and floor.
         </p>
@@ -367,7 +382,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
           </Field>
           <Submit>Add map</Submit>
         </ActionForm>
-      </Card>
+      </Card>}
     </>
   );
 }

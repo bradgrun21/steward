@@ -12,12 +12,13 @@ import { decideItem, submitItem } from "@/app/actions/inventory";
 
 const blank = { storageId: null as string | null, name: "", category: "", spot: "", notes: "", buildingId: "", replaces: null as string | null };
 
-export default function Directory({ at, reviewing, adding, building, places, initial, buildings, items, reviewer, teach }: {
-  at?: string; reviewing: boolean; adding: boolean; building: string; places: StoragePlace[]; initial: string; buildings: Building[]; items: Item[]; reviewer: boolean; teach: boolean;
+export default function Directory({ at, reviewing, adding, building, places, initial, buildings, items, reviewer, teach, pinned }: {
+  at?: string; reviewing: boolean; adding: boolean; building: string; places: StoragePlace[]; initial: string; buildings: Building[]; items: Item[]; reviewer: boolean; teach: boolean; pinned: string[];
 }) {
   const [view, setView] = useState(adding ? "Add" : reviewing ? "Review" : "Find");
   const [query, setQuery] = useState("");
   const [storage, setStorage] = useState(initial);
+  const onMap = new Set(pinned);
   const placeById = new Map(places.map(p => [p.id, p]));
   const label = (id: string | null) => id && placeById.get(id)?.label;
   const [site, setSite] = useState(building);
@@ -174,6 +175,7 @@ export default function Directory({ at, reviewing, adding, building, places, ini
             : "Original changed. Reject this suggestion and resubmit."}</p>}
           <div className="flex flex-wrap gap-2">
             {view === "Find" ? <>
+              {i.storageId && onMap.has(i.storageId) && <Link className={secondary} href={"/map?type=storage&place=" + i.storageId}>Show on map</Link>}
               <button className={secondary} onClick={() => open("Add", i)}>Suggest change</button>
               {reviewer && <button className={secondary} onClick={() => { if (confirm("Archive " + i.name + "?")) decide("archived"); }}>Archive</button>}
             </> : reviewer && <>
