@@ -6,6 +6,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
+import { inventoryScope,MAX_COUNT } from "@/lib/inventory";
+import { verifiedInventory,listItems } from "@/lib/inventory-data";
+import { pools,poolKey,setBooking } from "@/lib/reservations";
 import { requireTab } from "@/lib/auth";
 import { isValidDate } from "@/lib/dates";
 import { briefInput, generateBrief } from "@/lib/event-brief";
@@ -25,7 +28,8 @@ class Invalid extends Error { }
 const stale = "This event changed. Refresh Events and try again.";
 
 export async function updateEvent(id: string, key: string, op: string, _: ActionState, fd: FormData): Promise<ActionState> {
-  const { org, user, hidden, home } = await requireTab("calendar");
+  const session=await requireTab("calendar");
+  const { org, user, hidden, home } = session;
   const orgId = org.id;
   const db = await getDb();
   if (!valid(id) || typeof key !== "string") return { error: stale };
@@ -92,9 +96,31 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
       const values = { title, assignedToId, due: due || null, teardown: str(fd, "phase") === "teardown" };
       const spread=(payload:import("@/db/schema").SeriesPayload)=>distribute(tx,event,org.timezone,fd,payload);
       switch (op) {
+        case "reserve":case "release":{
+          const gate=await verifiedInventory(tx,inventoryScope(session));
+          if(!gate) throw new Invalid("Inventory access required.");
+          const key=str(fd,"pool");
+          const existing=d.equipment?.find(b=>poolKey(b)===key);
+          if(JSON.stringify(existing??null)!==str(fd,"previous")) throw new Invalid("This reservation changed. Refresh before editing.");
+          if(op==="release"){
+            if(!existing)throw new Invalid(stale);
+            setBooking(d,{...existing,quantity:0});
+            break;
+          }
+          const pool=pools(await listItems(tx,gate),gate.buildings).find(p=>p.key===key);
+          if(!pool||pool.unit!==str(fd,"unit"))throw new Invalid("Inventory changed. Choose an approved item and building again.");
+          const quantity=Number(str(fd,"quantity")),before=Number(str(fd,"before")),after=Number(str(fd,"after"));
+          if(!Number.isInteger(quantity)||quantity<1||quantity>MAX_COUNT||[before,after].some(m=>!Number.isInteger(m)||m<0||m>1440))throw new Invalid("Use a whole quantity and 0–1440 minutes for each buffer.");
+          const booking={item:pool.item,building:pool.building,quantity,before,after,unit:pool.unit};
+          setBooking(d,booking);
+          await spread({kind:"equipment",booking});
+          break;
+        }
         case "stopRule": {
           if(!valid(ref)||user.role!=="admin") throw new Invalid(stale);
           const r=schema.eventRules;
+          const [rule]=await tx.select().from(r).where(and(eq(r.id,ref),eq(r.orgId,orgId)));
+          if(rule?.payload.kind==="equipment"&&!inventoryScope(session))throw new Invalid("Inventory access required.");
           await tx.delete(r).where(and(eq(r.id,ref),eq(r.orgId,orgId),eq(r.series,seriesId(event))));
           break;
         }
@@ -193,8 +219,9 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
   }
   revalidatePath("/events", "layout");
   revalidatePath("/dashboard");
+  if(["reserve","release","reconnect"].includes(op))revalidatePath("/inventory");
   if (op === "order") revalidatePath("/work-orders");
-  redirect("/events/" + target);
+  redirect("/events/" + target + (["reserve","release"].includes(op)?"?equipment=1#equipment":""));
 }
 
 export async function saveManualEvent(id: string | null, _: ActionState, fd: FormData): Promise<ActionState> {
@@ -209,5 +236,6 @@ export async function saveManualEvent(id: string | null, _: ActionState, fd: For
   if ("error" in result) return { error: result.error };
   revalidatePath("/events", "layout");
   revalidatePath("/dashboard");
+  revalidatePath("/inventory");
   redirect("/events/" + result.planId);
 }

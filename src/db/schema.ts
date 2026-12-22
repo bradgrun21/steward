@@ -1319,7 +1319,9 @@ export const scheduledDeliveries = pgTable("scheduled_deliveries", {
 
 // A facilities plan survives removal or rescheduling of its feed occurrence.
 // Never cascade from the disposable calendar cache.
+export type Reservation = { item: string; building: string; quantity: number; before: number; after: number; unit: string };
 export type EventDetails = {
+  equipment?: Reservation[];
   brief?: {
     at: string; hash: string; summary: string; diagrams: string[];
     supplies: { item: string; quantity: string; source: string }[];
@@ -1417,6 +1419,7 @@ export const eventMessages = pgTable("event_messages", {
 }, t => [index("event_messages_review").on(t.orgId, t.state)]);
 
 export type SeriesPayload =
+  | {kind:"equipment"; booking:Reservation}
   | { kind: "task"; id: string; shared: boolean; title: string; teardown: boolean; owner: string | null; offset: number | null }
   | { kind: "note"; note: NonNullable<EventDetails["notes"]>[number] }
   | { kind: "file"; file: NonNullable<EventDetails["files"]>[number] }

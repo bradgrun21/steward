@@ -40,7 +40,7 @@ export function Directory({ rows, today }: { rows: Row[]; today: string }) {
             summary={items.length === 1 ? items[0].title : [...new Set(items.map(r => r.campus))].join(" · ")} />
           <div className="st-contents">{items.map(r => <Link key={r.id} href={"/events/" + r.id} className="st-leaf st-child">
             <span className="min-w-0 flex-1 font-semibold">{r.title}<small className="block font-normal text-slate-600">{[r.time, r.manual ? "Manual" : "", r.campus, r.location !== r.campus ? r.location : ""].filter(Boolean).join(" · ")}</small></span>
-            <span className={"rounded-lg px-2 py-1 text-xs font-medium " + (r.status === "Unreviewed" ? "bg-slate-100" : r.status.endsWith("open") ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-900")}>{r.status}</span>›
+            <span className={"rounded-lg px-2 py-1 text-xs font-medium " + (r.status === "Unreviewed" ? "bg-slate-100" : r.status.endsWith("open")||["Shortage","Transfer","Check stock"].includes(r.status) ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-900")}>{r.status}</span>›
           </Link>)}</div>
         </details>;
       })}

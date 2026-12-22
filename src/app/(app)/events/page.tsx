@@ -1,3 +1,4 @@
+import { equipment } from "@/lib/reservation-data";
 import { getDb, schema } from "@/db";
 import { and,eq } from "drizzle-orm";
 import { buttonClass } from "@/components/ui";
@@ -12,8 +13,13 @@ import { Directory } from "./directory";
 export const metadata = { title: "Events" };
 
 export default async function Events() {
-  const { org, user, home } = await requireTab("calendar");
-  const [{ events, plans, tasksByPlan, byKey, current }, rooms] = await Promise.all([schedule(org.id), locationOptions(org.id)]);
+  const session=await requireTab("calendar");
+  const { org, user, home } = session;
+  const [data, rooms] = await Promise.all([schedule(org.id), locationOptions(org.id)]);
+  const {events,plans,tasksByPlan,byKey,current}=data;
+  const stock=await equipment(await getDb(),session,data);
+  const warnings=new Map<string,string>();
+  for(const row of stock?.rows??[])if(row.attention&&(!warnings.has(row.plan)||row.status.startsWith("Short")))warnings.set(row.plan,row.status.startsWith("Short")?"Shortage":row.transfer?"Transfer":"Check stock");
   const m=schema.eventMessages;
   const waiting=user.role==="admin"&&!home?await (await getDb()).$count(m,and(eq(m.orgId,org.id),eq(m.state,"review"))):0;
   const labels = new Map(rooms.map(r => [r.id, r.label]));
@@ -26,7 +32,7 @@ export default async function Events() {
     return {
       manual: e.manual, id: plan?.id || e.id, title: e.title, campus, location: places.join(", ") || e.location,
       day: eventDay(e.startsAt, org.timezone), end: eventDay(new Date(e.endsAt.getTime() - 1), org.timezone),
-      time: e.allDay ? "All day" : fmt.format(e.startsAt), status: readiness(tasksByPlan.get(plan?.id ?? "") ?? [])
+      time: e.allDay ? "All day" : fmt.format(e.startsAt), status: warnings.get(plan?.id??"")||readiness(tasksByPlan.get(plan?.id ?? "") ?? [])
     };
   });
   const detached = plans.filter(p => !current.has(p.key));

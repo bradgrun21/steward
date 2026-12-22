@@ -14,10 +14,22 @@ import { buildingName, direction, locationName, Thumbnail, uncertain, type Conte
 import { ItemDetail } from "./item-detail";
 import { ItemForm } from "./item-form";
 
-type Props = Context & { at?: string; building: string; initial: string; items: Item[] };
+type Booking={id:string;item:string;plan:string;title:string;when:string;equipment:string;attention:boolean;status:string};
+function Bookings({rows}:{rows?:Booking[]}){
+  if(!rows?.length)return null;
+  const issues=rows.filter(r=>r.attention).length;
+  return <details className="my-3 rounded-xl border border-slate-200 bg-white p-4 text-sm">
+    <summary className="cursor-pointer font-semibold">Event reservations · {rows.length} {issues>0&&<span className="text-amber-900"> · {issues} to review</span>}</summary>
+    <div className="max-h-96 overflow-auto">{rows.map(r=><Link key={r.id} href={"/events/"+r.plan+"?equipment=1#equipment"} className="block space-y-1 border-b py-3 wrap-anywhere">
+      <b className="st-link">{r.title} · {r.when}</b><p>{r.equipment}</p>
+      <p className={r.attention?"text-amber-900 font-semibold":"text-emerald-800"}>{r.status}</p>
+    </Link>)}</div>
+  </details>;
+}
+type Props = Context & { bookings?:Booking[]; at?: string; building: string; initial: string; items: Item[] };
 const action = "inline-flex min-h-11 items-center justify-center gap-1.5 text-sm font-semibold text-brand";
 
-export default function Directory({ at, building, initial, items, ...context }: Props) {
+export default function Directory({ at, building, initial, items, bookings, ...context }: Props) {
   const { buildings, places, reviewer } = context;
   const params = useSearchParams();
   const mode = params.get("mode");
@@ -106,6 +118,7 @@ export default function Directory({ at, building, initial, items, ...context }: 
   </fieldset>;
   if (item) return <fieldset className="min-w-0" disabled={busy}>
     {notice}
+    <Bookings rows={bookings?.filter(b=>b.item===item.id)}/>
     <ItemDetail key={item.id} item={item} context={context} previous={items.find(i => i.id === item.replaces)}
       edit={section => move("edit", item.id, section)}
       archive={reviewer ? () => void archive(item) : undefined} back={() => move("", "", "", "", true)}/>
@@ -134,6 +147,7 @@ export default function Directory({ at, building, initial, items, ...context }: 
         </button>
       </div>
     </div>
+    <Bookings rows={bookings}/>
     {filter && <div className="st-panel grid gap-3 p-4 sm:grid-cols-2">
       <select aria-label="Campus or building" className={inputClass} value={site} onChange={e => { setSite(e.target.value); setStorage(""); }}>
         <option value="">All campuses</option>

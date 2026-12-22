@@ -1,3 +1,6 @@
+import { equipment } from "@/lib/reservation-data";
+import { poolKey } from "@/lib/reservations";
+import { Reserve } from "./reserve";
 import { option, seriesId } from "@/lib/event-series";
 import { Scope } from "../scope";
 import { AlertEditor } from "./alerts";
@@ -32,10 +35,12 @@ function section(icon: IconName, title: string, summary: string, children: React
   </details>;
 }
 
-export default async function EventPage({ params }: { params: Promise<{ id: string }> }) {
-  const { org, user, hidden, home } = await requireTab("calendar");
+export default async function EventPage({ params,searchParams }: { searchParams:Promise<{equipment?:string}>; params: Promise<{ id: string }> }) {
+  const session=await requireTab("calendar");
+  const { org, user, hidden, home } = session;
   const { id } = await params;
-  const { plans, events, tasks, tasksByPlan, current, byKey } = await schedule(org.id);
+  const data=await schedule(org.id);
+  const { plans, events, tasks, tasksByPlan, current, byKey } = data;
   const saved = plans.find(p => p.id === id);
   const event = saved ? current.get(saved.key) : events.find(e => e.id === id);
   const plan = saved ?? (event ? byKey.get(event.key) : undefined);
@@ -75,12 +80,29 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
   const history=admin&&plan?await db.select({kind:m.kind,state:m.state}).from(m).where(and(eq(m.orgId,org.id),eq(m.planId,plan.id))):[];
   const sent=history.filter(h=>h.kind==="ready"||h.kind==="missing");
   const paused=d.alerts&&!recipients.some(r=>r.version===d.alerts?.version);
+  const stock=event?await equipment(db,session,data):null;
+  const booked=stock?.rows.filter(h=>h.plan===plan?.id)??[];
+  const issues=booked.filter(h=>h.attention);
+  const shortage=issues.find(h=>h.status.startsWith("Short"));
+  const stockAlert=shortage?shortage.status+" "+shortage.pool?.name:issues.some(h=>h.transfer)?"Transfer needed":issues.length?"Check equipment":"";
+  if(stockAlert)flags.push(stockAlert+" · see Equipment");
   const checks=flags.length+repairs.length;
   const options=events.map(e=>option(e,org.timezone));
   const series=event?seriesId(event):"";
   const dates=series?options.filter(o=>o.series===series):[];
   const rules=schema.eventRules;
-  const activeRules=admin&&series?await db.select().from(rules).where(and(eq(rules.orgId,org.id),eq(rules.series,series))):[];
+  const allRules=admin&&series?await db.select().from(rules).where(and(eq(rules.orgId,org.id),eq(rules.series,series))):[];
+  const activeRules=allRules.filter(rule=>rule.payload.kind!=="equipment"||stock);
+  function ruleLabel(x:import("@/db/schema").SeriesPayload){
+    switch(x.kind){
+      case "equipment":return "Equipment · "+x.booking.quantity+" "+(stock?.catalog.find(pool=>pool.key===poolKey(x.booking))?.name??"items");
+      case "task":return x.title;
+      case "note":return x.note.text.slice(0,90);
+      case "file":return x.file.filename;
+      case "order":return "Linked work order";
+      case "contact":return x.name;
+    }
+  }
   const scope=(task=false,hint?:string,existing=false)=>event&&options.length>1?<Scope options={options} id={event.id} task={task} hint={hint} existing={existing}/>:null;
   const form = (op: string, children: ReactNode, ref?: string, confirm?: string) => (
     event || op === "reconnect" ? <ActionForm action={updateEvent.bind(null, plan?.id ?? id, key, op)} className="space-y-3">
@@ -145,7 +167,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
     </div>
     <header className="st-group-header">
       <div className="flex flex-wrap items-center justify-between gap-2"><h1>{record.title}</h1>
-        <span className="rounded-xl bg-white px-3 py-2 text-sm font-semibold">{event ? readiness(jobs) : "Off calendar"}</span></div>
+        <span className="rounded-xl bg-white px-3 py-2 text-sm font-semibold">{event ? stockAlert||readiness(jobs) : "Off calendar"}</span></div>
       <p className="mt-2 font-medium">{start}{end && " – " + end}</p>
       <p className="mt-1 text-sm wrap-anywhere">{[campus, places.join(", ") || record.location].filter((v, i, a) => v && a.indexOf(v) === i).join(" · ")}</p>
       {dates.length>1&&<details className="mt-2 text-sm"><summary className="cursor-pointer font-semibold">Series · {dates.findIndex(o=>o.id===event?.id)+1} of {dates.length} dates</summary>
@@ -159,8 +181,26 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
     </div>}
     {!event?.manual && org.cleaning?.syncError && <p className="mb-4 text-amber-900">Calendar refresh failed. Verify the time before setup.</p>}
     <div className="st-tree">
+      {event&&stock&&section("work","Equipment",stockAlert||(booked.length?"Reserved from Inventory":"Reserve tables, chairs and more"),<>
+        {booked.map(h=><div key={h.key} className="space-y-1 border-b pb-3 text-sm wrap-anywhere">
+          <div className="flex flex-wrap justify-between gap-2"><b>{h.booking.quantity} {h.booking.unit} {h.pool?.name??"Unavailable inventory item"}</b>
+            <span className={h.attention?"font-semibold text-amber-900":"text-emerald-800"}>{h.status}</span></div>
+          <p>{when(new Date(h.start))} – {when(new Date(h.end))}</p>
+          {h.pool&&<p>Pickup · {h.pool.origin} · {h.pool.spots.join(" / ")}</p>}
+          {h.transfer&&<p className="font-semibold text-amber-900">Transfer · {h.pool?.campus} → {h.destination}</p>}
+          {!h.destination&&<p>Set the campus under Contact & campus to check transfers.</p>}
+          {!!h.conflicts.length&&<details><summary className="cursor-pointer">Overlaps · {h.peak} reserved elsewhere at peak</summary>
+            {h.conflicts.map(other=><Link key={other.plan} href={"/events/"+other.plan} className="st-link block">{other.title} · {other.booking.quantity} · {when(new Date(other.start))}</Link>)}</details>}
+          {form("release",<><input type="hidden" name="pool" value={h.key}/><input type="hidden" name="previous" value={JSON.stringify(h.booking)}/>
+            <Submit variant="link-danger" confirm="Release this equipment for this date only?">Release this date</Submit></>)}
+        </div>)}
+        {stock.catalog.length? <details open={!booked.length}><summary className="cursor-pointer st-link mb-3">Reserve or update equipment</summary>
+          {form("reserve",<Reserve key={JSON.stringify(d.equipment)} catalog={stock.catalog} holds={stock.holds} plan={plan?.id??""} start={+event.startsAt} end={+event.endsAt} id={event.id} options={options} destination={stock.destinations.get(event.id)??""}/>)}
+        </details>:<p>Add an approved item in Inventory to reserve equipment.</p>}
+        <Link className="st-link block" href="/inventory">View inventory and reservations ›</Link>
+      </>,booked.length,(await searchParams).equipment==="1","equipment")}
       {event&&!!activeRules.length&&section("calendar","Series assignments","Following new calendar dates",activeRules.map(rule=><div key={rule.id} className="border-b pb-2 text-sm wrap-anywhere">
-        <b>{rule.payload.kind==="task"?rule.payload.title:rule.payload.kind==="note"?rule.payload.note.text.slice(0,90):rule.payload.kind==="file"?rule.payload.file.filename:rule.payload.kind==="order"?"Linked work order":rule.payload.name}</b>
+        <b>{ruleLabel(rule.payload)}</b>
         <p>{rule.since?"From "+when(rule.since):"Entire series"}</p>
         {form("stopRule",<Submit variant="link-danger" confirm="Stop adding this to newly synced dates? Existing dates stay unchanged.">Stop following</Submit>,rule.id)}
       </div>),activeRules.length)}

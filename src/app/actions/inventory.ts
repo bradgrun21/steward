@@ -22,6 +22,7 @@ function refreshInventory() {
   revalidatePath("/inventory/storage");
   revalidatePath("/inventory/walk");
   revalidatePath("/inventory");
+  revalidatePath("/events","layout");
 }
 
 export async function saveItemDetails(data: FormData) {

@@ -1,3 +1,4 @@
+import { setBooking,poolKey } from "./reservations";
 import { createHash } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
@@ -38,6 +39,9 @@ async function apply(tx: DB, e: Event, x: SeriesPayload, zone: string) {
   const [plan] = await tx.select().from(p).where(owned).for("update");
   const d = plan.details;
   switch (x.kind) {
+    case "equipment":
+      if(x.booking.quantity&&d.equipment?.some(b=>poolKey(b)===poolKey(x.booking))) return;
+      setBooking(d,x.booking);break;
     case "task": {
       const [source] = await tx.select().from(t).where(and(eq(t.id, x.id), eq(t.orgId, orgId)));
       if (!source || source.planId === plan.id || d.sharedTasks?.includes(x.id)) return;
@@ -83,7 +87,12 @@ export async function distribute(tx: DB, anchor: Event, zone: string, fd: FormDa
   const dates = candidates.filter(e => e.id !== anchor.id && (custom || seriesId(e) === series && (!since || e.startsAt >= since)));
   if (dates.length !== ids.length || dates.some(e => !ids.includes(e.id))) throw new SeriesError("The dates changed. Refresh before applying this assignment.");
   for (const date of dates) await apply(tx, date, payload, zone);
-  if (!anchor.manual && !custom && fd.has("follow")) {
+  if (!anchor.manual && !custom && fd.has("follow") && (payload.kind!=="equipment"||payload.booking.quantity>0)) {
+    if(payload.kind==="equipment"){
+      const existing=await tx.select().from(r).where(and(eq(r.orgId,orgId),eq(r.series,series))).for("update");
+      if(existing.some(row=>row.payload.kind==="equipment"&&poolKey(row.payload.booking)===poolKey(payload.booking)))
+        throw new SeriesError("This item already follows the series. Uncheck later dates or stop the existing series assignment first.");
+    }
     await tx.insert(r).values({ orgId, series, since, payload, applied: [anchor.key, ...dates.map(d => d.key)] });
   }
 }
