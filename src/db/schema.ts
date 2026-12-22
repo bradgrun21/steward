@@ -1314,3 +1314,39 @@ export const scheduledDeliveries = pgTable("scheduled_deliveries", {
   uniqueIndex("scheduled_delivery_key_idx").on(t.orgId, t.key),
   check("scheduled_delivery_state", sql`${t.state} IN ('sending', 'sent', 'uncertain')`),
 ]);
+
+// A facilities plan survives removal or rescheduling of its feed occurrence.
+// Never cascade from the disposable calendar cache.
+export type EventDetails = {
+  contact?: string;
+  phone?: string;
+  campus?: string;
+  notes?: { id: string; text: string; by: string; at: string }[];
+  files?: { storedName: string; filename: string }[];
+  orders?: string[];
+  sharedTasks?: string[];
+};
+export const eventPlans = pgTable("event_plans", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  key: text("key").notNull(),
+  title: text("title").notNull(),
+  location: text("location").notNull(),
+  startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+  endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+  details: jsonb("details").$type<EventDetails>().notNull().default({}),
+}, t => [uniqueIndex("event_plan_occurrence").on(t.orgId, t.key)]);
+export type EventPlan = typeof eventPlans.$inferSelect;
+
+export const eventTasks = pgTable("event_tasks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  planId: uuid("plan_id").notNull().references(() => eventPlans.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  teardown: boolean("teardown").notNull().default(false),
+  assignedToId: uuid("assigned_to_id").references(() => users.id, { onDelete: "set null" }),
+  due: date("due"),
+  done: boolean("done").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [index("event_tasks_org_plan").on(t.orgId,t.planId)]);
+export type EventTask = typeof eventTasks.$inferSelect;

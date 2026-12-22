@@ -17,6 +17,7 @@ const ALL: {
     screens: [
       { href: "/work-orders", label: "Work orders", needs: ["work-orders"] },
       { href: "/calendar", label: "Calendar", needs: ["calendar"] },
+      { href: "/events", label: "Events", needs: ["calendar"] },
       { href: "/walkthroughs", label: "Walkthroughs", needs: ["walkthroughs"] },
     ],
   },
@@ -135,6 +136,7 @@ export function shortcuts(tabs: NavTab[]) {
         ...pick("/dashboard", "home", "Today"),
         ...pick("/work-orders", "work"),
         ...pick("/calendar", "calendar"),
+        ...pick("/events", "calendar"),
         ...pick("/upkeep", "upkeep", "Maintenance"),
       ],
     },

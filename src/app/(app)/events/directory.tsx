@@ -1,0 +1,49 @@
+"use client";
+import Link from "next/link";
+import { useState } from "react";
+import { inputClass } from "@/components/ui";
+import { GroupSummary } from "@/components/nested-list";
+import { formatDate } from "@/lib/dates";
+
+type Row = { id: string; title: string; campus: string; location: string; day: string; end: string; time: string; status: string };
+export function Directory({ rows, today }: { rows: Row[]; today: string }) {
+  const [q, search] = useState("");
+  const [site, choose] = useState("");
+  const [day, pick] = useState("");
+  const [view, filter] = useState("Upcoming");
+  const groups = new Map<string, Row[]>();
+  for (const r of rows) {
+    if (site && r.campus !== site) continue;
+    if (day ? (r.day > day || r.end < day) : (view === "Past" ? r.end >= today : r.end < today)) continue;
+    if (view === "Needs attention" && ["Ready", "Complete"].includes(r.status)) continue;
+    if (![r.title, r.campus, r.location].join(" ").toLowerCase().includes(q.toLowerCase().trim())) continue;
+    const group = groups.get(r.day) ?? [];
+    group.push(r); groups.set(r.day, group);
+  }
+  const days = [...groups.keys()];
+  if (view === "Past") days.reverse();
+  return <>
+    <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-[1fr_13rem_12rem]">
+      <input type="search" className={inputClass + " col-span-2 sm:col-span-1"} aria-label="Search events" placeholder="Search events or rooms" value={q} onChange={e => search(e.target.value)} />
+      <select className={inputClass + " min-w-0"} aria-label="Campus" value={site} onChange={e => choose(e.target.value)}>
+        <option value="">All campuses</option>{[...new Set(rows.map(r => r.campus))].sort().map(c => <option key={c}>{c}</option>)}</select>
+      <input aria-label="Event date" type="date" className={inputClass + " min-w-0"} value={day} onChange={e => { pick(e.target.value); filter(e.target.value ? "By date" : "Upcoming") }} />
+    </div>
+    <div className="mb-3 flex flex-wrap gap-1 text-sm">{["Upcoming", "Needs attention", "Past"].map(v =>
+      <button type="button" key={v} aria-pressed={v === view} onClick={() => { filter(v); pick("") }}
+        className={"rounded-xl px-3 py-2 font-medium " + (view === v ? "bg-brand text-white" : "bg-white text-slate-700")}>{v}</button>)}</div>
+    <div className="st-tree">{!days.length && <div className="p-5">No matching events. <button className="st-link" onClick={() => { pick(""); search(""); choose(""); filter("Upcoming") }}>Reset filters</button></div>}
+      {days.map((date, i) => {
+        const items = groups.get(date)!;
+        return <details key={date + view + site + q} className="st-branch" open={i === 0 || !!q || !!day || view === "Needs attention"}>
+          <GroupSummary icon="calendar" title={(date === today ? "Today · " : "") + formatDate(date)} count={items.length}
+            summary={items.length === 1 ? items[0].title : [...new Set(items.map(r => r.campus))].join(" · ")} />
+          <div className="st-contents">{items.map(r => <Link key={r.id} href={"/events/" + r.id} className="st-leaf st-child">
+            <span className="min-w-0 flex-1 font-semibold">{r.title}<small className="block font-normal text-slate-600">{[r.time, r.campus, r.location !== r.campus ? r.location : ""].filter(Boolean).join(" · ")}</small></span>
+            <span className={"rounded-lg px-2 py-1 text-xs font-medium " + (r.status === "Unreviewed" ? "bg-slate-100" : r.status.endsWith("open") ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-900")}>{r.status}</span>›
+          </Link>)}</div>
+        </details>;
+      })}
+    </div>
+  </>;
+}

@@ -43,6 +43,7 @@ function Attention({ rows }: { rows: TodayAttention[] }) {
 }
 
 type TodayProps = {
+  eventJobs?: {id:string;task:string;event:string;due:string;teardown:boolean}[];
   name: string;
   hour: number;
   attention: TodayAttention[];
@@ -60,6 +61,7 @@ type TodayProps = {
 };
 
 export function Today({
+  eventJobs = [],
   name, hour, attention,
   today,
   admin,
@@ -138,6 +140,12 @@ export function Today({
       <div className={counts && due ? "st-today-grid" : ""}>
         <div className="st-focus">
           {focus && <Attention rows={attention} />}
+          {eventJobs.length > 0 && <details open className="st-tree st-branch">
+            <GroupSummary icon="calendar" title="My event tasks" summary="Due today or earlier" count={eventJobs.length}/>
+            <div className="st-contents">{eventJobs.map((job,i)=><Link key={job.id+i} className="st-leaf st-child" href={"/events/"+job.id+"#"+(job.teardown?"teardown":"setup")}>
+              <span>{job.task}<small className="block text-slate-600">{job.event} · {job.teardown?"Teardown":"Setup"} · {dueLabel(job.due,today)}</small></span>
+            </Link>)}</div>
+          </details>}
           {counts && (
             <nav aria-label="Work order totals" className="st-totals">
               {stats.map(({ icon, label, view, value }) => (

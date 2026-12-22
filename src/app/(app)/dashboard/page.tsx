@@ -1,3 +1,4 @@
+import { assignedEvents } from "@/lib/event-plans";
 import { and, asc, eq, gte, lt, lte, sql, type SQL } from "drizzle-orm";
 import { openSuggestions } from "@/components/suggestion-list";
 import { Today } from "@/components/today";
@@ -98,6 +99,7 @@ export default async function Dashboard() {
 
   return (
     <Today
+      eventJobs={hidden.includes("calendar") ? [] : await assignedEvents(org.id,user.id,today,org.timezone)}
       name={user.name}
       hour={hour}
       attention={attention}

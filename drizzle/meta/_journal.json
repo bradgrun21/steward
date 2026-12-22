@@ -400,6 +400,13 @@
       "when": 1797958078412,
       "tag": "0056_scheduled_email_deliveries",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1797960178412,
+      "tag": "0057_event_plans",
+      "breakpoints": true
     }
   ]
 }

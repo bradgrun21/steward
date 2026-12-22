@@ -8,7 +8,7 @@ const labels = (hidden: string[], siteAdmin = false) =>
 test("everyone with full access gets all sections", () => {
   assert.deepEqual(labels([]), [
     "Home: Home",
-    "Work: Work orders, Calendar, Walkthroughs",
+    "Work: Work orders, Calendar, Events, Walkthroughs",
     "Locations: Locations, Equipment, Map, Thermostats",
     "Maintenance: Tasks & inspections, Cleaning",
     "Expenses: Invoices, Utilities",
@@ -77,7 +77,7 @@ test("shortcuts respect individual screen access even when sibling screens remai
   });
   assert.deepEqual(
     shortcuts(tabs).flatMap((g) => g.items.map((i) => i.href)),
-    ["/dashboard", "/calendar"],
+    ["/dashboard", "/calendar", "/events"],
   );
   assert.ok(tabOf(tabs, "/cleaning"));
   assert.ok(tabOf(tabs, "/map"));
