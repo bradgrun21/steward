@@ -1,4 +1,5 @@
 "use client";
+import { GroupSummary } from "@/components/nested-list";
 import { useState } from "react";
 import Link from "next/link";
 import type { Snapshot } from "@/lib/repair";
@@ -39,39 +40,45 @@ export function HealthOverview({ rows }: { rows: Row[] }) {
           </button>
         ))}
       </div>
-      <details key={filter} open={!!filter}>
-        <summary className="cursor-pointer text-sm font-semibold text-brand">
-          {filter ? filter + " · " + sorted.length : "All units · Priority first"}
-        </summary>
-        <p className="py-2 text-xs text-slate-600">
-          Ranges reflect missing records. Open a unit to see the calculation.
-        </p>
-        {sorted.length === 0 && <p className="text-sm">No units in this group.</p>}
-        {sorted.map((r) => (
-          <Link
-            href={"/assets/" + r.id + "#unit-health"}
-            key={r.id}
-            className="flex justify-between gap-3 border-t border-slate-100 py-3 text-sm"
-          >
-            <div className="min-w-0 break-words">
-              <strong>{r.name}</strong>
-              <p>{r.place}</p>
-              {r.loss && <p className="text-xs text-slate-500">Top factor · {r.loss}</p>}
-            </div>
-            <div className={"shrink-0 text-right " + color[bands.indexOf(r.band)]}>
-              <strong>{r.label}</strong>
-              <p>
-                {r.critical
-                  ? "Inspect now"
-                  : r.band === "Incomplete"
-                    ? "Review data"
-                    : r.band === "Review"
-                      ? "Assess repair"
-                      : r.band}
-              </p>
-            </div>
-          </Link>
-        ))}
+      <details key={filter} open={!!filter} className="st-tree st-branch">
+        <GroupSummary
+          compact
+          icon="equipment"
+          title={filter ? <span className={color[bands.indexOf(filter)]}>{filter}</span> : "All units"}
+          count={sorted.length}
+          summary={filter ? undefined : "Priority first"}
+        />
+        <div className="st-contents px-3 pb-2">
+          <p className="py-2 text-xs text-slate-600">
+            Ranges reflect missing records. Open a unit to see the calculation.
+          </p>
+          {sorted.length === 0 && <p className="text-sm">No units in this group.</p>}
+          {sorted.map((r) => (
+            <Link
+              href={"/assets/" + r.id + "#unit-health"}
+              key={r.id}
+              className="flex justify-between gap-3 border-t border-slate-100 py-3 text-sm"
+            >
+              <div className="min-w-0 break-words">
+                <strong>{r.name}</strong>
+                <p>{r.place}</p>
+                {r.loss && <p className="text-xs text-slate-500">Top factor · {r.loss}</p>}
+              </div>
+              <div className={"shrink-0 text-right " + color[bands.indexOf(r.band)]}>
+                <strong>{r.label}</strong>
+                <p>
+                  {r.critical
+                    ? "Inspect now"
+                    : r.band === "Incomplete"
+                      ? "Review data"
+                      : r.band === "Review"
+                        ? "Assess repair"
+                        : r.band}
+                </p>
+              </div>
+            </Link>
+          ))}
+        </div>
       </details>
     </section>
   );

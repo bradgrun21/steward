@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { asc, eq } from "drizzle-orm";
 import { removeGroup, saveGroup } from "@/app/actions/cleaning";
+import { GroupSummary } from "@/components/nested-list";
 import { ActionForm, Submit } from "@/components/action-form";
 import { Card, Empty, Field, PageHeader, inputClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
@@ -24,21 +25,22 @@ function GroupForm({ group, buildings, rooms }: { group: RoomGroup | null; build
           <input name="aliases" maxLength={800} defaultValue={(group?.aliases ?? []).join(", ")} placeholder="e.g. Children's ministry area" className={inputClass} />
         </Field>
       </div>
-      <div className="max-h-80 space-y-3 overflow-y-auto rounded-lg border border-slate-200 bg-white p-3">
+      <div className="st-tree max-h-80 overflow-y-auto">
         {buildings.map((b) => {
           const inside = rooms.filter((r) => r.parentId === b.id);
+          const choices = inside.length ? inside : [b];
           return (
-            <fieldset key={b.id}>
-              <legend className="text-xs font-semibold uppercase tracking-wide text-slate-500">{b.name}</legend>
-              <div className="mt-1 grid gap-x-4 gap-y-1 sm:grid-cols-2 lg:grid-cols-3">
-                {[...(inside.length ? [] : [b]), ...inside].map((r) => (
-                  <label key={r.id} className="flex items-center gap-2 text-sm text-slate-800">
-                    <input type="checkbox" name="room" value={r.id} defaultChecked={has(r.id)} className="h-4 w-4 rounded border-slate-300" />
-                    {r.id === b.id ? `${r.name} (the whole area)` : r.name}
+            <details key={b.id} className="st-branch" open={buildings.length <= 2 || rooms.length <= 12 || choices.some(r => has(r.id))}>
+              <GroupSummary compact icon="buildings" title={b.name} count={choices.length} />
+              <div className="st-contents grid sm:grid-cols-2 lg:grid-cols-3">
+                {choices.map((r) => (
+                  <label key={r.id} className="flex min-h-11 cursor-pointer items-center gap-2 px-3 py-2 text-sm text-slate-800 hover:bg-slate-50">
+                    <input type="checkbox" name="room" value={r.id} defaultChecked={has(r.id)} className="size-5 shrink-0 rounded border-slate-300" />
+                    <span className="wrap-anywhere">{r.id === b.id ? `${r.name} (the whole area)` : r.name}</span>
                   </label>
                 ))}
               </div>
-            </fieldset>
+            </details>
           );
         })}
       </div>
@@ -59,8 +61,9 @@ export default async function RoomGroupsPage() {
   return (
     <>
       <PageHeader
+        grouped
         title="Room groups"
-        subtitle="Name a set of rooms once, like “Kids wing” or “Sunday setup”. When the calendar names the group, every room in it goes on that day's cleaning list."
+        subtitle="When a calendar event names a group, its rooms go on that day’s cleaning list."
         back={{ href: "/locations", label: "Locations" }}
       />
       {all.length === 0 ? (
@@ -69,33 +72,27 @@ export default async function RoomGroupsPage() {
         </Empty>
       ) : (
         <div className="space-y-6">
-          {groups.map((g) => {
-            const names = g.roomIds.map(label).filter((n): n is string => !!n).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-            return (
-              <Card key={g.id} className="p-5">
-                <div data-group={g.name}>
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <h2 className="font-semibold text-slate-900">
-                        {g.name} <span className="font-normal text-slate-500">· {names.length} room{names.length === 1 ? "" : "s"}</span>
-                      </h2>
-                      {g.aliases.length > 0 && <p className="text-sm text-slate-500">Also called: {g.aliases.join(", ")}</p>}
-                      <p className="mt-1 text-sm text-slate-700">{names.join(", ") || "Its rooms have been removed."}</p>
-                    </div>
-                    <ActionForm action={removeGroup.bind(null, g.id)}>
-                      <Submit variant="link-danger" confirm={`Remove the group “${g.name}”? The rooms themselves are kept.`}>Remove</Submit>
+          {groups.length > 0 && <div className="st-tree">
+            {groups.map((g) => {
+              const names = g.roomIds.map(label).filter((n): n is string => !!n).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+              return (
+                <details key={g.id} className="st-branch" data-group={g.name}>
+                  <GroupSummary icon="list" title={g.name} count={names.length}
+                    summary={<span className="line-clamp-2">{names.join(", ") || "Its rooms have been removed."}</span>}
+                    action={<span className="text-sm font-semibold text-brand">
+                      <span className="sm:hidden">Edit</span><span className="hidden sm:inline">Change name or rooms</span>
+                    </span>} />
+                  <div className="st-contents space-y-3 p-4">
+                    {g.aliases.length > 0 && <p className="text-sm text-slate-600 wrap-anywhere">Also called {g.aliases.join(", ")}</p>}
+                    <GroupForm group={g} buildings={buildings} rooms={rooms} />
+                    <ActionForm action={removeGroup.bind(null, g.id)} className="border-t border-slate-100 text-right">
+                      <Submit variant="link-danger" className="min-h-11" confirm={`Remove the group “${g.name}”? The rooms themselves are kept.`}>Remove</Submit>
                     </ActionForm>
                   </div>
-                  <details className="mt-2">
-                    <summary className="cursor-pointer text-sm font-medium text-brand">Change name or rooms</summary>
-                    <div className="mt-3">
-                      <GroupForm group={g} buildings={buildings} rooms={rooms} />
-                    </div>
-                  </details>
-                </div>
-              </Card>
-            );
-          })}
+                </details>
+              );
+            })}
+          </div>}
           <Card className="p-5">
             <div data-new-group>
               <h2 className="mb-3 font-semibold text-slate-900">{groups.length ? "Add another group" : "Add your first group"}</h2>

@@ -37,8 +37,8 @@
 .st-next div { min-width: 0; overflow-wrap: anywhere; }
 .st-next h3 { font-size: 1rem; letter-spacing: -.015em; font-weight: 610; line-height: 1.36; }
 .st-next p { font-size: .875rem; color: #546b62; margin-top: .22rem; line-height: 1.45; }
-.st-attention summary,.st-links { display: flex; gap: .7rem 1rem; flex-wrap: wrap; font-weight: 600; color: var(--color-brand); font-size: .875rem; }
-.st-attention summary { padding: 1rem var(--inset); }
+.st-links { display: flex; gap: .7rem 1rem; flex-wrap: wrap; font-weight: 600; color: var(--color-brand); font-size: .875rem; }
+.st-attention summary.st-toggle { padding-inline: var(--inset); }
 .st-focus { display: grid; min-width: 0; gap: 1.15rem; }
 .st-focus:empty { display: none; }
 .st-focus .st-totals { margin: 0; }

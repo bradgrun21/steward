@@ -1,5 +1,6 @@
 "use client";
 
+import { GroupSummary } from "@/components/nested-list";
 import type { BillItem } from "@/app/actions/invoice-upload";
 import { RoomPicker, type RoomChoice } from "./room-picker";
 import { UnitPicker, type Unit } from "./unit-picker";
@@ -13,9 +14,9 @@ export function Items({ items, total, assets, rooms = [], onChange, open }: { it
   const sum = items.reduce((s, it) => s + (Number.isFinite(toNumber(it.amount)) ? toNumber(it.amount) : 0), 0);
   const off = items.length > 0 && Number.isFinite(toNumber(total)) && Math.abs(sum - toNumber(total)) > 0.005;
   return (
-    <details open={open ?? items.length > 0} className="mt-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-      <summary className="cursor-pointer text-sm font-medium text-brand">Line items ({items.length})</summary>
-      <div className="mt-2 space-y-3">
+    <details open={open ?? items.length > 0} className="st-tree st-branch mt-3">
+      <GroupSummary icon="expenses" title="Line items" count={items.length} />
+      <div className="st-contents space-y-3 p-3">
         {items.map((it, i) => (
           <div key={it.id ?? `new-${i}`} data-item className="grid grid-cols-1 gap-2 border-b border-slate-200 pb-3 sm:grid-cols-[1fr_4.5rem_6.5rem_6.5rem_auto] sm:items-start">
             <div className="min-w-0 space-y-1">

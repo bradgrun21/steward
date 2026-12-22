@@ -15,7 +15,7 @@ export const SORTS = [
 export function EquipmentHeader({ title = "Equipment", subtitle, children }: {
   title?: string; subtitle: ReactNode; children: ReactNode;
 }) {
-  return <header className="eq-header">
+  return <header className="eq-header st-group-header">
     <div className="min-w-0">
       <h1>{title}</h1>
       <p aria-live="polite">{subtitle}</p>
@@ -51,7 +51,7 @@ export function EquipmentTree<T extends { locationId: string | null; category: s
   reveal: boolean; memory: (branch: string[]) => string | undefined;
   renderRow: (unit: T) => ReactNode;
 }) {
-  return <div className="st-panel eq-directory">
+  return <div className="st-panel eq-directory st-tree">
     {groupEquipment(rows, loc, buildingFirst).map(group =>
       <EquipmentBranch key={group.key} title={group.label} count={group.count} kind={group.kind}
         initial={reveal} memoryKey={memory([group.key])}

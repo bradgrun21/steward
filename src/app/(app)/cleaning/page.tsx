@@ -1,3 +1,4 @@
+import { GroupSummary } from "@/components/nested-list";
 import Link from "next/link";
 import { and, asc, eq, gte } from "drizzle-orm";
 import { disconnectCalendar, readCalendarNow, saveCleaning, sendCleaningDay, sendCleaningWeek, setEventRooms } from "@/app/actions/cleaning";
@@ -201,20 +202,18 @@ export default async function CleaningPage({ searchParams }: { searchParams: Pro
           </Card>
 
           {plan!.events.length > 0 && (
-            <details className="no-print mt-4 rounded-xl border border-slate-200 bg-white px-5 py-3" data-day-events>
-              <summary className="cursor-pointer text-sm font-semibold text-slate-900">
-                {plan!.events.length} event{plan!.events.length === 1 ? "" : "s"} on the calendar this day
-              </summary>
-              <ul className="mt-2 divide-y divide-slate-100">
+            <details className="st-tree st-branch no-print mt-4" data-day-events>
+              <GroupSummary icon="calendar" title="Calendar events for this day" count={plan!.events.length} />
+              <ul className="st-contents">
                 {plan!.events.map((e) => (
-                  <li key={e.id} className="py-2.5" data-event={e.title}>
+                  <li key={e.id} className="st-child px-3 py-3 sm:px-5" data-event={e.title}>
                     <p className="text-sm font-medium text-slate-900">{e.title}</p>
                     <p className="text-xs text-slate-500">{[whenOf(e), e.location].filter(Boolean).join(" · ")}</p>
                     <p className="mt-0.5 text-sm text-slate-700">
                       {e.roomIds.length ? e.roomIds.map((id) => places.find((p) => p.id === id)?.label).filter(Boolean).join(", ") : e.fixed ? "Nothing to clean" : "No rooms found yet"}
                     </p>
                     <details className="mt-1">
-                      <summary className="cursor-pointer text-sm font-medium text-brand">Change rooms</summary>
+                      <GroupSummary compact icon="buildings" title="Change rooms" />
                       <RoomPicker e={e} places={places} groups={groups} remember={false} />
                     </details>
                   </li>

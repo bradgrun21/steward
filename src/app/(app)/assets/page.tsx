@@ -164,7 +164,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
                       <span>{healthTitle}</span>
                       {urgentUnits > 0 && <span className="ml-auto text-sm text-red-700">{urgentUnits} to review</span>}
                     </>}>
-                    <div className="[&_summary]:list-none [&_summary::-webkit-details-marker]:hidden [&_summary]:after:float-right [&_summary]:after:content-['+'] [&_details[open]>summary]:after:content-['−']">
+                    <div className="space-y-3">
                       {healthRows && <HealthOverview rows={healthRows} />}
                       {research && !records && (
                         <p className="mb-4 text-sm text-slate-700">{ready} ready to research · {equipment.length-ready} missing details</p>

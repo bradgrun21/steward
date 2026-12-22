@@ -1,3 +1,4 @@
+import { GroupSummary } from "@/components/nested-list";
 import { addDocument, removeDocument } from "@/app/actions/documents";
 import type { Document, InvoiceLine, WorkOrder } from "@/db/schema";
 import { formatDate } from "@/lib/dates";
@@ -73,7 +74,7 @@ export function DocumentsCard({
                     )}
                     {l.units && l.units.length > 0 && (
                       <details className="mt-1 text-xs" data-line-units>
-                        <summary className="cursor-pointer font-medium text-sky-900">Split across {l.units.length} units</summary>
+                        <GroupSummary compact icon="equipment" title="Split across units" count={l.units.length} />
                         <span className="mt-1 flex flex-wrap gap-1.5">
                           {l.units.map((u) => (
                             <a key={u.id} href={`/assets/${u.id}`} className="rounded-full bg-sky-50 px-2 py-0.5 font-medium text-sky-900 hover:underline">
@@ -159,7 +160,7 @@ export function DocumentsCard({
         </ul>
       )}
       <details className="mt-3" open={docs.length === 0 && (needsReport || wo.vendorStatus === "completed")}>
-        <summary className="cursor-pointer text-sm font-medium text-brand">Add an invoice or file</summary>
+        <GroupSummary compact icon="expenses" title="Add an invoice or file" />
         <ActionForm key={docs.length + "|" + wo.invoiceAmount} action={addDocument.bind(null, wo.id)} className="mt-3 space-y-3">
           <Field label="What is it?">
             <select name="kind" defaultValue={needsReport && !hasReport ? "report" : "invoice"} className={inputClass}>

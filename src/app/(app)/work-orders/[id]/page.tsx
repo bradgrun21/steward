@@ -1,3 +1,4 @@
+import { GroupSummary } from "@/components/nested-list";
 import { RepairCheck } from "@/components/repair-check";
 import { repairData } from "@/lib/repair-data";
 import Link from "next/link";
@@ -175,8 +176,8 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
           {pending ? (
             <ApprovalCard org={org} wo={wo} history={history} options={vendorOptions} admin={user.role === "admin"} />
           ) : !vendor && active ? (
-            <details className="rounded-xl border border-slate-200 bg-white">
-              <summary className="p-4 font-semibold text-brand">Send to a vendor</summary>
+            <details className="st-tree st-branch">
+              <GroupSummary icon="vendors" title="Send to a vendor" />
               {dispatch}
             </details>
           ) : dispatch}
@@ -239,7 +240,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               </Field>
               </div>
               <details>
-                <summary className="py-1 text-sm font-semibold text-brand">Edit title, details, equipment and location</summary>
+                <GroupSummary compact icon="settings" title="Edit title, details, equipment and location" />
                 <div data-wo-about className="mt-3 space-y-4">
                   <Field label="Title">
                     <input name="title" required maxLength={200} defaultValue={wo.title} className={inputClass} />
@@ -275,8 +276,8 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
 
           {/* a request waiting on a visit is itself a focus item there, so its own list only shows if it has one */}
           {((active && !waitingOn) || focus.length > 0) && (
-            <details open={focus.length > 0} className="rounded-xl border border-slate-200 bg-white">
-              <summary className="p-4 font-semibold text-brand">Checklist and visit options{focus.length ? ` (${focus.length})` : ""}</summary>
+            <details open={focus.length > 0} className="st-tree st-branch">
+              <GroupSummary icon="work" title="Checklist and visit options" count={focus.length || undefined} />
               <FocusCard
                 target="workOrder"
                 id={wo.id}

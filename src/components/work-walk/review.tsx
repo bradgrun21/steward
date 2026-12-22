@@ -1,5 +1,6 @@
 "use client";
 
+import { GroupSummary } from "@/components/nested-list";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { createWalkOrders } from "@/app/actions/walkthroughs";
@@ -179,9 +180,7 @@ export function WorkReview({walkthroughId, rooms, team, maps, trades, items, pro
                 </Field>
               </div>
               <details>
-                <summary className="cursor-pointer break-words py-2 text-sm font-medium text-brand">
-                  {category || "Trade"} · {dueDate ? "Due "+dueDate : "Due date"} · Notes
-                </summary>
+                <GroupSummary compact icon="calendar" title={`${category || "Trade"} · ${dueDate ? "Due "+dueDate : "Due date"} · Notes`} />
                 <div className="mt-2 space-y-3">
                   <Field label="Trade">
                     <select className={inputClass} value={category||""} onChange={e=>change(id,{category:e.target.value||null})}>

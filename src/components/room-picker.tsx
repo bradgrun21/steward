@@ -1,5 +1,6 @@
 "use client";
 
+import { GroupLabel } from "./nested-list";
 import { useState } from "react";
 
 export type RoomChoice = { id: string; label: string; building: string };
@@ -22,8 +23,8 @@ export function RoomPicker({ rooms, value, onChange }: { rooms: RoomChoice[]; va
   const filtered = !!(q || building);
   return (
     <div data-room-picker className="text-sm">
-      <button type="button" data-open-rooms aria-expanded={open} onClick={() => setOpen(!open)} className={`${field} max-w-full truncate text-left font-medium ${names.length ? "border-emerald-300 bg-emerald-50 text-emerald-950" : "text-slate-700"}`}>
-        Rooms: {summary} <span aria-hidden>{open ? "▴" : "▾"}</span>
+      <button type="button" data-open-rooms aria-expanded={open} onClick={() => setOpen(!open)} className="st-toggle st-compact-toggle rounded-xl border border-slate-200 bg-white">
+        <GroupLabel compact icon="buildings" title="Rooms" summary={summary} count={names.length || undefined} />
       </button>
       {open && (
         <div className="mt-2 rounded-lg border border-slate-300 bg-white p-2.5">

@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { openTaskNow } from "@/app/actions/maintenance";
 import { ActionForm, Submit } from "@/components/action-form";
 import { ActionMenu } from "@/components/action-menu";
+import { GroupSummary } from "@/components/nested-list";
 import { Fold } from "@/components/fold";
 import { Card, Empty, PageHeader, Segmented, Tag, buttonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
@@ -119,7 +120,7 @@ export default async function UpkeepPage({ searchParams }: { searchParams: Promi
   type Row = (typeof rows)[number];
   const row = ({ t, state, open, last, report, location, asset, assignee, files, yearCents, units }: Row) => (
 
-            <div key={t.id} data-task={t.title} data-code={t.compliance || undefined} className="px-4 py-3">
+            <div key={t.id} data-task={t.title} data-code={t.compliance || undefined} className="px-3 py-3 sm:px-5">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <Link href={`/maintenance/${t.id}`} className={`font-semibold hover:underline ${t.active ? "text-slate-900" : "text-slate-400"}`}>
@@ -149,7 +150,7 @@ export default async function UpkeepPage({ searchParams }: { searchParams: Promi
               {t.active && (
                 <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
                   <details className="order-last w-full">
-                    <summary className="py-1 font-medium text-brand">History and files{files ? ` (${files})` : ""}</summary>
+                    <GroupSummary compact icon="clock" title="History and files" count={files || undefined} />
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
                       <span className="text-slate-600">
                         {last ? (
@@ -207,6 +208,7 @@ export default async function UpkeepPage({ searchParams }: { searchParams: Promi
   return (
     <>
       <PageHeader
+        grouped
         title="Maintenance"
         subtitle="Tasks and inspections create work orders before they’re due."
         action={
@@ -244,20 +246,25 @@ export default async function UpkeepPage({ searchParams }: { searchParams: Promi
               : "Try a different filter above."}
         </Empty>
       ) : (
-        <div className="space-y-6">
-          {kinds.map((k) => (
-            <Fold key={k.key} id={`recurring:${k.key}`} title={k.title} count={k.rows.length}>
-              <div className="space-y-4" data-kind={k.key}>
-                {groupsOf(k.rows).map((g) => (
-                  <Fold key={g.name} id={`recurring:${k.key}:${by}:${g.name}`} title={g.name} count={g.rows.length} level={2}>
-                    <div data-group={g.name}>
-                      <Card className="divide-y divide-slate-100 overflow-hidden">{g.rows.map(row)}</Card>
-                    </div>
-                  </Fold>
-                ))}
-              </div>
-            </Fold>
-          ))}
+        <div className="st-tree">
+          {kinds.map((k) => {
+            const groups = groupsOf(k.rows);
+            const summary = groups.length === 1 ? groups[0].name :
+              `${groups.length} ${by === "building" ? "locations" : "equipment groups"}`;
+            return (
+              <Fold key={k.key} id={`recurring:${k.key}`} title={k.title} count={k.rows.length}
+                icon={k.key === "inspections" ? "safety" : "upkeep"} summary={summary}>
+                <div data-kind={k.key}>
+                  {groups.map((g) => (
+                    <Fold key={g.name} id={`recurring:${k.key}:${by}:${g.name}`} title={g.name}
+                      icon={by === "building" ? "buildings" : "equipment"} count={g.rows.length} level={2}>
+                      <div data-group={g.name} className="divide-y divide-slate-100 sm:pl-9">{g.rows.map(row)}</div>
+                    </Fold>
+                  ))}
+                </div>
+              </Fold>
+            );
+          })}
         </div>
       )}
 

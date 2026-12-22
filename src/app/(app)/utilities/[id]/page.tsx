@@ -1,3 +1,4 @@
+import { GroupSummary } from "@/components/nested-list";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, eq } from "drizzle-orm";
@@ -197,7 +198,7 @@ export default async function UtilityAccountPage({ params }: { params: Promise<{
           </Card>
           <Card className="p-5">
             <details>
-              <summary className="cursor-pointer font-semibold text-slate-900">Account details</summary>
+              <GroupSummary compact icon="expenses" title="Account details" />
               <div className="mt-4">
                 <AccountForm account={account} sites={sites} />
               </div>

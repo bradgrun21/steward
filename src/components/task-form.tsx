@@ -1,3 +1,4 @@
+import { GroupSummary } from "@/components/nested-list";
 import { saveTask } from "@/app/actions/maintenance";
 import type { PmTask } from "@/db/schema";
 import { ASSET_CATEGORIES, INTERVAL_UNITS } from "@/lib/constants";
@@ -77,9 +78,8 @@ export function TaskForm({
           </select>
         </Field>
         <details className="sm:col-span-2" open={(task?.moreAssetIds.length ?? 0) > 0} data-more-units>
-          <summary className="cursor-pointer text-sm font-medium text-brand">
-            This covers more than one unit{task?.moreAssetIds.length ? ` (${task.moreAssetIds.length} more chosen)` : ""}
-          </summary>
+          <GroupSummary compact icon="equipment" title="This covers more than one unit"
+            summary={task?.moreAssetIds.length ? `${task.moreAssetIds.length} more chosen` : undefined} />
           <p className="mt-1 text-xs text-slate-500">Tick the other units the same visit covers. Each one becomes a line to check off on the work order.</p>
           <div className="mt-2 grid max-h-56 gap-1 overflow-y-auto rounded-lg border border-slate-200 p-2 sm:grid-cols-2">
             {assets.map((a) => (

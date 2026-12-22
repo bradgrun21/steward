@@ -1,13 +1,8 @@
 .eq-workspace { --pad: clamp(1rem, 2vw, 1.5rem); }
 .eq-header {
   display:flex; align-items:center; justify-content:space-between; gap: .65rem;
-  padding: clamp(1rem, 2.4vw, 2rem); margin-bottom: 1.15rem;
-  border: 1px solid #d2e6dd; border-radius: 1.3rem;
-  background: linear-gradient(118deg,#e2f4ec,#ebf7ee 43%,#d2ece1 83%,#c7e9e0);
 }
-.eq-header h1 { font-size:clamp(1.8rem,2.65vw,2.55rem); line-height:1.15; font-weight:650; letter-spacing:-.045em; color:#103c33; overflow-wrap:anywhere; }
-.eq-header p { font-size:.94rem; color:#47685e; margin-top:.4rem; font-weight:500; }
-.eq-actions, .eq-add, .eq-picker, .eq-picker > div, .eq-picker a, .eq-toggle {display:flex; align-items:center;}
+.eq-actions, .eq-add, .eq-picker, .eq-picker > div, .eq-picker a {display:flex; align-items:center;}
 .eq-actions {flex-shrink:0; gap:.5rem;}
 .eq-detail-back + .eq-header {flex-wrap:wrap;}
 .eq-detail-back + .eq-header > :first-child {flex:1 1 15rem;}
@@ -23,28 +18,8 @@
 .eq-picker label {padding-inline:.75rem;}
 .eq-picker label:hover {background:#e9f1ee;}
 .st-panel.eq-directory {border-radius:1.1rem;}
-.eq-branch + .eq-branch, .eq-child + .eq-child, .eq-contents, .eq-unit + .eq-unit {border-top:1px solid #e8efeb;}
-.eq-toggle {width:100%; gap:1rem; padding:1rem var(--pad); text-align:left; color:#193b31; min-height:4.85rem;}
-.eq-toggle[aria-expanded=true] {background:#f2faf6; color:#0b5c46;}
-.eq-toggle:hover {background:#f6faf8;}
-.steward-shell .eq-toggle:focus-visible {outline-offset:-3px;}
-.eq-toggle > svg {color:#658079; transform:rotate(-90deg);}
-.eq-toggle[aria-expanded=true] > svg {transform:none;}
-.eq-symbol {display:grid; place-items:center; background:#e6f5ee; color:#137057; width:2.75rem; height:2.75rem; border-radius:.9rem; flex:none;}
-.eq-branch > [data-icon=power] .eq-symbol {background:#fff1d9; color:#a5620e;}
-.eq-branch > :is([data-icon=hvac],[data-icon=water]) .eq-symbol {background:#eaf1fe; color:#3c65a1;}
-.eq-branch > [data-icon=safety] .eq-symbol {background:#ffebe7; color:#bd4939;}
-.eq-branch > [data-icon=mic] .eq-symbol {background:#f1edfd; color:#7154aa;}
-.eq-name {flex:1; min-width:0; font-size:1.04rem; font-weight:610; line-height:1.3; letter-spacing:-.022em; overflow-wrap:anywhere;}
-.eq-name small {display:block; font-weight:450; color:#526e63; margin-top:.22rem; font-size:.86rem; letter-spacing:0;}
-.eq-count {font-variant-numeric:tabular-nums; text-align:center; color:#44665a; font-weight:590; font-size:.89rem; background:#eff4f1; padding:.15rem .5rem; border-radius:.52rem; min-width:1.9rem;}
-.eq-child {margin-left:calc(var(--pad) + 1.3rem);border-left:2px solid #deede5;}
-.eq-child > button {padding-block:.86rem; min-height:3.55rem; background:#f9fbfa; gap:.7rem;}
-.eq-child > button:hover {background:#f0f7f4;}
-.eq-child .eq-symbol {background:transparent; width:1.5rem; height:1.5rem;}
-.eq-child .eq-count {background:transparent;}
-.eq-child .eq-name {font-size:.95rem; font-weight:570;}
-.eq-child .eq-contents {padding-left:calc(var(--pad) + 1.15rem);}
+.eq-unit + .eq-unit {border-top:1px solid #e8efeb;}
+.eq-directory .st-child > .st-contents {padding-left:calc(var(--pad) + 1.15rem);}
 .eq-unit [data-equipment] {padding: .9rem var(--pad);}
 .eq-unit [data-equipment] > span > span:last-child {font-size:.84rem;}
 .eq-detail-back {display:inline-flex; align-items:center; gap:.3rem; color:var(--color-brand); font-weight:580; padding-block:.65rem; margin-bottom:.5rem;}
@@ -52,15 +27,10 @@
 .eq-spec dt {font-size:.875rem;color:var(--color-slate-600);}
 .eq-spec dd {font-weight:560; overflow-wrap:anywhere;}
 @media(max-width:40rem){
-  .eq-header {border-radius:1rem; margin-bottom:.85rem;}
-  .eq-header h1 {font-size:clamp(1.39rem,6.5vw,1.8rem);}
-  .eq-header p {font-size:.85rem;}
   .eq-add,.eq-search > button {padding-inline:.75rem;}
   .eq-picker {margin:.75rem 0;}
   .eq-picker a {padding-inline:.65rem; gap:.35rem;}
   .eq-picker label {padding-inline:.25rem;}
-  .eq-toggle {gap:.7rem; padding-block:.85rem;}
-  .eq-child {margin-left:1.15rem;}
-  .eq-child .eq-contents {padding-left:.5rem;}
+  .eq-directory .st-child > .st-contents {padding-left:.5rem;}
 }
 @media(max-width:23rem){.eq-header{flex-wrap:wrap;}.eq-actions{margin-left:auto;}}

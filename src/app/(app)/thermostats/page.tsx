@@ -1,3 +1,4 @@
+import { GroupSummary } from "@/components/nested-list";
 import Link from "next/link";
 import { asc, eq } from "drizzle-orm";
 import { disconnectHoneywell, removeManualThermostat, saveManualThermostat, syncNow, updateThermostat } from "@/app/actions/thermostats";
@@ -96,7 +97,7 @@ export default async function ThermostatsPage({ searchParams }: { searchParams: 
 
   return (
     <>
-      <PageHeader
+      <PageHeader grouped
         title="Thermostats"
         subtitle={
           integration
@@ -153,29 +154,22 @@ export default async function ThermostatsPage({ searchParams }: { searchParams: 
           Thermostats you&apos;ve added <span className="font-normal text-slate-500">· {mine.length}</span>
         </h2>
         {mine.length > 0 && (
-          <Card className="mb-3 divide-y divide-slate-100">
+          <div className="st-tree mb-3">
             {mine.map((t) => (
-              <details key={t.id} data-thermostat={t.name} className="px-4 py-3">
-                <summary className="flex cursor-pointer items-center gap-3">
-                  {t.photo ? (
+              <details key={t.id} data-thermostat={t.name} className="st-branch">
+                <GroupSummary icon="hvac" title={t.name} summary={place.get(t.locationId ?? "") ?? "No location set"}
+                  thumbnail={t.photo ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={`/files/${t.photo}`} alt="" className="h-11 w-11 shrink-0 rounded-lg border border-slate-200 object-cover" />
-                  ) : (
-                    <span className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-slate-100 text-[10px] text-slate-400">No photo</span>
-                  )}
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-semibold text-slate-900">{t.name}</span>
-                    <span className="block truncate text-sm text-slate-500">{place.get(t.locationId ?? "") ?? "No location set"}</span>
-                  </span>
-                  {t.assetId && unit.has(t.assetId) ? (
-                    <Link href={`/assets/${t.assetId}`} className="shrink-0 rounded-full bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-900 hover:underline">
+                    <img src={`/files/${t.photo}`} alt="" className="size-11 rounded-xl object-cover" />
+                  ) : undefined}
+                  action={t.assetId && unit.has(t.assetId) ? (
+                    <Link href={`/assets/${t.assetId}`} className="block rounded-xl bg-sky-50 px-2.5 py-2 text-xs font-medium text-sky-900 hover:underline">
                       {unit.get(t.assetId)}
                     </Link>
                   ) : (
-                    <span className="shrink-0 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-900">No AC unit matched</span>
-                  )}
-                </summary>
-                <div className="mt-3">
+                    <span className="block rounded-xl bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-900">No AC unit matched</span>
+                  )} />
+                <div className="st-contents p-4">
                   {t.notes && <p className="mb-3 whitespace-pre-wrap text-sm text-slate-700">{t.notes}</p>}
                   <ActionForm key={`${t.name}|${t.locationId}|${t.assetId}|${t.notes}|${t.photo}`} action={saveManualThermostat.bind(null, t.id)} className="space-y-3">
                     {fields(t)}
@@ -187,11 +181,11 @@ export default async function ThermostatsPage({ searchParams }: { searchParams: 
                 </div>
               </details>
             ))}
-          </Card>
+          </div>
         )}
         <Card className="p-5">
           <details open={mine.length === 0} data-add-thermostat>
-            <summary className="cursor-pointer font-medium text-brand">Add a thermostat</summary>
+            <GroupSummary compact icon="plus" title="Add a thermostat" />
             <p className="mt-2 text-sm text-slate-500">
               For thermostats that aren&apos;t on a connected account: record what it&apos;s called, where it is and which AC unit it runs. These don&apos;t show live temperatures or raise alerts.
             </p>

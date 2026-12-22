@@ -1,3 +1,4 @@
+import { GroupSummary } from "@/components/nested-list";
 import Link from "next/link";
 import { describeInterval, dueLabel, formatDate } from "@/lib/dates";
 import type { IntervalUnit } from "@/lib/constants";
@@ -35,7 +36,7 @@ function Attention({ rows }: { rows: TodayAttention[] }) {
     </div>
     <AttentionRows rows={rows.slice(0, 4)} />
     {rows.length > 4 && <details>
-      <summary>Show {rows.length - 4} more</summary>
+      <GroupSummary compact icon="list" title="Show more" count={rows.length - 4} />
       <AttentionRows rows={rows.slice(4)} />
     </details>}
   </section>;

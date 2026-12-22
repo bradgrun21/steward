@@ -1,5 +1,6 @@
 "use client";
 
+import { GroupSummary } from "@/components/nested-list";
 import Link from "next/link";
 import { useState, useTransition, useRef } from "react";
 import { applyEquipment, approveResearch, researchEquipment } from "@/app/actions/equipment";
@@ -12,10 +13,12 @@ type Unit = { id: string; name: string; model: string | null; manufacturer: stri
 export function ResearchControls({
   units,
   bulk = false,
+  grouped = false,
   enabled,
 }: {
   units: Unit[];
   bulk?: boolean;
+  grouped?: boolean;
   enabled: boolean;
 }) {
   const [busy, start] = useTransition();
@@ -55,83 +58,83 @@ export function ResearchControls({
     });
   }
   return (
-    <details className="rounded-xl border border-emerald-200 bg-brand-soft text-sm mb-4">
-      <summary className="cursor-pointer p-4 font-semibold text-brand">
-        {bulk ? "Bulk equipment research" : "Research equipment"}
-      </summary>
-      <fieldset disabled={busy} className="space-y-4 px-4 pb-4">
-        <p>USD per unit · Equipment only. Excludes installation, labor, freight, permits and tax.</p>
-        {bulk && (
-          <div>
-            <p>
-              {ready.length} ready · {missing} missing make or model
-            </p>
-            <button
-              type="button"
-              className="py-2 text-brand underline"
-              onClick={() => setPicked(count === ready.length ? [] : ready.map((u) => u.id))}
-            >
-              {count === ready.length ? "Clear selection" : "Select all ready"}
-            </button>
-            <div className="max-h-52 overflow-auto divide-y divide-slate-100">
-              {units.map((u) => (
-                <label key={u.id} className="flex gap-2 py-3">
-                  <input
-                    type="checkbox"
-                    disabled={!u.model?.trim() || !u.manufacturer?.trim()}
-                    checked={picked.includes(u.id)}
-                    onChange={(e) => setPicked(e.target.checked ? [...picked, u.id] : picked.filter((x) => x !== u.id))}
-                  />
-                  {u.name} · {u.manufacturer} {u.model}
-                </label>
-              ))}
+    <details className={grouped ? "st-branch" : "st-tree st-branch mb-4 text-sm"}>
+      <GroupSummary icon="search" title={bulk ? "Bulk equipment research" : "Research equipment"} />
+      <div className="st-contents p-4">
+        <fieldset disabled={busy} className="min-w-0 space-y-4">
+          <p>USD per unit · Equipment only. Excludes installation, labor, freight, permits and tax.</p>
+          {bulk && (
+            <div>
+              <p>
+                {ready.length} ready · {missing} missing make or model
+              </p>
+              <button
+                type="button"
+                className="py-2 text-brand underline"
+                onClick={() => setPicked(count === ready.length ? [] : ready.map((u) => u.id))}
+              >
+                {count === ready.length ? "Clear selection" : "Select all ready"}
+              </button>
+              <div className="max-h-52 overflow-auto divide-y divide-slate-100">
+                {units.map((u) => (
+                  <label key={u.id} className="flex gap-2 py-3">
+                    <input
+                      type="checkbox"
+                      disabled={!u.model?.trim() || !u.manufacturer?.trim()}
+                      checked={picked.includes(u.id)}
+                      onChange={(e) => setPicked(e.target.checked ? [...picked, u.id] : picked.filter((x) => x !== u.id))}
+                    />
+                    {u.name} · {u.manufacturer} {u.model}
+                  </label>
+                ))}
+              </div>
             </div>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            {topics.map((t) => (
+              <label key={t} className="flex items-center gap-2 py-1.5">
+                <input
+                  type="checkbox"
+                  checked={options.includes(t)}
+                  onChange={(e) => setOptions(e.target.checked ? [...options, t] : options.filter((x) => x !== t))}
+                />
+                {t}
+              </label>
+            ))}
           </div>
+          <label className="block">
+            Web searches per unit
+            <select className={inputClass} value={limit} onChange={(e) => setLimit(Number(e.target.value))}>
+              <option value={2}>Quick · up to 2</option>
+              <option value={4}>Standard · up to 4</option>
+              <option value={8}>Research deeper · up to 8</option>
+            </select>
+          </label>
+          <p className="text-slate-600">
+            Sends make, model and installation year to Anthropic. Up to {count} paid AI requests and {count * limit}{" "}
+            searches. Token fees vary. Keep this page open.
+          </p>
+          <button type="button" className={buttonClass} disabled={!count || !options.length || busy} onClick={run}>
+            {busy ? "Researching…" : "Approve paid research · " + count + " selected"}
+          </button>
+        </fieldset>
+        {busy && bulk && (
+          <button type="button" className={secondaryButtonClass} onClick={() => (stop.current = true)}>
+            Stop after current unit
+          </button>
         )}
-        <div className="grid grid-cols-2 gap-2">
-          {topics.map((t) => (
-            <label key={t} className="flex items-center gap-2 py-1.5">
-              <input
-                type="checkbox"
-                checked={options.includes(t)}
-                onChange={(e) => setOptions(e.target.checked ? [...options, t] : options.filter((x) => x !== t))}
-              />
-              {t}
-            </label>
-          ))}
+        <div role="status">
+          {units
+            .filter((u) => results[u.id])
+            .map((u) => (
+              <div className="p-3" key={u.id}>
+                <Link href={`/assets/${u.id}`} className="underline">
+                  {u.name}
+                </Link>{" "}
+                · {results[u.id]}
+              </div>
+            ))}
         </div>
-        <label className="block">
-          Web searches per unit
-          <select className={inputClass} value={limit} onChange={(e) => setLimit(Number(e.target.value))}>
-            <option value={2}>Quick · up to 2</option>
-            <option value={4}>Standard · up to 4</option>
-            <option value={8}>Research deeper · up to 8</option>
-          </select>
-        </label>
-        <p className="text-slate-600">
-          Sends make, model and installation year to Anthropic. Up to {count} paid AI requests and {count * limit}{" "}
-          searches. Token fees vary. Keep this page open.
-        </p>
-        <button type="button" className={buttonClass} disabled={!count || !options.length || busy} onClick={run}>
-          {busy ? "Researching…" : "Approve paid research · " + count + " selected"}
-        </button>
-      </fieldset>
-      {busy && bulk && (
-        <button type="button" className={secondaryButtonClass} onClick={() => (stop.current = true)}>
-          Stop after current unit
-        </button>
-      )}
-      <div role="status">
-        {units
-          .filter((u) => results[u.id])
-          .map((u) => (
-            <div className="p-3" key={u.id}>
-              <Link href={`/assets/${u.id}`} className="underline">
-                {u.name}
-              </Link>{" "}
-              · {results[u.id]}
-            </div>
-          ))}
       </div>
     </details>
   );

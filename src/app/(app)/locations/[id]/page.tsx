@@ -1,3 +1,5 @@
+import { GroupSummary } from "@/components/nested-list";
+import { Icon } from "@/components/icon";
 import { StoragePanel } from "@/components/storage-panel";
 import { storageMapData } from "@/lib/storage-pins";
 import { inventoryScope, stockSummary } from "@/lib/inventory";
@@ -109,21 +111,20 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
         <div className="min-w-0 space-y-6 lg:col-span-2">
           {inventory && scoped && <StoragePanel key={id} locationId={id} mapData={storageMap} places={storage} reviewer={inventory.reviewer} />}
           {inventory && scoped && usedHere.length > 0 && (
-            <Card className="p-4">
-              <h2 className="font-semibold">Supplies used here · {usedHere.length}</h2>
-              <p className="mt-1 text-sm text-slate-600">On hand across your storage locations</p>
-              <ul className="mt-2 divide-y divide-slate-100">
+            <details className="st-tree st-branch" open>
+              <GroupSummary icon="inventory" title="Supplies used here" count={usedHere.length} summary="On hand across your storage locations" />
+              <ul className="st-contents">
                 {usedHere.map((item) => (
-                  <li key={item.id}>
+                  <li key={item.id} className="st-child st-leaf !py-1.5">
                     <Link href={`/inventory?item=${item.id}`} prefetch={false}
-                      className="flex min-h-11 items-center justify-between gap-3 py-2 text-sm">
+                      className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-sm">
                       <span className="min-w-0 break-words font-semibold text-brand underline underline-offset-2">{item.name}</span>
                       <span className="max-w-[45%] shrink-0 break-words text-right tabular-nums text-slate-600">{stockSummary(item)}</span>
                     </Link>
                   </li>
                 ))}
               </ul>
-            </Card>
+            </details>
           )}
           {CAPTURE_KINDS.filter((k) => k.home === "location").map((kind) => {
             const list = notes.filter((n) => n.kind === kind.id);
@@ -290,19 +291,23 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
             </div>
           )}
           {rooms.length > 0 && (
-            <Card className="p-5">
-              <h2 className="font-semibold text-slate-900">Rooms</h2>
-              <ul className="mt-2 space-y-1 text-sm" data-rooms>
+            <details className="st-tree st-branch" open>
+              <GroupSummary icon="buildings" title="Rooms" count={rooms.length} />
+              <ul className="st-contents" data-rooms>
                 {rooms.map((r) => (
-                  <li key={r.id}>
-                    <Link href={`/locations/${r.id}`} className="font-medium text-brand hover:underline">
-                      {r.name}
+                  <li key={r.id} className="st-child st-leaf !py-1.5">
+                    <Link href={`/locations/${r.id}`} className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-sm font-medium text-brand hover:underline">
+                      <Icon name="home" className="size-4" />
+                      <span className="min-w-0 wrap-anywhere">
+                        {r.name}
+                        {!hidden.includes("calendar") && !!roomNeeds.get(r.id)?.length &&
+                          <span className="block text-xs font-normal text-slate-600">{roomNeeds.get(r.id)!.join(", ")}</span>}
+                      </span>
                     </Link>
-                    {!hidden.includes("calendar") && (roomNeeds.get(r.id)?.length ?? 0) > 0 && <span className="text-slate-500"> · {roomNeeds.get(r.id)!.join(", ")}</span>}
                   </li>
                 ))}
               </ul>
-            </Card>
+            </details>
           )}
           {billed.length > 0 && (
             <div data-room-invoices>

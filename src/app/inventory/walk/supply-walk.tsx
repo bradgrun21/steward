@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { GroupSummary } from "@/components/nested-list";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { WorkspaceBack } from "@/components/workspace-back";
 import { useWalkCamera } from "@/components/use-walk-camera";
@@ -408,7 +409,7 @@ export default function SupplyWalk({scope,initial,cacheKey,orgName,buildings,pla
           </div>
           {voice.listening&&<button className="sw-link" onClick={voice.stop}>Cancel listening</button>}
           {rows.length>0&&!current&&!photo&&<details className="sw-card">
-            <summary className="cursor-pointer font-semibold">Unfinished items ({rows.length})</summary>
+            <GroupSummary compact icon="inventory" title="Unfinished items" count={rows.length} />
             <p>Open each item to save or discard it. Photos from an earlier session aren’t kept.</p>
             {rows.map(row=><div key={row.id} className="border-t border-slate-200 py-2">
               <strong>{row.name}</strong><p>{show(row)}</p>

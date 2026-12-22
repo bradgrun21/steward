@@ -20,14 +20,16 @@ export function PageHeader({
   subtitle,
   action,
   back,
+  grouped,
 }: {
+  grouped?: boolean;
   title: ReactNode;
   subtitle?: ReactNode;
   action?: ReactNode;
   back?: { href: string; label: string };
 }) {
   return (
-    <div className="st-heading mb-5">
+    <div className={grouped ? "st-heading st-group-header" : "st-heading mb-5"}>
       {back && (
         <Link href={back.href} className="no-print mb-2 inline-block text-sm font-medium text-slate-500 hover:text-slate-800" aria-label={`Back to ${back.label}`}>
           {back.label}

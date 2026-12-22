@@ -138,7 +138,7 @@ export function Board({ data, today, admin }: { data: BoardData; today: string; 
             </select>
             <details className="relative">
               <summary className={`${selectClass} cursor-pointer list-none ${f.cats.length ? setClass : "border-slate-300"}`} aria-label="Type of work">
-                Type of work: {f.cats.length ? f.cats.join(", ") : "all"} <span className="text-slate-400">▾</span>
+                Type of work: {f.cats.length ? f.cats.join(", ") : "all"}
               </summary>
               <div className="absolute z-20 mt-1 max-h-72 w-56 overflow-auto rounded-lg border border-slate-200 bg-white p-2 shadow-lg">
                 {data.categories.length === 0 && <p className="px-1 text-sm text-slate-500">No work orders have a type yet.</p>}

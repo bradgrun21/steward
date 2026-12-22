@@ -1,3 +1,4 @@
+import { GroupSummary } from "@/components/nested-list";
 import { createWorkOrderAction } from "@/app/actions/work-orders";
 import { ActionForm, Submit } from "@/components/action-form";
 import { PhotoInput } from "@/components/photo-input";
@@ -76,9 +77,7 @@ export default async function NewWorkOrder({
           </div>
           <PhotoInput name="photos" />
           <details open={!!preset} className="border-y border-slate-200 py-3">
-            <summary className="py-1 font-semibold text-brand">
-              {maps.length ? "Equipment, trade and map" : "Equipment and trade"}
-            </summary>
+            <GroupSummary compact icon="equipment" title={maps.length ? "Equipment, trade and map" : "Equipment and trade"} />
             <div className="mt-3 grid gap-4 sm:grid-cols-2">
               <Field label="Equipment">
                 <select name="assetId" defaultValue={preset?.id ?? ""} className={inputClass}>

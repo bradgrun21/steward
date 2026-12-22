@@ -1,3 +1,4 @@
+import { GroupSummary } from "@/components/nested-list";
 import Link from "next/link";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
@@ -5,7 +6,6 @@ import type { Asset } from "@/db/schema";
 import { identity, invoicePrice, mentions } from "@/lib/equipment";
 import { dollars } from "@/lib/money";
 import { ResearchControls, Review } from "./equipment-research";
-import { Card } from "./ui";
 
 export async function EquipmentPanel({ asset, invoices }: { asset: Asset; invoices: boolean }) {
   const { id, name, manufacturer, model, orgId } = asset;
@@ -45,28 +45,33 @@ export async function EquipmentPanel({ asset, invoices }: { asset: Asset; invoic
           .sort((a, b) => Number(b.serial) - Number(a.serial))
       : [];
   return (
-    <Card className="p-4 text-sm space-y-3">
+    <div className="st-tree text-sm">
       {latest && (
-        <p className="font-medium text-brand">Last pricing research · {latest.createdAt.toISOString().slice(0, 10)}</p>
+        <p className="border-b border-slate-100 px-4 py-3 font-medium text-brand">
+          Last pricing research · {latest.createdAt.toISOString().slice(0, 10)}
+        </p>
       )}
       {invoices && candidates.length > 0 && (
-        <details>
-          <summary className="cursor-pointer font-medium">Invoice matches to check ({candidates.length})</summary>
-          {candidates.map(({ line, date, number, cents, serial }) => (
-            <Link
-              target="_blank"
-              className="block py-2 border-t border-slate-100"
-              key={line.id}
-              href={`/work-orders/${line.workOrderId}`}
-            >
-              <strong>{dollars(cents)}</strong> · {serial ? "Serial and model" : "Model only"} · {date}
-              <p>{line.description}</p>
-              <span className="underline text-brand">Check work order #{number} ↗</span>
-            </Link>
-          ))}
+        <details className="st-branch">
+          <GroupSummary icon="expenses" title="Invoice matches to check" count={candidates.length} />
+          <div className="st-contents divide-y divide-slate-100 px-4 py-2">
+            {candidates.map(({ line, date, number, cents, serial }) => (
+              <Link
+                target="_blank"
+                className="block py-2"
+                key={line.id}
+                href={`/work-orders/${line.workOrderId}`}
+              >
+                <strong>{dollars(cents)}</strong> · {serial ? "Serial and model" : "Model only"} · {date}
+                <p>{line.description}</p>
+                <span className="underline text-brand">Check work order #{number} ↗</span>
+              </Link>
+            ))}
+          </div>
         </details>
       )}
       <ResearchControls
+        grouped
         key={id}
         units={[{ id, name, model, manufacturer }]}
         enabled={!!process.env.ANTHROPIC_API_KEY}
@@ -75,43 +80,52 @@ export async function EquipmentPanel({ asset, invoices }: { asset: Asset; invoic
         <details
           key={run.id}
           open={i === 0 && !asset.appliedResearch.some((a) => a.run === run.id)}
-          className="border-t border-slate-100 pt-3"
+          className="st-branch"
         >
-          <summary className="cursor-pointer font-semibold">
-            {run.createdAt.toISOString().slice(0, 10)} · {run.findings.length} findings · {run.approved.length} saved
-          </summary>
-          <Review
-            id={id}
-            runId={run.id}
-            rows={run.findings}
-            approved={run.approved}
-            original={asset.estimatedOriginalCents}
-            replacement={asset.replacementCost}
+          <GroupSummary
+            icon="calendar"
+            title={run.createdAt.toISOString().slice(0, 10)}
+            summary={`${run.findings.length} findings · ${run.approved.length} saved`}
           />
+          <div className="st-contents p-4">
+            <Review
+              id={id}
+              runId={run.id}
+              rows={run.findings}
+              approved={run.approved}
+              original={asset.estimatedOriginalCents}
+              replacement={asset.replacementCost}
+            />
+          </div>
         </details>
       ))}
       {older.length > 0 && (
-        <details className="border-t border-slate-100 pt-3">
-          <summary className="cursor-pointer font-semibold">
-            Earlier equipment details · {older.length} searches
-          </summary>
-          <p className="my-2 text-slate-600">
-            The make, model, serial or installation date changed. These results are read-only.
-          </p>
-          {older.map((run) => (
-            <details key={run.id}>
-              <summary className="cursor-pointer py-2">
-                {run.createdAt.toISOString().slice(0, 10)} · {run.findings.length} findings
-              </summary>
-              {run.findings.map((f, j) => (
-                <a className="block py-2 text-brand underline" href={f.url} target="_blank" rel="noreferrer" key={j}>
-                  {f.price ? f.price.period + " " + dollars(f.price.cents) : f.topic} · {f.note}
-                </a>
-              ))}
-            </details>
-          ))}
+        <details className="st-branch">
+          <GroupSummary icon="clock" title="Earlier equipment details" summary={`${older.length} searches`} />
+          <div className="st-contents px-4 py-2">
+            <p className="my-2 text-slate-600">
+              The make, model, serial or installation date changed. These results are read-only.
+            </p>
+            {older.map((run) => (
+              <details key={run.id} className="st-child">
+                <GroupSummary
+                  nested
+                  icon="calendar"
+                  title={run.createdAt.toISOString().slice(0, 10)}
+                  summary={`${run.findings.length} findings`}
+                />
+                <div className="st-contents px-3">
+                  {run.findings.map((f, j) => (
+                    <a className="block py-2 text-brand underline" href={f.url} target="_blank" rel="noreferrer" key={j}>
+                      {f.price ? f.price.period + " " + dollars(f.price.cents) : f.topic} · {f.note}
+                    </a>
+                  ))}
+                </div>
+              </details>
+            ))}
+          </div>
         </details>
       )}
-    </Card>
+    </div>
   );
 }

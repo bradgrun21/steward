@@ -3,6 +3,7 @@
 import { useBackLayer } from "@/components/workspace-back";
 import { useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { GroupLabel } from "@/components/nested-list";
 import { categoryIcon } from "@/components/asset-row";
 import { Icon } from "@/components/icon";
 
@@ -59,20 +60,13 @@ export function EquipmentBranch({ title, kind, count, summary, nested = false, m
     trigger.current?.scrollIntoView({ block: "center" });
   });
 
-  return <section className={nested ? "eq-child" : "eq-branch"}>
+  return <section className={nested ? "st-child" : "st-branch"}>
     <button ref={trigger} type="button" aria-expanded={open} aria-controls={panelId} onClick={toggle}
-      className="eq-toggle" data-icon={icon}>
-      <span className="eq-symbol">
-        <Icon name={icon} className={nested ? "size-[18px]" : "size-[22px]"} />
-      </span>
-      <span className="eq-name">
-        {title}
-        {summary && <small aria-hidden="true">{summary}</small>}
-      </span>
-      <span className="eq-count">{count}</span>
-      <Icon name="down" className="size-4" />
+      className="st-toggle">
+      <GroupLabel icon={icon} title={title} count={count} nested={nested}
+        summary={summary && <span aria-hidden="true">{summary}</span>}/>
     </button>
-    <div id={panelId} hidden={!open} className="eq-contents">
+    <div id={panelId} hidden={!open} className="st-contents">
       {open && children}
     </div>
   </section>;

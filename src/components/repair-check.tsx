@@ -1,4 +1,5 @@
 "use client";
+import { GroupSummary } from "@/components/nested-list";
 import { useState } from "react";
 import Link from "next/link";
 import { compareRepair, type Snapshot } from "@/lib/repair";
@@ -11,11 +12,9 @@ export function RepairCheck({ unit: u, linked = false }: { unit: Snapshot; linke
   const amount = manual.trim() ? Math.round(Number(manual.replace(/[$,]/g, "")) * 100) : sum;
   const decision = compareRepair(u, amount);
   return (
-    <details className="min-w-0 break-words rounded-xl border border-emerald-200 bg-white p-4 text-sm">
-      <summary className="cursor-pointer font-bold text-brand-dark">
-        Repair or replace?{linked ? " · " + u.name : ""}
-      </summary>
-      <div className="mt-3 space-y-3">
+    <details className="st-tree st-branch min-w-0 break-words text-sm">
+      <GroupSummary icon="upkeep" title="Repair or replace?" summary={linked ? u.name : undefined} />
+      <div className="st-contents space-y-3 p-4">
         <p>
           {linked ? "Health excluding this job" : "Equipment health"} · {u.label} · {u.rating}
         </p>

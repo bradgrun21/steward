@@ -1,5 +1,6 @@
 "use client";
 
+import { GroupLabel } from "./nested-list";
 import { useState } from "react";
 
 export type Unit = { id: string; name: string; type?: string; building?: string; place?: string };
@@ -58,8 +59,8 @@ export function UnitPicker({
   return (
     <div data-unit-picker className="text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" data-open-units aria-expanded={open} onClick={() => setOpen(!open)} className={`${field} max-w-full truncate text-left font-medium ${names.length ? "border-sky-300 bg-sky-50 text-sky-950" : "text-slate-700"}`}>
-          For: {summary} <span aria-hidden>{open ? "▴" : "▾"}</span>
+        <button type="button" data-open-units aria-expanded={open} onClick={() => setOpen(!open)} className="st-toggle st-compact-toggle rounded-xl border border-slate-200 bg-white">
+          <GroupLabel compact icon="equipment" title="Equipment" summary={summary} count={names.length || undefined} />
         </button>
         {names.length > 1 && !custom && (
           <span className="text-xs text-slate-600">

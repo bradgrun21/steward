@@ -1,3 +1,5 @@
+import { Icon } from "@/components/icon";
+import { GroupSummary } from "@/components/nested-list";
 import { notFound } from "next/navigation";
 import { inventoryScope } from "@/lib/inventory";
 import { verifiedInventory } from "@/lib/inventory-data";
@@ -123,15 +125,18 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
             <StoragePlan maps={maps} pins={pins} buildings={inventory.buildings} selected={sp.place} />
           )}
           {equipment && unpinned.length > 0 && (
-            <details className="no-print mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-unpinned>
-              <summary className="cursor-pointer font-medium">
-                {unpinned.length} of {unpinned.length + all.length} pieces of equipment aren&apos;t on a map yet
-              </summary>
-              <p className="mt-2">Open one and use &ldquo;Where it is&rdquo; to pin it.</p>
-              <ul className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-2">
+            <details className="st-tree st-branch no-print mb-4 text-sm" data-unpinned>
+              <GroupSummary icon="flag" title="Equipment missing from the map" count={unpinned.length}
+                summary={`${unpinned.length} of ${unpinned.length + all.length} items need a pin`} />
+              <p className="st-contents px-4 py-3">Open one and use &ldquo;Where it is&rdquo; to pin it.</p>
+              <ul>
                 {unpinned.map((a) => (
-                  <li key={a.id}>
-                    <Link href={`/assets/${a.id}`} className="font-medium underline">{a.name}</Link>
+                  <li key={a.id} className="st-child">
+                    <Link href={`/assets/${a.id}`} className="st-leaf font-medium hover:underline">
+                      <Icon name="equipment" className="size-4 text-brand" />
+                      <span className="min-w-0 flex-1">{a.name}</span>
+                      <Icon name="down" className="size-4 -rotate-90 text-slate-500" />
+                    </Link>
                   </li>
                 ))}
               </ul>

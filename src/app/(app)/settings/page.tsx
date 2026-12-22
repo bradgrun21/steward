@@ -1,3 +1,4 @@
+import { GroupSummary } from "@/components/nested-list";
 import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import { updateCover } from "@/app/actions/home-cover";
 import { PhotoInput } from "@/components/photo-input";
@@ -52,7 +53,7 @@ export default async function SettingsPage() {
             {!hidden.includes("locations") && <Link href="/locations" className={secondaryButtonClass}>Buildings and rooms</Link>}
           </>
         } />
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card className="p-5">
           <h2 className="font-semibold text-slate-900">Public report link</h2>
           <p className="mt-1 text-sm text-slate-600">
@@ -69,7 +70,7 @@ export default async function SettingsPage() {
           <Card className="p-5">
             <h2 className="font-semibold text-slate-900">Organization</h2>
             <details className="mt-3 border-b border-slate-100 pb-3 text-sm">
-              <summary className="py-1 font-semibold text-brand">Workspace photo</summary>
+              <GroupSummary compact icon="camera" title="Workspace photo" />
               <ActionForm action={updateCover} className="mt-3 space-y-3">
                 <p className="text-slate-600">This photo appears next to the organization name.</p>
                 <PhotoInput name="photo" multiple={false} label="Choose a building photo" />
@@ -130,12 +131,12 @@ export default async function SettingsPage() {
           <h2 className="font-semibold text-slate-900">Team</h2>
           <ul className="mt-3 divide-y divide-slate-100">
             {team.map((m) => (
-              <li key={m.id} className="flex items-center justify-between gap-3 py-2.5">
+              <li key={m.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-2.5">
                 <div className="min-w-0">
                   <p className={`truncate text-sm font-medium ${m.active ? "text-slate-900" : "text-slate-400 line-through"}`}>{m.name}</p>
                   <p className="truncate text-xs text-slate-500">{m.email}</p>
                 </div>
-                <div className="flex shrink-0 items-center gap-3">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                   {m.siteAdmin ? (
                     <Tag>Site administrator</Tag>
                   ) : m.role === "admin" ? (
@@ -184,7 +185,7 @@ export default async function SettingsPage() {
                 They get a link to choose their own password.{" "}
                 {emailConfigured() ? "It is emailed to them, and shown here too." : "Email isn't set up yet, so you send them the link yourself."}
               </p>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Field label="Name">
                   <input name="name" maxLength={120} className={inputClass} />
                 </Field>
@@ -263,7 +264,7 @@ export default async function SettingsPage() {
               </ActionForm>
               {backups.length > 0 && (
                 <details className="mt-3 text-sm">
-                  <summary className="cursor-pointer font-medium text-brand">Saved copies ({backups.length})</summary>
+                  <GroupSummary compact icon="inventory" title="Saved copies" count={backups.length} />
                   <ul className="mt-2 divide-y divide-slate-100 border-y border-slate-100">
                     {backups.map((b) => (
                       <li key={b.date} className="flex items-center justify-between gap-3 py-1.5">

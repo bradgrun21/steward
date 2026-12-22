@@ -5,6 +5,7 @@ import { inventoryScope } from "@/lib/inventory";
 import { allowedLocations, listItems, storageList, verifiedInventory } from "@/lib/inventory-data";
 import { aiConfigured } from "@/lib/nameplate";
 import SupplyWalk from "./supply-walk";
+import "../../(app)/nested-list.css";
 import "./walk.css";
 
 export const metadata = { title: "Supply walk", robots: { index: false, follow: false } };

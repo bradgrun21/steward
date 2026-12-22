@@ -1,3 +1,4 @@
+import { GroupSummary } from "@/components/nested-list";
 import Link from "next/link";
 import { decideItem, removeItem, reopenItem } from "@/app/actions/walkthroughs";
 import type { WalkthroughItem } from "@/db/schema";
@@ -102,7 +103,7 @@ export function WalkItem({
             <textarea name="note" rows={2} maxLength={2000} defaultValue={item.note ?? ""} placeholder="What needs to happen?" className={inputClass} />
           </Field>
           <details>
-            <summary className="cursor-pointer text-sm font-medium text-brand">Title, room, trade, priority, who</summary>
+            <GroupSummary compact icon="work" title="Title, room, trade, priority, who" />
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <Field label="Work order title" hint="Blank uses the first line of the description." className="sm:col-span-2">
                 <input name="title" maxLength={200} defaultValue={item.title || titleFrom(item.note, "")} className={inputClass} />

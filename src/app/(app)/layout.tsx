@@ -5,6 +5,7 @@ import { pilotScope } from "@/lib/assist-pilot";
 import { inventoryScope } from "@/lib/inventory";
 import { verifiedInventory } from "@/lib/inventory-data";
 import "./workspace.css";
+import "./nested-list.css";
 import "./today.css";
 import { and, count, eq, isNull } from "drizzle-orm";
 import Link from "next/link";
