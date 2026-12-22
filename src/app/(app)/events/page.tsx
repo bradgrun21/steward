@@ -10,7 +10,7 @@ import { Directory } from "./directory";
 export const metadata = { title: "Events" };
 
 export default async function Events() {
-  const { org } = await requireTab("calendar");
+  const { org, user, home } = await requireTab("calendar");
   const [{ events, plans, tasksByPlan, byKey, current }, rooms] = await Promise.all([schedule(org.id), locationOptions(org.id)]);
   const labels = new Map(rooms.map(r => [r.id, r.label]));
   const today = todayIn(org.timezone);
@@ -38,6 +38,7 @@ export default async function Events() {
       {sync?.feed ? "Calendar refresh failed. Times may be out of date." : "You can add events here or connect a calendar to import them."} <Link className="st-link" href="/cleaning">Calendar settings</Link></p>}
     {detached.length > 0 && <details className="st-tree mb-4 p-4"><summary className="cursor-pointer font-semibold">Plans missing from calendar ({detached.length})</summary>
       {detached.map(p => <Link key={p.id} className="block py-2 st-link" href={"/events/" + p.id}>{p.title} · {formatDateTime(p.startsAt, org.timezone)}</Link>)}</details>}
+    {user.role === "admin" && !home && <Link className="st-link mb-3 inline-block" href="/events/asana">Asana inbox ›</Link>}
     <Directory rows={rows} today={today} />
   </>;
 }

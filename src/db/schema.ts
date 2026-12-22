@@ -1351,3 +1351,46 @@ export const eventTasks = pgTable("event_tasks", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [index("event_tasks_org_plan").on(t.orgId,t.planId)]);
 export type EventTask = typeof eventTasks.$inferSelect;
+
+export type AsanaRules = {
+  project: string;
+  assignee: string;
+  following: boolean;
+  automatic: boolean;
+  write: boolean;
+};
+export const asanaConnections = pgTable("asana_connections", {
+  orgId: uuid("org_id").primaryKey().references(() => organizations.id, { onDelete: "cascade" }),
+  owner: uuid("owner").notNull().references(() => users.id, { onDelete: "cascade" }),
+  revision: uuid("revision").notNull().defaultRandom(),
+  secret: text("secret").notNull(),
+  account: text("account").notNull(),
+  actor: text("actor").notNull(),
+  workspace: text("workspace").notNull(),
+  workspaceName: text("workspace_name").notNull(),
+  rules: jsonb("rules").$type<AsanaRules>().notNull(),
+  lastSync: timestamp("last_sync", { withTimezone: true }),
+  warning: text("warning"),
+});
+export type AsanaConnection = typeof asanaConnections.$inferSelect;
+
+export type AsanaData = {
+  title: string;
+  due: string | null;
+  notes: string;
+  completed: boolean;
+  assignee: string;
+  projects: string[];
+  comments?: { by: string; text: string }[];
+};
+export const asanaItems = pgTable("asana_items", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  workspace: text("workspace").notNull(),
+  gid: text("gid").notNull(),
+  data: jsonb("data").$type<AsanaData>().notNull(),
+  taskId: uuid("task_id").unique().references(() => eventTasks.id, { onDelete: "set null" }),
+  dismissed: boolean("dismissed").notNull().default(false),
+  refreshed: timestamp("refreshed", { withTimezone: true }).notNull().defaultNow(),
+}, t => [uniqueIndex("asana_task_source").on(t.orgId,t.workspace,t.gid)]);
+export type AsanaItem = typeof asanaItems.$inferSelect;

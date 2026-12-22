@@ -9,7 +9,7 @@ import { readStored, storedFiles } from "./uploads";
 // Files are added one at a time so a large backup never sits in memory.
 
 // Never leave the server: password hashes, sign-in link hashes, thermostat tokens.
-const SKIP_TABLES = new Set(["password_resets"]);
+const SKIP_TABLES = new Set(["password_resets", "asana_connections", "asana_items"]);
 const REDACT: Record<string, string[]> = {
   users: ["passwordHash"],
   invites: ["tokenHash"],

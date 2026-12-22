@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { ReactNode } from "react";
 import { getDb, schema } from "@/db";
 import type { EventTask } from "@/db/schema";
@@ -26,7 +26,7 @@ function section(icon: IconName, title: string, summary: string, children: React
 }
 
 export default async function EventPage({ params }: { params: Promise<{ id: string }> }) {
-  const { org, user, hidden } = await requireTab("calendar");
+  const { org, user, hidden, home } = await requireTab("calendar");
   const { id } = await params;
   const { plans, events, tasks, tasksByPlan, current, byKey } = await schedule(org.id);
   const saved = plans.find(p => p.id === id);
@@ -39,6 +39,9 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
   const jobs = tasksByPlan.get(plan?.id ?? "") ?? [];
   const canOrder = !hidden.includes("work-orders");
   const db = await getDb();
+  const a = schema.asanaItems;
+  const sources = jobs.length ? await db.select({ id:a.id, task:a.taskId, notes:sql<string>`${a.data}->>'notes'`, completed:sql<boolean>`(${a.data}->>'completed')::boolean` })
+    .from(a).where(and(eq(a.orgId,org.id),inArray(a.taskId,jobs.map(j=>j.id)))) : [];
   const w = schema.workOrders;
   const [rooms, team, orders] = await Promise.all([locationOptions(org.id), teamOptions(org.id),
   canOrder ? db.select({ id: w.id, number: w.number, title: w.title, status: w.status }).from(w).where(eq(w.orgId, org.id)).orderBy(desc(w.number)) : []]);
@@ -74,6 +77,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
     const done = list.filter(t => t.done).length;
     return section(teardown ? "clock" : "check", teardown ? "Teardown" : "Setup", list.length ? done + " of " + list.length + " done" : "No tasks yet", <>
       {list.map(t => {
+        const remote = sources.find(r=>r.task===t.id);
         const shared = t.planId !== plan?.id;
         return <div key={t.id} className="border-b border-slate-100 pb-3">
           <div className="flex items-center gap-3">
@@ -83,6 +87,11 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
             {shared ? <Link className="st-link" href={"/events/" + t.planId}>Source task ›</Link> :
               form("done", <Submit variant="secondary" name="done" value={t.done ? "no" : "yes"}>{t.done ? "Reopen" : "Done"}</Submit>, t.id)}
           </div>
+          {remote && <details className="mt-1 text-sm">
+            <summary className="st-link cursor-pointer">Asana · {remote.completed?"Complete":"Open"}</summary>
+            <p className="my-2 whitespace-pre-wrap wrap-anywhere">{remote.notes}</p>
+            {user.role==="admin"&&!home&&<Link className="st-link" href={"/events/asana?item="+remote.id}>Review link & comments ›</Link>}
+          </details>}
           {shared ? form("unshare", null, t.id, "Unlink this shared task?") : event && <details className="mt-1 text-sm">
             <summary className="st-link cursor-pointer">Edit</summary>{editor(phase, t)}
             {user.role === "admin" && form("remove", null, t.id, "Remove this task from all events?")}
@@ -115,6 +124,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
     <div className="st-tree">
       {event?.description && section("calendar", event.manual ? "Event details" : "Calendar notes", event.manual ? "Added in Steward" : "From the calendar feed", <p className="whitespace-pre-wrap wrap-anywhere">{event.description}</p>)}
       {checklist(false)}{checklist(true)}
+      {event && user.role==="admin" && !home && <Link className="st-leaf st-branch st-link" href={"/events/asana?event="+event.id}>+ Link Asana task</Link>}
       {event && shareable.length > 0 && section("work", "Link existing task", "Completion stays with the original event",
         form("share", select(shareable.map(t => ({ id: t.id, label: t.title + " · " + livePlans.get(t.planId)!.title + " · " + when(livePlans.get(t.planId)!.startsAt) + " · " + (t.teardown ? "Teardown" : "Setup") })), "Choose an open task")))}
       {canOrder && section("upkeep", "Work orders", "Repairs tracked separately from setup", <>
