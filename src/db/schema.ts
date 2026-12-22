@@ -1209,7 +1209,7 @@ export const storagePlaces = pgTable("storage_places", {
 }, t => [uniqueIndex("storage_location_name_idx").on(t.orgId, t.locationId, t.normalized)]);
 
 // One product, with its original storage spot and optional additional spots.
-// Proposals stay separate until approved against the original revision.
+// Current saves write the live state explicitly. Older pending items remain editable drafts.
 export const inventoryEntries = pgTable("inventory_entries", {
   id: uuid("id").primaryKey().defaultRandom(),
   orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),

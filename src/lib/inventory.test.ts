@@ -7,9 +7,9 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { schema } from "@/db";
 import { inventoryScope } from "./inventory";
-import { storageList, suggestPlace, decidePlace, listItems, propose, review, verifiedInventory } from "./inventory-data";
+import { storageList, suggestPlace, decidePlace, listItems, saveInventory, archiveItem, verifiedInventory } from "./inventory-data";
 
-test("Palm Valley directory requires explicit sites, membership and human review", async () => {
+test("Palm Valley directory saves items directly for scoped staff and reserves storage approval and archiving for managers", async () => {
   const orgId = randomUUID(), id = randomUUID(), buildingId = randomUUID(), other = randomUUID();
   const session = { user: { id, orgId, active: true }, org: { id: orgId }, hidden: [], home: null };
   const env = { STEWARD_INVENTORY_ENABLED: "true", STEWARD_ASSIST_USER_IDS: id,
@@ -29,19 +29,18 @@ test("Palm Valley directory requires explicit sites, membership and human review
     assert.ok(await verifiedInventory(db, staff));
     assert.equal(await verifiedInventory(db, { ...staff, orgId: randomUUID() }), null);
     const item = { name: "AA", category: "Batteries", spot: "Bin A", buildingId, notes: "", replaces: null };
-    assert.equal(await propose(db, staff, { ...item, buildingId: randomUUID() }), false);
-    assert.ok(await propose(db, staff, item));
+    assert.equal((await saveInventory(db, staff, { ...item, buildingId: randomUUID() })).ok, false);
+    assert.ok((await saveInventory(db, staff, item)).ok);
     const [first] = await listItems(db, staff);
-    assert.equal(first.state, "pending");
-    assert.equal(await review(db, staff, first.id, "approved"), false);
-    assert.ok(await review(db, admin, first.id, "approved"));
-    for (const spot of ["Bin B", "Bin C"]) assert.ok(await propose(db, staff, { ...item, spot, replaces: first.id }));
-    const changes = (await listItems(db, staff)).filter(r => r.state === "pending");
-    assert.ok(await review(db, admin, changes[0].id, "approved"));
-    assert.equal(await review(db, admin, changes[1].id, "approved"), false);
-    assert.ok(await review(db, admin, changes[1].id, "rejected"));
-    assert.equal((await listItems(db, staff)).length, 1);
-    assert.ok(await review(db, admin, changes[0].id, "archived"));
+    assert.equal(first.state, "approved");
+    const edit = { ...item, spot: "Bin B", replaces: first.id, revision: 0 };
+    assert.deepEqual(await saveInventory(db, staff, edit), { ok: true, id: first.id });
+    assert.equal((await saveInventory(db, staff, { ...edit, spot: "Bin C" })).ok, false);
+    const live = await listItems(db, staff);
+    assert.equal(live.length, 1);
+    assert.equal(live[0].spot, "Bin B");
+    assert.equal(await archiveItem(db, staff, first.id), false);
+    assert.ok(await archiveItem(db, admin, first.id));
     assert.deepEqual(await listItems(db, staff), []);
 
     const room = randomUUID();
@@ -52,19 +51,17 @@ test("Palm Valley directory requires explicit sites, membership and human review
     const [cabinet] = await storageList(db, staff);
     assert.equal(cabinet.label, "Office · Cabinet A");
     const linked = { ...item, storageId: cabinet.id };
-    assert.equal(await propose(db, staff, linked), false);
+    assert.equal((await saveInventory(db, staff, linked)).ok, false);
     assert.equal(await decidePlace(db, staff, cabinet.id, "approve"), false);
     const limited = { ...admin, buildings: admin.buildings.slice(1) };
     assert.deepEqual(await storageList(db, limited), []);
     assert.equal(await decidePlace(db, limited, cabinet.id, "approve"), false);
     assert.ok(await decidePlace(db, admin, cabinet.id, "approve"));
     assert.equal(await decidePlace(db, admin, cabinet.id, "reject"), false);
-    assert.equal(await propose(db, staff, { ...linked, buildingId: other }), false);
-    assert.ok(await propose(db, staff, linked));
+    assert.equal((await saveInventory(db, staff, { ...linked, buildingId: other })).ok, false);
+    assert.ok((await saveInventory(db, staff, linked)).ok);
     const ask = (path: string) => searchRecords(db, null, staff, "Where are the AA batteries?", path);
-    assert.deepEqual(await ask(""), []);
-    const [entry] = await listItems(db, admin);
-    assert.ok(await review(db, admin, entry.id, "approved"));
+    assert.equal((await ask(""))[0].source, "Inventory");
     assert.match((await ask("/locations/" + room))[0].detail, /Office · Cabinet A · Bin A/);
     assert.deepEqual(await ask("/locations/" + other), []);
     assert.deepEqual(await ask("/assets/" + randomUUID()), []);

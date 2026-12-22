@@ -1,6 +1,7 @@
 import { test } from "node:test";
+import type { Item } from "./inventory";
 import assert from "node:assert/strict";
-import { correctedCount, combineDraft, draftCategory, emptySpot, findBuilding, freshItem, observedStock, ready, sameItem,
+import { applyScanEdits, scanMatch, correctedCount, combineDraft, draftCategory, emptySpot, findBuilding, freshItem, observedStock, ready, sameItem,
   spokenObservation, stockDetails, submission, walkCache, type Extraction } from "./supply-walk";
 
 const buildings = ["West End", "South Building", "Edinburg"].map(name => ({ id: crypto.randomUUID(), name, campus: name }));
@@ -69,4 +70,34 @@ test("spoken counts must match the staff description, and common trash liners dr
   assert.equal(draftCategory("Member's Mark Power Flex 13 Gallon Tall Kitchen Bags, 200 ct", "Batteries"), "Cleaning");
   assert.equal(draftCategory("Member's Mark Power Flex Large Trash Bags 33 gal", "Tools"), "Cleaning");
   assert.equal(draftCategory("Kitchen table", "Furniture"), "Furniture");
+});
+
+test("inline count overrides late draft data, preserving zero and a cleared field", () => {
+  const row = combineDraft(freshItem(emptySpot), sample, buildings);
+  assert.equal(submission(applyScanEdits(row, {quantity: 0})).quantity, 0);
+  assert.equal(submission(applyScanEdits(row, {quantity: 0})).unit, "rolls");
+  assert.equal(submission(applyScanEdits(row, {quantity: null})).quantity, null);
+  assert.equal(submission(applyScanEdits(row, {unit: "cases"})).quantity, 5);
+  assert.ok(!ready(applyScanEdits(row, {quantity: -1})));
+});
+
+test("scan updates only an unambiguous live spot and requires recount for conflicting units", () => {
+  const row = combineDraft(freshItem(emptySpot), sample, buildings);
+  const item: Item = { ...submission(row), id: crypto.randomUUID(), name:" Jumbo Toilet Paper ", state:"approved",
+    category:"Cleaning", unit:"boxes", spot:"Entrance", quantity:10, purchaseUrls:[], revision:3,
+    extraStock:[{buildingId:row.buildingId, storageId:row.storageId,spot:row.spot, quantity:3}],
+    hasPhoto:true, restricted:false, usedIn:[] };
+  const match = scanMatch(row,[item]);
+  assert.equal(match.target?.spotIndex,1);
+  assert.equal(match.target?.previous,3);
+  assert.equal(match.target?.unit,"boxes");
+  assert.equal(match.target?.mismatch,true);
+  assert.equal(match.target?.quantity,null);
+  assert.equal(scanMatch(applyScanEdits(row,{quantity:0,unit:"boxes"}),[item]).target?.quantity,0);
+  assert.equal(scanMatch({...row,observed:""},[item]).target?.quantity,3);
+  assert.equal(scanMatch({...row,observed:"",spot:"Entrance"},[item]).target?.spotIndex,0);
+  assert.equal(scanMatch({...row,buildingId:buildings[0].id},[item]).matches.length,0);
+  assert.equal(scanMatch(row,[item,{...item,id:crypto.randomUUID()}]).target,null);
+  assert.equal(scanMatch(row,[{...item,restricted:true}]).target,null);
+  assert.equal(scanMatch(row,[{...item,state:"pending"}]).target,null);
 });

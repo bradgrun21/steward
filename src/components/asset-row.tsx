@@ -6,7 +6,7 @@ import { renameAsset } from "@/app/actions/assets";
 import { inputClass } from "./ui";
 import { Icon, type IconName } from "./icon";
 
-function categoryIcon(category: string): IconName {
+export function categoryIcon(category: string): IconName {
   if (/hvac|air cond|cooling|refrigerat/i.test(category)) return "hvac";
   if (/plumbing|water|shutoff/i.test(category)) return "water";
   if (/audio|video/i.test(category)) return "mic";
@@ -19,10 +19,10 @@ function categoryIcon(category: string): IconName {
 
 type Equipment = {
   id: string; name: string; category: string; location: string;
-  photo: string | null; code: string; description: string; retired: boolean; renaming: boolean;
+  photo: string | null; code: string; description: string; retired: boolean; renaming: boolean; nested?: boolean;
 };
 
-export function AssetRow({ id, name, category, location, photo, code, description, retired, renaming }: Equipment) {
+export function AssetRow({ id, name, category, location, photo, code, description, retired, renaming, nested }: Equipment) {
   const [editing, setEditing] = useState(false);
   const [shown, setShown] = useState(name);
   const [draft, setDraft] = useState(name);
@@ -78,11 +78,11 @@ export function AssetRow({ id, name, category, location, photo, code, descriptio
   return (
     <div className="flex items-center hover:bg-slate-50">
       <Link href={`/assets/${id}`} data-equipment={shown}
-        className="flex min-w-0 flex-1 items-center gap-3 p-3.5 sm:gap-4 sm:px-5">
+        className={"flex min-w-0 flex-1 items-center gap-3 sm:gap-4 sm:px-5 " + (nested ? "px-4 py-3" : "p-3.5")}>
         {photo ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={`/files/${photo}`} alt="" loading="lazy" className="size-11 shrink-0 rounded-xl object-cover sm:size-12" />
-        ) : (
+        ) : nested ? null : (
           <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand sm:size-12">
             <Icon name={categoryIcon(category)} className="size-6" />
           </span>
@@ -92,7 +92,7 @@ export function AssetRow({ id, name, category, location, photo, code, descriptio
             {shown}
             {retired && <span className="ml-2 inline-block rounded-md bg-slate-100 px-1.5 py-0.5 align-middle text-xs font-medium text-slate-600">Retired</span>}
           </span>
-          <span className="mt-1 block text-sm leading-snug text-slate-700">{location}</span>
+          {location && <span className="mt-1 block text-sm leading-snug text-slate-700">{location}</span>}
           <span className="mt-1 block text-xs leading-snug text-slate-500">
             {description && <>{description} · </>}<span className="tracking-wide">{code}</span>
           </span>

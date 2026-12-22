@@ -5,10 +5,10 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { schema } from "@/db";
-import { decidePlace, listItems, review, storageList, suggestPlace } from "./inventory-data";
-import { proposeWalk } from "./walk-submit";
+import { decidePlace, listItems, storageList, suggestPlace } from "./inventory-data";
+import { saveWalk } from "./walk-submit";
 
-test("walks validate the whole batch, submit for review and tolerate lost responses", async t => {
+test("walks validate the whole batch, save directly and tolerate lost responses", async t => {
   const client = new PGlite();
   t.after(() => client.close());
   const db = drizzle(client, { schema });
@@ -28,18 +28,18 @@ test("walks validate the whole batch, submit for review and tolerate lost respon
   const item = { id: randomUUID(), buildingId, name: "AAA batteries", category: "Batteries",
     spot: "Bin 1", notes: "", storageId: null, replaces: null };
   const next = { ...item, id: randomUUID(), name: "AA batteries" };
-  const submit = (rows: unknown) => proposeWalk(db, scope, rows);
+  const submit = (rows: unknown) => saveWalk(db, scope, rows);
   const count = async () => (await listItems(db, scope)).length;
 
-  assert.equal((await proposeWalk(db, null, [item])).ok, false);
+  assert.equal((await saveWalk(db, null, [item])).ok, false);
   for (const rows of [
     null, [], Array.from({ length: 31 }, (_, i) => ({ ...item, id: randomUUID(), name: String(i) })),
-    [item, { ...next, replaces: item.id }], [item, { ...next, name: "" }],
+    [item, { ...next, unit: "6" }], [item, { ...next, replaces: item.id }], [item, { ...next, name: "" }],
     [item, { ...next, id: item.id }], [item, { ...next, name: " aaa  BATTERIES ", spot: " bin 1 " }],
     [item, { ...next, buildingId: foreign }], [item, { ...next, storageId: randomUUID() }],
   ]) assert.equal((await submit(rows)).ok, false);
   const wrongScope = { ...scope, buildings: [{ ...buildings[0], id: foreign }] };
-  assert.equal((await proposeWalk(db, wrongScope, [{ ...item, buildingId: foreign }])).ok, false);
+  assert.equal((await saveWalk(db, wrongScope, [{ ...item, buildingId: foreign }])).ok, false);
   assert.equal(await count(), 0);
 
   await suggestPlace(db, scope, room, "Cabinet");
@@ -50,17 +50,16 @@ test("walks validate the whole batch, submit for review and tolerate lost respon
   assert.equal((await submit([item, { ...linked, buildingId: otherSite }])).ok, false);
   assert.equal(await count(), 0);
 
-  const rows = [{ ...item, state: "approved", orgId: otherOrg, reviewedBy: randomUUID() }, linked];
+  const rows = [{ ...item, state: "pending", orgId: otherOrg, reviewedBy: randomUUID() }, linked];
   const result = { ok: true, count: 2 };
   assert.deepEqual(await submit(rows), result);
   assert.deepEqual(await submit(rows), result);
   assert.equal(await count(), 2);
   const records = await db.select().from(schema.inventoryEntries);
-  assert.ok(records.every(r => r.state === "pending" && !r.reviewedBy && r.proposedBy === scope.userId && r.orgId === orgId));
+  assert.ok(records.every(r => r.state === "approved" && !r.reviewedBy && r.proposedBy === scope.userId && r.orgId === orgId));
   assert.equal((await submit([{ ...item, notes: "altered" }])).ok, false);
-  assert.equal((await proposeWalk(db, { ...scope, userId: randomUUID() }, [item])).ok, false);
+  assert.equal((await saveWalk(db, { ...scope, userId: randomUUID() }, [item])).ok, false);
   assert.equal((await submit([{ ...linked, id: randomUUID() }])).ok, false);
-  await review(db, scope, item.id, "approved");
   assert.deepEqual(await submit(rows), result);
   assert.equal((await submit([{ ...item, id: randomUUID(), spot: "bin 1", name: "aaa   batteries" }])).ok, false);
 

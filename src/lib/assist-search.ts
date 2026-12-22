@@ -52,7 +52,7 @@ export async function searchRecords(db: DB, equipment: ReturnType<typeof pilotSc
         !(item.storageId && localStorageIds.has(item.storageId))) continue;
       if (!query || include(item.terms)) {
         const detail = [item.building.campus, item.building.name, item.directions, item.quantity].filter(Boolean).join(" · ");
-        results.push({ title: item.name, detail, source: "Approved inventory", href: "/inventory?item="+item.id });
+        results.push({ title: item.name, detail, source: "Inventory", href: "/inventory?item="+item.id });
       }
     }
   }

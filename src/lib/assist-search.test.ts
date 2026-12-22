@@ -49,7 +49,7 @@ test("Ask Steward finds approved storage and supplies in the correct room and ke
     assert.deepEqual(directory.find(p => p.id === empty)?.contents, []);
     const ask = (path: string, text = "") => searchRecords(db, null, scope, text, path);
     assert.deepEqual(await ask("", "Where are the AA batteries?"), [{
-      title: "AA batteries", source: "Approved inventory", href: "/inventory?item=" + aaId, detail: "Mission · South · Auditorium · Sound cabinet · Shelf 2",
+      title: "AA batteries", source: "Inventory", href: "/inventory?item=" + aaId, detail: "Mission · South · Auditorium · Sound cabinet · Shelf 2",
     }]);
     assert.deepEqual(await ask("", "rack"), [{
       title: "AV rack", source: "Storage location", detail: "Mission · South · Auditorium", href: "/inventory?storage=" + empty,

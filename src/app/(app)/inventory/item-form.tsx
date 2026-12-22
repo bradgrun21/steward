@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/icon";
 import { Card, buttonClass, inputClass, secondaryButtonClass as secondary } from "@/components/ui";
 import { useWalkCamera } from "@/components/use-walk-camera";
-import { categories, purchaseLink, type Item, type Stock } from "@/lib/inventory";
-import { CountEditor, fieldsFor, locationName, photoUrl, saveFields, uncertain, type Context, type FormFields } from "./inventory-shared";
+import { categories, cleanInventoryUnit, purchaseLink, type Item, type Stock } from "@/lib/inventory";
+import { CountEditor, UnitEditor, fieldsFor, locationName, photoUrl, saveFields, uncertain, type Context, type FormFields } from "./inventory-shared";
 
 const label = "block space-y-1 text-sm font-semibold";
 const heading = "font-semibold tracking-tight";
@@ -14,11 +14,12 @@ const newSpot: Stock = { buildingId: "", storageId: null, spot: "", quantity: nu
 
 type Props = {
   context: Context; item?: Item; initial: Stock; section?: string; cancel: () => void;
-  saved: (id: string, pending: boolean) => void; archive?: () => void;
+  saved: (id: string) => void; archive?: () => void;
 };
 
 export function ItemForm({ context, item, initial, section, cancel, saved, archive }: Props) {
-  const { buildings, places, reviewer, teach } = context;
+  const { buildings, places, teach } = context;
+  const isDraft = item?.state === "pending";
   const [form, setForm] = useState<FormFields>(() => item ? fieldsFor(item) : {
     name: "", category: "", notes: "", rows: [initial], unit: "", purchaseUrls: [], usedIn: [], replaces: null, revision: 0,
   });
@@ -85,9 +86,10 @@ export function ItemForm({ context, item, initial, section, cancel, saved, archi
       const d = result.draft;
       setForm(f => ({
         ...f, name: f.name || d.name, category: f.category || d.category || "",
-        unit: f.unit || d.unit || "", notes: f.notes || d.notes || "",
+        unit: f.unit || cleanInventoryUnit(d.unit), notes: f.notes || d.notes || "",
         rows: f.rows.map((r, i) => i ? r : { ...r, spot: r.spot || d.spot || "", quantity: r.quantity ?? d.quantity ?? null }),
       }));
+      setIdentify(false);
       setMessage("Details filled in. Check the count and storage spot.");
     } catch { setMessage("Identification interrupted. Your photo and details are still here."); }
     finally { clearTimeout(timer); setBusy(""); }
@@ -105,7 +107,7 @@ export function ItemForm({ context, item, initial, section, cancel, saved, archi
     try {
       const result = await saveFields(form, context, keep ? photo : undefined, remove);
       if (!result.ok) setError(result.error);
-      else saved(result.id, result.pending);
+      else saved(result.id);
     } catch { setError(uncertain); }
     finally { setBusy(""); }
   }
@@ -115,11 +117,19 @@ export function ItemForm({ context, item, initial, section, cancel, saved, archi
     .filter(l => l.label.toLowerCase().includes(searchRoom.toLowerCase().trim()));
   const urls = form.purchaseUrls.length ? form.purchaseUrls : [""];
   const oldPhoto = item?.hasPhoto && !remove;
+  const single = form.rows.length === 1;
+  const unit = cleanInventoryUnit(form.unit);
+  const saveLabel = !item || (isDraft && !item.replaces) ? "Save item" : "Save changes";
+  const category = <label className={label}>Category
+    <select className={inputClass} required value={form.category} onChange={e => patch({ category: e.target.value })}>
+      <option value="">Select…</option>{categories.map(c => <option key={c}>{c}</option>)}
+    </select>
+  </label>;
 
   return <form onSubmit={e => { e.preventDefault(); void submit(); }} className="mx-auto max-w-2xl">
     <fieldset disabled={!!busy} className="min-w-0 space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold tracking-tight">{item ? reviewer ? "Edit item" : "Suggest a change" : "Add item"}</h1>
+        <h1 className="text-2xl font-bold tracking-tight">{isDraft ? "Finish draft" : item ? "Edit item" : "Add item"}</h1>
         <button type="button" className={textButton} onClick={cancel}>Cancel</button>
       </div>
       <Card className="space-y-4 p-4">
@@ -155,24 +165,25 @@ export function ItemForm({ context, item, initial, section, cancel, saved, archi
         {message && <p className="text-sm" role="status">{message}</p>}
         <label className={label}>Item name<input className={inputClass} required maxLength={120} value={form.name}
           onChange={e => patch({ name: e.target.value })} placeholder="e.g. Tall kitchen bags, 13 gal"/></label>
-        <div className="grid grid-cols-[1.3fr_1fr] gap-3">
-          <label className={label}>Category<select className={inputClass} required value={form.category}
-            onChange={e => patch({ category: e.target.value })}>
-            <option value="">Select…</option>{categories.map(c => <option key={c}>{c}</option>)}
-          </select></label>
-          <label className={label}>Unit<input className={inputClass} value={form.unit} maxLength={24} placeholder="e.g. boxes"
-            onChange={e => patch({ unit: e.target.value })}/></label>
+        <div className="grid grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-2">
+          {single ? <div className={label}>
+            <p>On hand</p>
+            <CountEditor value={form.rows[0].quantity} onChange={quantity => updateSpot(0, { quantity })}/>
+          </div> : category}
+          <UnitEditor value={form.unit} onChange={unit => patch({ unit })}/>
+          {single && <p className="col-span-2 text-xs text-slate-600">Use 0 for empty. Leave blank if uncounted.</p>}
         </div>
+        {single && category}
       </Card>
       <Card className="space-y-4 p-4" >
-        <h2 className={heading} id="inv-stock">Storage &amp; counts</h2>
+        <h2 className={heading} id="inv-stock">{single ? "Storage" : "Storage & counts"}</h2>
         {form.rows.map((r, i) => <div key={i} className={"space-y-3 "+(i ? "border-t pt-4" : "")}>
           {form.rows.length > 1 && <div className="flex items-center justify-between text-sm">
             <strong>Spot {i+1}</strong><button type="button" className={textButton}
               onClick={() => patch({ rows: form.rows.filter((_, n) => i !== n) })}>Remove spot</button>
           </div>}
           <label className={label}>Building<select className={inputClass} value={r.buildingId} required
-            onChange={e => updateSpot(i, { buildingId: e.target.value, storageId: null, spot: "" })}>
+            onChange={e => updateSpot(i, { buildingId: e.target.value, storageId: null, spot: r.buildingId ? "" : r.spot })}>
             <option value="">Choose building</option>{buildings.map(b => <option key={b.id} value={b.id}>{b.campus} · {b.name}</option>)}
           </select></label>
           <label className={label}>Storage location<select className={inputClass} value={r.storageId || ""}
@@ -183,15 +194,15 @@ export function ItemForm({ context, item, initial, section, cancel, saved, archi
           <label className={label}>{r.storageId ? "Shelf or bin (optional)" : "Storage spot"}
             <input className={inputClass} required={!r.storageId} placeholder="Room, shelf or bin" value={r.spot} maxLength={180}
               onChange={e => updateSpot(i, { spot: e.target.value })}/></label>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-            <span className="font-semibold">On hand {form.unit && "("+form.unit+")"}</span>
+          {!single && <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <span className="font-semibold wrap-anywhere">On hand {unit && "("+unit+")"}</span>
             <div className="w-48"><CountEditor value={r.quantity} onChange={quantity => updateSpot(i, { quantity })}/></div>
-          </div>
+          </div>}
         </div>)}
         <div className="flex flex-wrap items-center justify-between gap-1">
           <button type="button" className={textButton} disabled={form.rows.length >= 50}
             onClick={() => patch({ rows: [...form.rows, { ...newSpot, buildingId: form.rows.at(-1)?.buildingId || "" }] })}>+ Add storage spot</button>
-          <span className="text-xs text-slate-500">Leave blank if uncounted.</span>
+          {!single && <span className="text-xs text-slate-500">Leave blank if uncounted.</span>}
         </div>
       </Card>
       <Card className="space-y-3 p-4">
@@ -227,10 +238,10 @@ export function ItemForm({ context, item, initial, section, cancel, saved, archi
       </Card>
       <label className={label}>Notes (optional)<textarea value={form.notes} maxLength={600} rows={2}
         className={inputClass} onChange={e => patch({ notes: e.target.value })}/></label>
-      {archive && <button type="button" className="min-h-11 text-sm font-medium text-red-800" onClick={archive}>Archive item</button>}
+      {archive && <button type="button" className="min-h-11 text-sm font-medium text-red-800" onClick={archive}>{isDraft ? "Archive draft" : "Archive item"}</button>}
       <div className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-10 rounded-xl border border-slate-200 bg-white p-2 shadow-sm lg:bottom-2">
         {error && <p role="alert" className="mb-2 text-sm text-red-800">{error}</p>}
-        <button type="submit" className={buttonClass+" w-full"}>{busy || (reviewer ? item ? "Save changes" : "Save & approve" : "Submit for review")}</button>
+        <button type="submit" className={buttonClass+" w-full"}>{busy || saveLabel}</button>
       </div>
     </fieldset>
   </form>;

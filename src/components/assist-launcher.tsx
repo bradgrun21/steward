@@ -21,7 +21,7 @@ function Launcher({ path, inventory, equipment, walkthroughs }: Props & { path: 
   const location = inventory && /^\/locations\/([a-f0-9-]{36})$/i.exec(path)?.[1];
   const asset = equipment && /^\/assets\/[a-f0-9-]{36}$/i.test(path);
   const [local, setLocal] = useState(!!location || asset);
-  const sources = [inventory && "approved supplies and storage locations", equipment && "equipment"].filter(Boolean).join(", plus ");
+  const sources = [inventory && "inventory and storage locations", equipment && "equipment"].filter(Boolean).join(", plus ");
   const at = location ? "?at=" + location : "";
   const actions: { title: string; hint: string; icon: IconName; href: string }[] = [];
   if (inventory) {

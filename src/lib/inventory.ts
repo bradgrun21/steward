@@ -2,6 +2,15 @@ import { z } from "zod";
 
 export const categories = ["Lighting", "Cleaning", "Paint", "Furniture", "Tables", "Chairs", "Audio", "Batteries", "Tools"] as const;
 export const MAX_COUNT = 999999;
+// Earlier clients allowed a second number in the unit field, e.g. "6 6".
+// Show the known count without guessing what it measured.
+export function cleanInventoryUnit(unit?: string | null): string {
+  const text = unit?.trim() ?? "";
+  return /\p{L}/u.test(text) ? text : "";
+}
+export const unitError = "Enter a word like boxes or rolls, or leave Counted in blank.";
+export const countingUnit = z.string().trim().max(24).refine(unit => !unit || !!cleanInventoryUnit(unit), unitError);
+
 export const purchaseLink = z.string().trim().max(2048).refine(raw => {
   if (!/^https?:\/\//i.test(raw) || /[\s\\]/.test(raw)) return false;
   try {
@@ -20,7 +29,7 @@ export const itemInput = storageInput.extend({
   name: z.string().trim().min(1).max(120),
   category: z.enum(categories),
   notes: z.string().trim().max(600),
-  unit: z.string().trim().max(24).default(""),
+  unit: countingUnit.default(""),
   purchaseUrls: z.array(purchaseLink).max(8).default([]),
   replaces: z.uuid().nullable(),
 });
@@ -40,7 +49,7 @@ export function stockRows(item: Stock & { extraStock: Stock[] }): Stock[] {
 }
 
 export function countLabel(quantity: number | null, unit: string) {
-  return quantity === null ? "Not counted" : [quantity.toLocaleString("en-US"), unit].filter(Boolean).join(" ");
+  return quantity === null ? "Not counted" : [quantity.toLocaleString("en-US"), cleanInventoryUnit(unit)].filter(Boolean).join(" ");
 }
 
 export function stockSummary(item: Stock & { extraStock: Stock[]; unit: string }) {

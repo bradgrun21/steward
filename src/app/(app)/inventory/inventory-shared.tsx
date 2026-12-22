@@ -1,6 +1,6 @@
 import type { Building, Item, Stock } from "@/lib/inventory";
 import type { StorageLocation, StoragePlace } from "@/lib/inventory-data";
-import { MAX_COUNT, stockRows } from "@/lib/inventory";
+import { cleanInventoryUnit, MAX_COUNT, stockRows } from "@/lib/inventory";
 import { saveItemDetails } from "@/app/actions/inventory";
 import { Icon } from "@/components/icon";
 import { inputClass } from "@/components/ui";
@@ -21,7 +21,7 @@ export type FormFields = {
 
 export function fieldsFor(item: Item): FormFields {
   const { name, category, notes, unit, purchaseUrls, usedIn, revision } = item;
-  return { name, category, notes, unit, purchaseUrls, usedIn, revision, replaces: item.id, rows: stockRows(item) };
+  return { name, category, notes, unit: cleanInventoryUnit(unit), purchaseUrls, usedIn, revision, replaces: item.id, rows: stockRows(item) };
 }
 
 export function saveFields(form: FormFields, context: Context, photo?: File, remove = false) {
@@ -33,7 +33,6 @@ export function saveFields(form: FormFields, context: Context, photo?: File, rem
   fd.set("item", JSON.stringify({ ...first, ...fields, extraStock, purchaseUrls: purchaseUrls.map(url => url.trim()).filter(Boolean) }));
   if (photo) fd.set("photo", photo);
   if (remove) fd.set("removePhoto", "1");
-  if (context.reviewer) fd.set("publish", "1");
   return saveItemDetails(fd);
 }
 
@@ -81,4 +80,29 @@ export function CountEditor({ value, onChange }: { value: number | null; onChang
     <button type="button" aria-label="Increase quantity" className={button} disabled={(value ?? 0) >= MAX_COUNT}
       onClick={() => onChange((value ?? 0) + 1)}>+</button>
   </div>;
+}
+
+export function UnitEditor({ value, onChange, readOnly = false }: {
+  value: string; onChange: (unit: string) => void; readOnly?: boolean;
+}) {
+  const unit = cleanInventoryUnit(value);
+  const error = value.trim() && !unit ? "Enter a word like boxes, or leave it blank." : "";
+  return <>
+    <label className="block min-w-0 space-y-1 text-sm font-semibold">Counted in
+      <input className={inputClass+" !px-2"} placeholder="e.g. boxes" value={value} maxLength={24}
+        autoCapitalize="none" autoComplete="off" readOnly={readOnly} aria-invalid={!!error}
+        ref={input => { input?.setCustomValidity(error); }}
+        onChange={e => onChange(e.target.value)}/>
+    </label>
+    {error && <p role="alert" className="col-span-2 text-sm text-red-800">{error}</p>}
+    {!readOnly && <div className="col-span-2 grid grid-cols-5 gap-1" role="group" aria-label="Common units">
+      {["each", "boxes", "bags", "rolls", "packs"].map(choice => {
+        const active = unit.toLowerCase() === choice;
+        return <button key={choice} type="button" aria-pressed={active} onClick={() => onChange(active ? "" : choice)}
+          className="min-h-11 rounded-lg bg-brand-soft text-[13px] font-semibold text-brand-dark aria-pressed:bg-brand aria-pressed:text-white sm:text-sm">
+          {choice}
+        </button>;
+      })}
+    </div>}
+  </>;
 }

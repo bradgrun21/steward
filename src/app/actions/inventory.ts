@@ -1,13 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { z } from "zod";
 import { getDb } from "@/db";
 import { requireSession, requireTab } from "@/lib/auth";
 import type { ActionState } from "@/lib/form";
 import { saveStoragePin } from "@/lib/storage-pins";
 import { inventoryScope } from "@/lib/inventory";
-import { propose, saveInventory, review, verifiedInventory, suggestPlace, decidePlace } from "@/lib/inventory-data";
+import { archiveItem, saveInventory, verifiedInventory, suggestPlace, decidePlace } from "@/lib/inventory-data";
 
 async function access() {
   const gate = inventoryScope(await requireSession());
@@ -31,23 +30,15 @@ export async function saveItemDetails(data: FormData) {
   let input: unknown;
   try { input = JSON.parse(String(data.get("item"))); }
   catch { return { ok: false as const, error: "Check the item fields." }; }
-  const result = await saveInventory(db, scope, input, data.get("publish") === "1",
+  const result = await saveInventory(db, scope, input,
     photo instanceof File ? photo : undefined, data.get("removePhoto") === "1");
   refreshInventory();
   return result;
 }
 
-export async function submitItem(input: unknown) {
+export async function archiveInventoryItem(id: string) {
   const { db, scope } = await access();
-  const ok = await propose(db, scope, input);
-  if (ok) revalidatePath("/inventory");
-  return ok;
-}
-
-export async function decideItem(id: string, decision: string) {
-  const { db, scope } = await access();
-  if (!z.uuid().safeParse(id)) return false;
-  const ok = await review(db, scope, id, decision);
+  const ok = await archiveItem(db, scope, id);
   refreshInventory();
   return ok;
 }

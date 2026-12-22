@@ -85,7 +85,7 @@ function StorageList({ places, locationId, reviewer, labels, mapData }: StorageP
         {labels && <p className="text-sm text-slate-600">{labels.get(p.buildingId)}</p>}
         <strong>{p.label}</strong>
         {p.approved ? <>
-          <p className="text-sm">{p.contents.join(", ") || "No approved items yet."}</p>
+          <p className="text-sm">{p.contents.join(", ") || "No items yet."}</p>
           <div className="flex flex-wrap items-center gap-3">
             <Link href={"/inventory/walk?storage=" + p.id} prefetch={false} className={button}>Scan here</Link>
             <Link href={"/inventory?storage=" + p.id} className="text-sm font-medium text-brand underline">View or add supplies</Link>

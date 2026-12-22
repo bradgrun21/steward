@@ -1,12 +1,14 @@
 import { z } from "zod";
-import { categories, itemInput, spotKey, type Building } from "./inventory";
+import { categories, cleanInventoryUnit, itemInput, spotKey, stockRows, type Building, type Item } from "./inventory";
 
 export const walkFields = z.object({
   name: z.string(), category: z.enum(categories).nullable(), spot: z.string(), notes: z.string(),
   observed: z.string(), building: z.enum(["north", "south", "west", "edinburg"]).nullable(),
 });
 export type Extraction = z.infer<typeof walkFields>;
-const stock = itemInput.pick({ quantity: true, unit: true });
+const stock = itemInput.pick({ quantity: true }).extend({
+  unit: z.string().max(24).transform(cleanInventoryUnit),
+});
 export const observation = z.object({
   id: z.uuid(), name: z.string().max(120), category: z.union([z.enum(categories), z.literal("")]),
   buildingId: z.union([z.uuid(), z.literal("")]), storageId: z.uuid().nullable(),
@@ -84,7 +86,7 @@ export function draftCategory(name: string, category: Extraction["category"]) {
 export function stockDetails({observed, notes, stock}: Pick<Observation, "observed" | "notes" | "stock">) {
   const count = stock ?? observedStock(observed);
   const original = count.quantity == null && observed.trim() ? "Observed during scan — " + observed.trim() : "";
-  return { ...count, notes: [original, notes.trim()].filter(Boolean).join("\n") };
+  return { ...count, unit: cleanInventoryUnit(count.unit), notes: [original, notes.trim()].filter(Boolean).join("\n") };
 }
 
 export function submission(row: Observation) {
@@ -98,6 +100,39 @@ export function sameItem(a: Spot & { name: string; extraStock?: Spot[] }, b: Obs
   const key = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
   return key(a.name) === key(b.name) && [a, ...(a.extraStock ?? [])].some(spot => spotKey(spot) === spotKey(b));
 }
+
+export type ScanEdits = Partial<z.infer<typeof stock>>;
+
+/** Manual edits win over a delayed model response, including zero and a cleared input. */
+export function applyScanEdits(row: Observation, edits: ScanEdits): Observation {
+  if (edits.quantity === undefined && edits.unit === undefined) return row;
+  const base = stockDetails(row);
+  const {quantity = base.quantity} = edits;
+  const unit = cleanInventoryUnit(edits.unit ?? base.unit);
+  const observed = quantity === null ? (base.quantity === null ? row.observed : "")
+    : [quantity, unit.trim()].join(" ").trim();
+  return { ...row, observed, stock: {quantity, unit} };
+}
+
+/** Changing a count is safe only when the product and its exact spot are unambiguous. */
+export function scanMatch(row: Observation, items: Item[]) {
+  const matches = items.filter(item => sameItem(item, row));
+  const item = matches[0];
+  if (matches.length !== 1 || item.state !== "approved" || item.restricted) return { matches, target: null };
+  const key = spotKey(row);
+  const spots = stockRows(item).map((spot, spotIndex) => ({spot, spotIndex})).filter(s => spotKey(s.spot) === key);
+  if (spots.length !== 1) return { matches, target: null };
+  const {spot, spotIndex} = spots[0];
+  const input = stockDetails(row);
+  const unit = cleanInventoryUnit(item.unit);
+  const mismatch = !!(unit && input.unit && unit.toLowerCase() !== input.unit.toLowerCase());
+  const untouched = !row.observed && !row.stock;
+  return { matches, target: {
+    item, spotIndex, previous: spot.quantity, unit: unit || input.unit, fixedUnit: unit, mismatch,
+    quantity: mismatch ? null : untouched ? spot.quantity : input.quantity,
+  }};
+}
+
 export const walkCache = z.object({
   time: z.number(), rows: z.array(observation).max(30), current: observation.nullable(),
   location: observation.pick({buildingId: true, storageId: true, spot: true})

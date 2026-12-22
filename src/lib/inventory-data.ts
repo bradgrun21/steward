@@ -2,7 +2,7 @@ import { z } from "zod";
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { schema, type DB } from "@/db";
 import { savePhotos, removeStored } from "./uploads";
-import { inventoryScope, detailsInput, countLabel, stockRows, spotKey, type Item } from "./inventory";
+import { cleanInventoryUnit, countingUnit, unitError, inventoryScope, detailsInput, MAX_COUNT, countLabel, stockRows, spotKey, type Item } from "./inventory";
 const { locations: l, inventoryEntries: t, inventoryStock: stockTable, inventoryUses: usesTable } = schema;
 type Scope = NonNullable<ReturnType<typeof inventoryScope>>;
 
@@ -30,7 +30,7 @@ export async function listItems(db: DB, s: Scope): Promise<Item[]> {
   const valid = new Set(allowed.map(l => l.id));
   const scopes = new Set(s.buildings.map(b => b.id));
   const index = new Map<string, Item>();
-  for (const row of rows) index.set(row.id, { ...row, hasPhoto: !!row.hasPhoto, extraStock: [], usedIn: [], restricted: false });
+  for (const row of rows) index.set(row.id, { ...row, unit: cleanInventoryUnit(row.unit), hasPhoto: !!row.hasPhoto, extraStock: [], usedIn: [], restricted: false });
   for (const { itemId, buildingId, spot, storageId, quantity } of stock) {
     const row = index.get(itemId);
     if (!row) continue;
@@ -60,17 +60,17 @@ function sameName(a: string, b: string) {
   return normalize(a) === normalize(b);
 }
 
-type SaveResult = { ok: true; id: string; pending: boolean } | { ok: false; error: string };
+type SaveResult = { ok: true; id: string } | { ok: false; error: string };
 const denied = "Check the item, storage locations and usage links.";
 const outdated = "This item changed. Reopen it to see the latest counts before editing.";
 const failed = (error: string): SaveResult => ({ ok: false, error });
 
-// A direct edit and a change proposal carry the revision originally viewed.
-// Neither can silently overwrite a newer count, photo or set of room links.
-export async function saveInventory(db: DB, s: Scope, input: unknown, direct: boolean,
+// All authorized inventory staff save directly. The previous revision is
+// checked even when a pre-existing draft is deliberately finished.
+export async function saveInventory(db: DB, s: Scope, input: unknown,
   image?: File, removePhoto = false): Promise<SaveResult> {
   const parsed = detailsInput.safeParse(input);
-  if (!parsed.success || (direct && !s.reviewer)) return failed(denied);
+  if (!parsed.success) return failed(parsed.error.issues.some(i => i.path[0] === "unit") ? unitError : denied);
   const { extraStock, usedIn, revision, replaces, ...fields } = parsed.data;
   const rows = stockRows(parsed.data);
   if (new Set(rows.map(spotKey)).size !== rows.length) return failed("Each storage spot needs a different room, shelf or bin.");
@@ -91,16 +91,26 @@ export async function saveInventory(db: DB, s: Scope, input: unknown, direct: bo
       if (rows.some(row => row.storageId && !places.some(p => p.id === row.storageId && p.approved &&
         p.buildingId === row.buildingId))) return failed(denied);
 
+      const all = await listItems(tx, s);
       let previous: typeof t.$inferSelect | undefined;
+      let draft: typeof t.$inferSelect | undefined;
       if (replaces) {
         [previous] = await tx.select().from(t).where(and(visible(s), eq(t.id, replaces),
-          eq(t.state, "approved"), eq(t.revision, revision))).for("update");
+          inArray(t.state, ["approved", "pending"]), eq(t.revision, revision))).for("update");
         if (!previous) return failed(outdated);
+        if (all.find(r => r.id === replaces)?.restricted) return failed(denied);
+        // Old suggestions are never published in bulk. Saving one checks the
+        // original again and preserves the stable link to the live item.
+        if (previous.state === "pending" && previous.replaces) {
+          draft = previous;
+          [previous] = await tx.select().from(t).where(and(visible(s), eq(t.id, previous.replaces),
+            eq(t.state, "approved"), eq(t.revision, revision))).for("update");
+          if (!previous) return failed("The original has changed. Open the current item to make this edit.");
+          if (all.find(r => r.id === previous?.id)?.restricted) return failed(denied);
+        }
       }
       const occupied = new Set(rows.map(spotKey));
-      const all = await listItems(tx, s);
-      if (replaces && all.find(r => r.id === replaces)?.restricted) return failed(denied);
-      if (all.some(item => item.id !== replaces && (item.state === "approved" || !item.replaces) &&
+      if (all.some(item => item.id !== replaces && item.id !== previous?.id && item.state === "approved" &&
         sameName(item.name, fields.name) && stockRows(item).some(row => occupied.has(spotKey(row))))) {
         return failed("This item already exists at that spot. Open it to update the count.");
       }
@@ -110,27 +120,26 @@ export async function saveInventory(db: DB, s: Scope, input: unknown, direct: bo
         catch { throw badImage; }
         if (!uploaded?.endsWith(".jpg")) throw badImage;
       }
-      const photo = uploaded ?? (removePhoto ? null : previous?.photo ?? null);
-      const attribution = direct ? { reviewedBy: s.userId, reviewedAt: new Date() } : {};
+      const photo = uploaded ?? (removePhoto ? null : (draft ?? previous)?.photo ?? null);
       const orgId = s.orgId;
       let itemId: string;
-      if (direct && previous) {
+      if (previous) {
         itemId = previous.id;
-        await tx.update(t).set({ ...fields, photo, revision: revision + 1, ...attribution })
+        await tx.update(t).set({ ...fields, photo, revision: revision + 1, state: "approved" })
           .where(and(visible(s), eq(t.id, itemId)));
+        if (draft) await tx.update(t).set({ state: "archived" }).where(and(visible(s), eq(t.id, draft.id)));
         if (photo !== previous.photo) replacedFile = previous.photo;
         await tx.delete(stockTable).where(and(eq(stockTable.orgId, orgId), eq(stockTable.itemId, itemId)));
         await tx.delete(usesTable).where(and(eq(usesTable.orgId, orgId), eq(usesTable.itemId, itemId)));
       } else {
-        const [record] = await tx.insert(t).values({ ...fields, photo, replaces, revision: previous?.revision ?? 0,
-          orgId, proposedBy: s.userId, ...attribution, state: direct ? "approved" : "pending" }).returning({ id: t.id });
+        const [record] = await tx.insert(t).values({ ...fields, photo, orgId, proposedBy: s.userId, state: "approved" }).returning({ id: t.id });
         itemId = record.id;
       }
       if (extraStock.length) await tx.insert(stockTable).values(extraStock.map((r, position) => ({ ...r, orgId, itemId, position })));
       if (usedIn.length) await tx.insert(usesTable).values(usedIn.map(locationId => ({ orgId, itemId, locationId })));
-      return { ok: true, id: itemId, pending: !direct };
+      return { ok: true, id: itemId };
     });
-    // Proposals can share the current picture. Remove a superseded file only
+    // Older drafts can share the current picture. Remove a superseded file only
     // when there are no other references to it, including retained history.
     uploaded = undefined;
     if (replacedFile) {
@@ -146,41 +155,50 @@ export async function saveInventory(db: DB, s: Scope, input: unknown, direct: bo
   }
 }
 
-export async function propose(db: DB, s: Scope, input: unknown) {
-  return (await saveInventory(db, s, input, false)).ok;
+export async function archiveItem(db: DB, s: Scope, id: string) {
+  if (!s.reviewer || !z.uuid().safeParse(id).success) return false;
+  return db.transaction(async tx => {
+    if (!await lockBuildings(tx, s)) return false;
+    const item = (await listItems(tx, s)).find(r => r.id === id);
+    if (!item || item.restricted) return false;
+    const [row] = await tx.update(t).set({ state: "archived", reviewedBy: s.userId, reviewedAt: new Date() })
+      .where(and(visible(s), eq(t.id, id), inArray(t.state, ["approved", "pending"]))).returning({ id: t.id });
+    return !!row;
+  });
 }
 
-export async function review(db: DB, s: Scope, id: string, decision: string) {
-  if (!s.reviewer || !["approved", "rejected", "archived"].includes(decision)) return false;
-  const state = decision as "approved" | "rejected" | "archived";
-  const stale = new Error("Previous record changed");
-  try {
-    return await db.transaction(async tx => {
-      if (!await lockBuildings(tx, s)) return false;
-      const all = await listItems(tx, s);
-      const before = all.find(r => r.id === id);
-      if (!before || (before.restricted && state !== "rejected")) return false;
-      if (state === "approved") {
-        const spots = new Set(stockRows(before).map(spotKey));
-        if (all.some(r => r.state === "approved" && r.id !== before.replaces && sameName(r.name, before.name) &&
-          stockRows(r).some(loc => spots.has(spotKey(loc))))) return false;
-        if (before.replaces && all.find(r => r.id === before.replaces)?.restricted) return false;
-      }
-      const [row] = await tx.update(t).set({ state, reviewedBy: s.userId, reviewedAt: new Date() })
-        .where(and(visible(s), eq(t.id, id), eq(t.state, state === "archived" ? "approved" : "pending")))
-        .returning({ replaces: t.replaces, revision: t.revision });
-      if (!row) return false;
-      if (state === "approved" && row.replaces) {
-        const [old] = await tx.update(t).set({ state: "archived" }).where(and(visible(s),
-          eq(t.id, row.replaces), eq(t.state, "approved"), eq(t.revision, row.revision))).returning({ id: t.id });
-        if (!old) throw stale;
-      }
-      return true;
-    });
-  } catch (error) {
-    if (error === stale) return false;
-    throw error;
-  }
+const newCount = z.object({
+  itemId: z.uuid(), revision: z.number().int().nonnegative(), spotIndex: z.number().int().min(0).max(49),
+  quantity: z.number().int().min(0).max(MAX_COUNT), unit: countingUnit,
+});
+
+// A rescan is an absolute count at one spot. Never replace product data with
+// a model's guess or apply a count to another spot if the list has changed.
+export async function setScannedCount(db: DB, s: Scope, input: unknown): Promise<{ok:true} | {ok:false;error:string}> {
+  const parsed = newCount.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues.some(i => i.path[0] === "unit") ? unitError : "Enter a whole count from 0 to 999,999." };
+  const { itemId, revision, spotIndex, quantity, unit } = parsed.data;
+  return db.transaction(async tx => {
+    if (!await lockBuildings(tx, s)) return { ok: false, error: denied };
+    const item = (await listItems(tx, s)).find(i => i.id === itemId && i.state === "approved");
+    if (!item || item.restricted || item.revision !== revision) return { ok: false, error: outdated };
+    const spot = stockRows(item)[spotIndex];
+    if (!spot) return { ok: false, error: outdated };
+    if (item.unit && unit && item.unit !== unit) return { ok: false, error: "Use the existing unit for this item." };
+    if (spot.storageId && !(await storageList(tx, s)).some(p => p.approved && p.id === spot.storageId &&
+      p.buildingId === spot.buildingId)) return { ok: false, error: denied };
+    const [updated] = await tx.update(t).set({ revision: revision + 1, unit: item.unit || unit,
+      ...(spotIndex === 0 ? { quantity } : {}) }).where(and(visible(s), eq(t.id, itemId),
+      eq(t.state, "approved"), eq(t.revision, revision))).returning({ id: t.id });
+    if (!updated) return { ok: false, error: outdated };
+    if (spotIndex > 0) {
+      const [row] = await tx.update(stockTable).set({ quantity }).where(and(eq(stockTable.orgId, s.orgId),
+        eq(stockTable.itemId, itemId), eq(stockTable.position, spotIndex - 1),
+        eq(stockTable.buildingId, spot.buildingId))).returning({ id: stockTable.itemId });
+      if (!row) throw new Error("Storage spot changed during count.");
+    }
+    return { ok: true };
+  });
 }
 
 const places = schema.storagePlaces;

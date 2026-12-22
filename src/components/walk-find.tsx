@@ -34,7 +34,7 @@ export function WalkFind({ items, buildings, places }: Props) {
     setSite(buildingId);
     const rows = findSupplies(index, text).filter(s => !buildingId || s.building.id === buildingId);
     const multipleSites = new Set(rows.map(s => s.building.id)).size > 1;
-    voice.speak(!rows.length ? "No approved match. Try a shorter name."
+    voice.speak(!rows.length ? "No match. Try a shorter name."
       : rows.length === 1 ? directionsFor(rows[0])
       : multipleSites ? "Which building should I look in?"
       : "I found " + rows.length + " matches. Pick one to hear its location.");
@@ -47,8 +47,8 @@ export function WalkFind({ items, buildings, places }: Props) {
         onClick={voice.toggleMute}>{voice.muted ? "Enable voice" : "Mute replies"}</button>}
     </div>
     {!index.length ? <div className="rounded-2xl border border-emerald-900/10 bg-white p-5">
-      <h3 className="font-semibold">No approved supplies yet</h3>
-      <p className="mt-2 text-slate-600">Add items on a walk and submit them for review. They’ll appear here once approved in Inventory.</p>
+      <h3 className="font-semibold">No supplies yet</h3>
+      <p className="mt-2 text-slate-600">Save an item during a supply walk to find it here.</p>
     </div> : <>
       <form className="flex gap-2" role="search" onSubmit={event => { event.preventDefault(); search(query); }}>
         <input aria-label="Supply or location" type="search" placeholder="What do you need?" value={query}
@@ -66,7 +66,7 @@ export function WalkFind({ items, buildings, places }: Props) {
       </button> : <p className="text-sm text-slate-600">Type or use your keyboard microphone.</p>}
       {voice.message && <p role="status" className="text-sm">{voice.message}</p>}
       {!query.trim() ? <>
-        <p className="text-sm font-medium text-slate-600">Try an approved item</p>
+        <p className="text-sm font-medium text-slate-600">Try an inventory item</p>
         <div className="flex flex-wrap gap-2">{samples.map(name =>
           <button key={name} type="button" className={chip} onClick={() => search(name)}>{name}</button>)}</div>
       </> : <>
@@ -76,8 +76,8 @@ export function WalkFind({ items, buildings, places }: Props) {
             <button key={b.id} type="button" aria-pressed={site === b.id} className={chip + " aria-pressed:bg-emerald-100"}
               onClick={() => search(query, site === b.id ? "" : b.id)}>{b.name}</button>)}</div>
         </div>}
-        <p role="status" className="text-sm text-slate-600">{!results.length ? "No approved match. Try fewer words or a different name."
-          : results.length + " approved " + (results.length === 1 ? "match" : "matches")}</p>
+        <p role="status" className="text-sm text-slate-600">{!results.length ? "No match. Try fewer words or a different name."
+          : results.length + " " + (results.length === 1 ? "match" : "matches")}</p>
         {results.map((s,i) => <article key={s.id + "-" + i} className="space-y-2 rounded-2xl border border-emerald-900/10 bg-white p-4 wrap-anywhere">
           <h3 className="text-lg font-semibold"><Link className="underline underline-offset-4" href={"/inventory?item="+s.id}>{s.name}</Link></h3>
           {s.quantity && <p className="text-sm font-medium">{s.quantity} on hand</p>}

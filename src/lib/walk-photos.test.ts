@@ -20,7 +20,7 @@ test("supply walks attach only selected photos, protect reads and clean up faile
   });
   const { schema, DATA_DIR } = await import("@/db");
   assert.equal(DATA_DIR, data);
-  const { proposeWalk } = await import("./walk-submit");
+  const { saveWalk } = await import("./walk-submit");
   const { listItems } = await import("./inventory-data");
   const { readInventoryPhoto } = await import("./inventory-photo");
   const { storedFiles } = await import("./uploads");
@@ -41,7 +41,7 @@ test("supply walks attach only selected photos, protect reads and clean up faile
   const row = { id: randomUUID(), name: "AA batteries", category: "Batteries", spot: "Bin A",
     buildingId, notes: "", quantity: 4, unit: "packs", replaces: null };
   const second = { ...row, id: randomUUID(), name: "AAA batteries" };
-  const submit = (input: unknown) => proposeWalk(db, scope, input);
+  const submit = (input: unknown) => saveWalk(db, scope, input);
   function photo(size = 8, marker = 1) {
     const bytes = new Uint8Array(size);
     bytes.set([255, 216, 255, marker]);
@@ -96,7 +96,7 @@ test("supply walks attach only selected photos, protect reads and clean up faile
   await db.insert(inventoryStock).values({ orgId, itemId: row.id, buildingId: other, position: 0, spot: "Shelf A" });
   const scan = { ...row, id: randomUUID(), name: "aa   BATTERIES", buildingId: other, spot: "shelf a" };
   assert.equal((await submit([scan])).ok, false);
-  await db.update(inventoryEntries).set({ state: "approved" }).where(eq(inventoryEntries.id, row.id));
+  assert.equal((await db.select().from(inventoryEntries).where(eq(inventoryEntries.id, row.id)))[0].state, "approved");
   assert.deepEqual(await submit(form()), result);
   assert.equal((await submit([scan])).ok, false);
   assert.ok(await readInventoryPhoto(db, scope, row.id));

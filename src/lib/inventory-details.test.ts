@@ -7,9 +7,9 @@ import { test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
-import { stockSummary } from "./inventory";
+import { stockSummary, countLabel, cleanInventoryUnit } from "./inventory";
 
-test("inventory details respect stock, usage, photo and review boundaries", async t => {
+test("inventory details respect stock, usage, photo and access boundaries", async t => {
   // Load disk-backed helpers only after isolating the upload directory.
   const dir = await mkdtemp(join(tmpdir(), "steward-inventory-details-"));
   const prior = process.env.DATA_DIR;
@@ -21,7 +21,7 @@ test("inventory details respect stock, usage, photo and review boundaries", asyn
   });
   const { schema, DATA_DIR } = await import("@/db");
   assert.equal(DATA_DIR, dir);
-  const { saveInventory, review, listItems, storageList, storageContents } = await import("./inventory-data");
+  const { saveInventory, archiveItem, setScannedCount, listItems, storageList, storageContents } = await import("./inventory-data");
   const { readInventoryPhoto } = await import("./inventory-photo");
   const { storedFiles } = await import("./uploads");
   const client = new PGlite();
@@ -59,26 +59,26 @@ test("inventory details respect stock, usage, photo and review boundaries", asyn
   const all = () => listItems(db, manager);
 
   await t.test("rejects unauthorized edits, invalid purchase links, duplicate spots and out-of-scope rooms", async () => {
-    assert.equal((await saveInventory(db, staff, item, true, image(1))).ok, false);
+    assert.equal((await saveInventory(db, { ...staff, orgId: foreignOrg }, item, image(1))).ok, false);
     const badLinks = ["javascript:alert(1)", "file:///tmp/local", "https://user:pw@example.net/", "//example.org",
       "https://example.org/a b", "https://example.org\\share", "https://example.org/" + "a".repeat(2050)];
     for (const invalid of [
       ...badLinks.map(link => ({ purchaseUrls: [link] })), { purchaseUrls: Array(9).fill("https://example.org") },
-      { quantity: -1 }, { quantity: 1.5 }, { quantity: 1_000_000 }, { unit: "x".repeat(25) },
+      { quantity: -1 }, { quantity: 1.5 }, { quantity: 1_000_000 }, { unit: "x".repeat(25) }, { unit: "6" },
       { storageId: pendingPlace }, { storageId: closet }, { buildingId: foreign },
       { usedIn: [office, office] }, { usedIn: [foreign] }, { usedIn: [randomUUID()] },
       { extraStock: [{ ...primary, spot: " bin   a " }] }, { extraStock: [extra, extra] },
       { extraStock: [{ ...extra, storageId: cabinet }] }, { extraStock: [{ ...extra, quantity: -1 }] },
       { extraStock: [{ ...extra, buildingId: foreign, storageId: null }] },
-    ]) assert.equal((await saveInventory(db, manager, { ...item, ...invalid }, true, image(1))).ok, false);
-    assert.equal((await saveInventory(db, manager, item, true, image(1), true)).ok, false);
-    assert.equal((await saveInventory(db, manager, item, true, new File(["invalid"], "bad.jpg", { type: "image/jpeg" }))).ok, false);
+    ]) assert.equal((await saveInventory(db, manager, { ...item, ...invalid }, image(1))).ok, false);
+    assert.equal((await saveInventory(db, manager, item, image(1), true)).ok, false);
+    assert.equal((await saveInventory(db, manager, item, new File(["invalid"], "bad.jpg", { type: "image/jpeg" }))).ok, false);
     assert.deepEqual(await stored(), []);
     assert.deepEqual(await all(), []);
   });
 
-  const created = await saveInventory(db, manager, item, true, image(1));
-  assert.ok(created.ok && !created.pending);
+  const created = await saveInventory(db, staff, item, image(1));
+  assert.ok(created.ok);
   const edit = { ...item, replaces: created.id, revision: 0 };
   const current = async () => {
     const record = (await all()).find(r => r.id === created.id);
@@ -103,8 +103,8 @@ test("inventory details respect stock, usage, photo and review boundaries", asyn
     assert.deepEqual(places.find(p => p.id === cabinet)?.contents, ["AA batteries · Bin A · 0 packs"]);
     assert.deepEqual(places.find(p => p.id === closet)?.contents, ["AA batteries · Shelf 1 · 3 packs"]);
     assert.deepEqual(places.find(p => p.id === pendingPlace)?.contents, []);
-    assert.equal((await saveInventory(db, manager, { ...item, ...extra, extraStock: [], name: " aa  BATTERIES " }, true)).ok, false);
-    assert.equal((await saveInventory(db, manager, { ...item, spot: "Bin B" }, true)).ok, false);
+    assert.equal((await saveInventory(db, manager, { ...item, ...extra, extraStock: [], name: " aa  BATTERIES " })).ok, false);
+    assert.equal((await saveInventory(db, manager, { ...item, spot: "Bin B" })).ok, false);
   });
 
   await t.test("restricted views cannot remove stock or usage hidden in another building", async () => {
@@ -114,36 +114,35 @@ test("inventory details respect stock, usage, photo and review boundaries", asyn
     assert.deepEqual(visible.extraStock, []);
     assert.equal(stockSummary(visible), "0 packs");
     const overwrite = { ...visible, replaces: visible.id, quantity: 6 };
-    assert.equal((await saveInventory(db, limited, overwrite, true)).ok, false);
-    assert.equal((await saveInventory(db, limited, overwrite, false)).ok, false);
-    assert.equal(await review(db, limited, created.id, "archived"), false);
+    assert.equal((await saveInventory(db, limited, overwrite)).ok, false);
+    assert.equal(await archiveItem(db, limited, created.id), false);
     assert.equal((await current()).quantity, 0);
   });
 
   await t.test("one count wins a race, stale suggestions cannot undo it and shared photos stay intact", async () => {
-    const change = await saveInventory(db, staff, { ...edit, quantity: 12 }, false);
-    assert.ok(change.ok && change.pending);
-    assert.equal(await review(db, staff, change.id, "approved"), false);
-    assert.equal(await review(db, limited, change.id, "approved"), false);
-    const results = await Promise.all([5, 9].map(quantity => saveInventory(db, manager, { ...edit, quantity }, true)));
+    const change = { id: randomUUID() };
+    const [original] = await db.select().from(schema.inventoryEntries);
+    await db.insert(schema.inventoryEntries).values({ ...original, ...change, replaces: created.id, state: "pending",
+      proposedBy: staff.userId, quantity: 12 });
+    const results = await Promise.all([5, 9].map(quantity => saveInventory(db, staff, { ...edit, quantity })));
     assert.equal(results.filter(r => r.ok).length, 1);
-    assert.ok(results.some(r => r.ok && r.id === created.id && !r.pending));
+    assert.ok(results.some(r => r.ok && r.id === created.id));
     const winner = await current();
     assert.equal(winner.revision, 1);
     assert.equal(winner.quantity, results[0].ok ? 5 : 9);
-    assert.equal((await saveInventory(db, manager, edit, true, image(2))).ok, false);
-    assert.equal((await saveInventory(db, staff, edit, false)).ok, false);
-    assert.equal(await review(db, manager, change.id, "approved"), false);
+    assert.equal((await saveInventory(db, manager, edit, image(2))).ok, false);
+    assert.equal((await saveInventory(db, staff, edit)).ok, false);
+    assert.equal((await saveInventory(db, staff, { ...edit, replaces: change.id })).ok, false);
     assert.equal((await all()).find(r => r.id === change.id)?.state, "pending");
     assert.equal((await current()).quantity, winner.quantity);
     assert.equal((await stored()).length, 1);
 
     const updated = { ...edit, revision: 1, quantity: null, unit: "boxes", usedIn: [office], extraStock: [], purchaseUrls: [] };
-    assert.ok((await saveInventory(db, manager, updated, true, image(2))).ok);
+    assert.ok((await saveInventory(db, manager, updated, image(2))).ok);
     assert.equal((await readInventoryPhoto(db, manager, created.id))?.data.at(-1), 2);
     assert.equal((await readInventoryPhoto(db, manager, change.id))?.data.at(-1), 1);
     assert.equal((await stored()).length, 2);
-    assert.ok((await saveInventory(db, manager, { ...updated, revision: 2 }, true, undefined, true)).ok);
+    assert.ok((await saveInventory(db, manager, { ...updated, revision: 2 }, undefined, true)).ok);
     const cleared = await current();
     assert.equal(cleared.hasPhoto, false);
     assert.equal(cleared.quantity, null);
@@ -153,24 +152,23 @@ test("inventory details respect stock, usage, photo and review boundaries", asyn
     assert.deepEqual(cleared.usedIn, [office]);
     assert.equal((await stored()).length, 1);
     assert.equal((await readInventoryPhoto(db, manager, change.id))?.data.at(-1), 1);
-    assert.ok(await review(db, manager, change.id, "rejected"));
+    assert.equal(await archiveItem(db, staff, change.id), false);
+    assert.ok(await archiveItem(db, manager, change.id));
   });
 
   await t.test("a failed write to an additional spot rolls back the edit and removes the new photo", async () => {
     const before = await current(), files = await stored();
     await client.exec("ALTER TABLE inventory_stock ADD CONSTRAINT test_stock_failure CHECK (spot <> 'Simulate failure')");
     const invalid = { ...edit, revision: before.revision, extraStock: [{ ...extra, spot: "Simulate failure" }] };
-    await assert.rejects(saveInventory(db, manager, invalid, true, image(3)));
+    await assert.rejects(saveInventory(db, manager, invalid, image(3)));
     assert.deepEqual(await current(), before);
     assert.deepEqual(await stored(), files);
   });
 
-  await t.test("approval publishes a current staff revision with its complete set of links and spots", async () => {
-    const change = await saveInventory(db, staff, { ...edit, revision: (await current()).revision }, false, image(4));
-    assert.ok(change.ok && change.pending);
-    assert.equal((await current()).hasPhoto, false);
-    assert.ok(await review(db, manager, change.id, "approved"));
-    assert.equal(await review(db, manager, change.id, "approved"), false);
+  await t.test("staff can save an updated item with all of its links and spots in place", async () => {
+    const change = await saveInventory(db, staff, { ...edit, revision: (await current()).revision }, image(4));
+    assert.ok(change.ok);
+    assert.equal(change.id, created.id);
     const published = await all();
     assert.equal(published.length, 1);
     assert.equal(published[0].state, "approved");
@@ -180,20 +178,64 @@ test("inventory details respect stock, usage, photo and review boundaries", asyn
     assert.equal((await readInventoryPhoto(db, staff, change.id))?.data.at(-1), 4);
   });
 
-  await t.test("two overlapping staff proposals cannot both be published at the same spot", async () => {
+  await t.test("a rescan changes only the selected count and rejects stale, invalid and restricted updates", async () => {
+    const before = await current();
+    const request = { itemId: created.id, revision: before.revision, spotIndex: 1, quantity: 0, unit: "packs" };
+    for (const change of [{ unit: "boxes" }, { unit: "6" }, { quantity: -1 }, { quantity: 0.2 }, { quantity: 1000000 },
+      { spotIndex: 2 }, { itemId: randomUUID() }]) {
+      assert.equal((await setScannedCount(db, staff, { ...request, ...change })).ok, false);
+    }
+    assert.equal((await setScannedCount(db, limited, request)).ok, false);
+    assert.equal((await setScannedCount(db, { ...staff, orgId: foreignOrg }, request)).ok, false);
+    assert.deepEqual(await current(), before);
+    assert.ok((await setScannedCount(db, staff, request)).ok);
+    assert.equal((await setScannedCount(db, staff, { ...request, quantity: 8 })).ok, false);
+    assert.deepEqual(await current(), { ...before, revision: before.revision + 1, extraStock: [{ ...extra, quantity: 0 }] });
+    assert.ok((await setScannedCount(db, staff, { ...request, revision: before.revision + 1, spotIndex: 0, quantity: 6 })).ok);
+    assert.equal(stockSummary(await current()), "6 packs");
+    assert.equal((await readInventoryPhoto(db, staff, created.id))?.data.at(-1), 4);
+  });
+
+  await t.test("old drafts must be deliberately finished and retain stable links", async () => {
+    const draftId = randomUUID(), replacement = randomUUID();
+    const record = { ...primary, id: draftId, orgId, proposedBy: userId, name: "Gloves", category: "Cleaning",
+      state: "pending" as const, unit: "6", quantity: 6 };
+    await db.insert(schema.inventoryEntries).values(record);
+    const oldDraft = (await all()).find(i => i.id === draftId)!;
+    assert.equal(oldDraft.state, "pending");
+    assert.equal(oldDraft.unit, "");
+    assert.equal(stockSummary(oldDraft), "6");
+    const correction = { ...oldDraft, replaces: draftId, unit: "boxes" };
+    assert.deepEqual(await saveInventory(db, staff, correction), { ok: true, id: draftId });
+    await db.insert(schema.inventoryEntries).values({ ...record, revision: 1, id: replacement, replaces: draftId });
+    assert.deepEqual(await saveInventory(db, staff, { ...correction, replaces: replacement, revision: 1, quantity: 8 }),
+      { ok: true, id: draftId });
+    assert.equal((await all()).some(i => i.id === replacement), false);
+    const saved = (await all()).find(i => i.id === draftId)!;
+    assert.equal(saved.state, "approved");
+    assert.equal(stockSummary(saved), "8 boxes");
+  });
+
+  await t.test("overlapping inventory cannot be saved twice, including when finishing an old draft", async () => {
     const proposal = { ...item, name: "Tape" };
-    const first = await saveInventory(db, staff, proposal, false);
+    const first = await saveInventory(db, staff, proposal);
     assert.ok(first.ok);
-    assert.equal((await saveInventory(db, staff, proposal, false)).ok, false);
-    assert.equal((await saveInventory(db, staff, { ...proposal, spot: "Bin B" }, false)).ok, false);
-    assert.ok(await review(db, manager, first.id, "approved"));
-    // A pending item from an older client also needs checking at approval.
+    assert.equal((await saveInventory(db, staff, proposal)).ok, false);
+    assert.equal((await saveInventory(db, staff, { ...proposal, spot: "Bin B" })).ok, false);
     const legacy = randomUUID();
     await db.insert(schema.inventoryEntries).values({
       ...extra, id: legacy, orgId, proposedBy: staff.userId, name: "tape", category: "Tools", state: "pending",
     });
-    assert.equal(await review(db, manager, legacy, "approved"), false);
+    assert.equal((await saveInventory(db, staff, { ...proposal, ...extra, extraStock: [], replaces: legacy })).ok, false);
     assert.equal((await all()).find(r => r.id === legacy)?.state, "pending");
-    assert.ok(await review(db, manager, legacy, "rejected"));
+    assert.ok(await archiveItem(db, manager, legacy));
   });
+});
+
+test("counts never repeat a numeric unit as a second quantity", () => {
+  assert.equal(countLabel(6, "6"), "6");
+  assert.equal(countLabel(6, " boxes "), "6 boxes");
+  assert.equal(countLabel(null, "boxes"), "Not counted");
+  assert.equal(cleanInventoryUnit("  6.5 "), "");
+  assert.equal(cleanInventoryUnit(" 12-packs "), "12-packs");
 });

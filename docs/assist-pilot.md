@@ -28,39 +28,43 @@ Test with a second staff member who has Map and Inventory access.
 
 Open More → Inventory or choose Inventory from the desktop navigation.
 Tap any row to see the product photo, on-hand totals, counts at each spot,
-purchase links and the rooms that use the item. Tap Set count or Edit count
-to enter an exact count or adjust with − and +. Zero means out of stock.
-An uncounted spot stays blank and makes the total partial.
+purchase links and where the item is used. Tap Set count or Edit count.
+For six boxes of 200 trash bags each, enter 6 under On hand and choose boxes
+under Counted in. Keep 200 ct in the product name. Tap Save count. Zero means
+out of stock. A blank quantity means nobody has counted that spot yet.
 
-Edit item lets a reviewer change the name, category, photo, shared counting
-unit, purchase links and notes. Use Add storage spot for stock kept in a
-second closet, then enter the quantity stored there. Use Link locations
-for rooms or buildings where the product is used. These appear on the
-location page and do not increase the total. Open a storage pin or filter
-by building to check only the quantity stored at that location.
+Authorized inventory staff can save items and edits immediately. Only
+reviewers can archive items. Earlier suggestions appear as drafts and are
+excluded from totals. Open an old draft and choose Finish draft to save it.
+If a newer edit conflicts with the draft, open the current item instead.
 
-Reviewers can save edits directly or Save & approve a new item. Other staff
-use Submit for review. A suggestion stays separate until approved. Recheck
-the latest record if an older suggestion conflicts with a more recent edit.
+Edit item lets staff change the name, category, photo, shared counting unit,
+purchase links and notes. Use Add storage spot for a second closet, then
+enter its count. Use Link locations for rooms or buildings where the item
+is used. These appear on the location page and do not increase the total.
+Open a storage pin or filter by building to check that location's stock.
 
 Use Scan here from a storage location or open More → Inventory → Supply walk.
-Use Add manually for a manual draft. For a scan, open the camera, then tap
-Scan or Talk & scan. One compressed still and the optional transcript go to
-the draft service. The device may use a speech service. Select Save item
-photo to keep a compressed image after submission. Unchecked images are
-not saved. Only text drafts survive a refresh before submission. Steward
-does not store the audio. Keep people and private information out of frame.
+Open the camera, then tap Scan or Talk & scan. One compressed still and
+the optional transcript go to the draft service. The device may use a
+speech service. Select Save item photo to keep a compressed image with
+a new item. Steward does not store the audio. Keep people and private
+information out of frame.
 
-Check the proposed size, category, building and shelf. Use Edit to correct
-any field. If spoken directions change within the same building, confirm
-the original cabinet with Keep in when appropriate. Add to walk queues one
-draft. Review and send up to 30 items for approval. Text drafts can recover
-in the same tab for eight hours since the last edit, scoped to the user and
-organization. Check that package sizes are separate from the on-hand count.
-Inventory → Review is the approval queue when suggestions are pending.
+Enter the count as soon as the photo appears. Check the product name,
+category and shelf. Use Edit to correct them. If the shelf description
+changes within a building, confirm the cabinet with Keep in when appropriate.
+Tap Save & next to save the item and keep the same location. For one exact
+match on name and storage spot, enter the new total there and tap Update
+count. Confirm the product first. This replaces the count at that spot and
+keeps the existing photo, purchase links and other locations intact.
+
+Use Add manually if the camera is unavailable. Unfinished text drafts can
+recover in the same tab for eight hours after the last edit. Photo attachments
+must be selected again after a refresh.
 
 On an iPhone, check camera denial, manual entry, voice correction, reload
-before submission and two items in one spot. Try finding AA batteries among
+before saving and two items in one spot. Try finding AA batteries among
 AAA and asking “Where do we keep TP?” in Assist. Check that an approved empty
 cabinet is searchable. Try a room-only search and then clear the checkbox.
 Verify the actual supplies at the shelf without coaching the tester.
@@ -103,10 +107,11 @@ a switched organization. Confirm signed-out equipment QR reporting still works.
 - STEWARD_INVENTORY_ENABLED=true enables storage and inventory.
 - STEWARD_ASSIST_ORG_ID is the permitted organization UUID.
 - STEWARD_ASSIST_USER_IDS lists authorized active facilities users by UUID.
-  They need visible Assets and Locations tabs. All listed staff can see
-  pending inventory and storage across the configured buildings.
-- STEWARD_INVENTORY_REVIEWER_IDS lists the subset that can approve submissions,
-  including their own. Use comma-separated UUIDs for both lists.
+  They need visible Assets and Locations tabs. All listed staff can save
+  items and counts directly across the configured buildings.
+- STEWARD_INVENTORY_REVIEWER_IDS lists the subset that can archive items,
+  approve storage suggestions and manage storage pins with Map access.
+  Use comma-separated UUIDs for both lists.
 - Map existing root location UUIDs to STEWARD_MISSION_NORTH_ID (North Building,
   Building 1), STEWARD_MISSION_SOUTH_ID (South Building, Building 2),
   STEWARD_MISSION_WEST_ID (West End, Building 3) and STEWARD_EDINBURG_ID

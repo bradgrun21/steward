@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { schema, type DB } from "@/db";
-import { itemInput, type inventoryScope } from "./inventory";
+import { itemInput, unitError, type inventoryScope } from "./inventory";
 import { storageList, verifiedInventory } from "./inventory-data";
 import { readPhoto, removeStored, savePhotos } from "./uploads";
 
@@ -20,7 +20,7 @@ function key(r: Pick<Row, "buildingId" | "storageId" | "name" | "spot">) {
   return JSON.stringify([r.buildingId, r.storageId, normalize(r.name), normalize(r.spot)]);
 }
 
-const conflict = "An item changed since your last submission. Check Inventory and Review before trying again.";
+const conflict = "An item changed since your last submission. Check Inventory before trying again.";
 const denied = "Inventory access changed. Check the selected buildings and sign in again.";
 const badPhoto = "Use one compressed JPEG up to 800 KB per item and up to 18 MB of photos per walk.";
 
@@ -48,7 +48,7 @@ async function samePhoto(orgId: string, stored: string | null, file: File | unde
   return !!prior && prior.data.equals(new Uint8Array(await file.arrayBuffer()));
 }
 
-export async function proposeWalk(db: DB, scope: ReturnType<typeof inventoryScope>, input: unknown): Promise<WalkResult> {
+export async function saveWalk(db: DB, scope: ReturnType<typeof inventoryScope>, input: unknown): Promise<WalkResult> {
   if (!scope) return { ok: false, error: denied };
   const form = input instanceof FormData ? input : null;
   if (form) {
@@ -60,7 +60,8 @@ export async function proposeWalk(db: DB, scope: ReturnType<typeof inventoryScop
   }
   if (!Array.isArray(input) || input.length > 30) return { ok: false, error: "Submit 1 to 30 items at a time." };
   const parsed = walkInput.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "Check the name, category, building and storage spot for each item." };
+  if (!parsed.success) return { ok: false, error: parsed.error.issues.some(i => i.path[1] === "unit") ? unitError :
+    "Check the name, category, building and storage spot for each item." };
   const rows = parsed.data;
   if (new Set(rows.map(r => r.id)).size !== rows.length || new Set(rows.map(key)).size !== rows.length)
     return { ok: false, error: "This walk contains the same item twice. Remove the duplicate or correct its spot." };
@@ -104,15 +105,15 @@ export async function proposeWalk(db: DB, scope: ReturnType<typeof inventoryScop
       for (const row of rows) {
         const prior = byId.get(row.id);
         if (prior) {
-          // A retry must be the same user's exact proposal. Never overwrite on ID conflicts.
-          if (prior.proposedBy !== scope.userId || prior.replaces !== null || prior.buildingId !== row.buildingId ||
+          // A retry must be the same user's exact saved item. Never overwrite on ID conflicts.
+          if (prior.state !== "approved" || prior.proposedBy !== scope.userId || prior.replaces !== null || prior.buildingId !== row.buildingId ||
             prior.storageId !== row.storageId || prior.name !== row.name || prior.spot !== row.spot ||
             prior.category !== row.category || prior.notes !== row.notes || prior.quantity !== row.quantity ||
             prior.unit !== row.unit || prior.purchaseUrls.length ||
             !await samePhoto(scope.orgId, prior.photo, photos.get(row.id))) return { ok: false, error: conflict };
           continue;
         }
-        if (seen.has(key(row))) return { ok: false, error: `“${row.name}” is already listed at that spot. Check Inventory or Review.` };
+        if (seen.has(key(row))) return { ok: false, error: `“${row.name}” is already listed at that spot. Open Inventory to update the count.` };
         additions.push(row);
       }
       if (additions.length) {
@@ -126,7 +127,7 @@ export async function proposeWalk(db: DB, scope: ReturnType<typeof inventoryScop
           names.set(row.id, name);
         }
         const inserted = await tx.insert(inventoryEntries).values(additions.map(row => ({
-          ...row, orgId: scope.orgId, proposedBy: scope.userId, photo: names.get(row.id) ?? null,
+          ...row, orgId: scope.orgId, state: "approved" as const, proposedBy: scope.userId, photo: names.get(row.id) ?? null,
         }))).onConflictDoNothing().returning({ id: inventoryEntries.id });
         if (inserted.length !== additions.length) throw collision;
       }

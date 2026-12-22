@@ -42,8 +42,9 @@ export function EquipmentSheet({ title, trigger, className, children }: {
   );
 }
 
-export function EquipmentSearch({ q, filters, children }: {
+export function EquipmentSearch({ q, filters, view, children }: {
   q: string;
+  view: string;
   filters: Record<string, string>;
   children: ReactNode;
 }) {
@@ -52,6 +53,7 @@ export function EquipmentSearch({ q, filters, children }: {
   return (
     <div className="no-print flex gap-2">
       <Form action="/assets" role="search" data-asset-filters className="st-search min-w-0 flex-1 !gap-1 !pl-0">
+        {view && <input type="hidden" name="view" value={view} />}
         {selected.map(([name, value]) => <input key={name} type="hidden" name={name} value={value} />)}
         <button type="submit" aria-label="Search equipment" className="grid size-11 shrink-0 place-items-center">
           <Icon name="search" className="size-5 text-slate-500" />
@@ -68,10 +70,11 @@ export function EquipmentSearch({ q, filters, children }: {
         </>}>
         <Form action="/assets" data-equipment-filter-form className="space-y-4"
           onSubmit={(e) => e.currentTarget.closest("dialog")?.close()}>
+          {view && <input type="hidden" name="view" value={view} />}
           <input type="hidden" name="q" value={text} />
           {children}
           <div className="flex items-center gap-5 pt-1">
-            <Link href="/assets" className="px-2 py-3 text-sm font-semibold text-brand">Clear all</Link>
+            <Link href={view ? "/assets?view="+view : "/assets"} className="px-2 py-3 text-sm font-semibold text-brand">Clear all</Link>
             <button type="submit" className={buttonClass + " flex-1"}>Apply filters</button>
           </div>
         </Form>

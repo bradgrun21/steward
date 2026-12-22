@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { categories, type Building } from "@/lib/inventory";
+import { categories, cleanInventoryUnit, unitError, type Building } from "@/lib/inventory";
 import type { StoragePlace } from "@/lib/inventory-data";
 import { stockDetails, type Observation } from "@/lib/supply-walk";
 
@@ -59,7 +59,7 @@ export function WalkEditor({ value, buildings, places, save, close, locationOnly
         next.category=String(data.get("category")) as Observation["category"];
         next.notes=String(data.get("notes")).trim();
         const count = String(data.get("quantity")).trim();
-        const unit = String(data.get("unit")).trim();
+        const unit = cleanInventoryUnit(String(data.get("unit")));
         next.stock = {quantity: count ? Number(count) : null, unit};
         next.observed = count ? [count, unit].filter(Boolean).join(" ") : quantity === null ? value.observed : "";
       }
@@ -73,7 +73,8 @@ export function WalkEditor({ value, buildings, places, save, close, locationOnly
         <div className="sw-pair">
           <label>Quantity on hand<input name="quantity" inputMode="numeric" pattern="[0-9]{1,6}" maxLength={6}
             title="Use a whole number from 0 to 999999." defaultValue={quantity ?? ""} placeholder="Unknown"/></label>
-          <label>Unit<input name="unit" maxLength={24} defaultValue={unit} placeholder="e.g. boxes"/></label>
+          <label>Counted in<input name="unit" maxLength={24} defaultValue={unit} placeholder="e.g. boxes"
+            onChange={e=>e.target.setCustomValidity(e.target.value.trim() && !cleanInventoryUnit(e.target.value) ? unitError : "")}/></label>
         </div>
         {quantity === null && value.observed && <p className="sw-small">Observed “{value.observed}”. Enter the exact count above or keep this in notes.</p>}
       </>}

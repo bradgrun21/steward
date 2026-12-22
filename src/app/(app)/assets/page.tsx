@@ -1,3 +1,5 @@
+import { EquipmentBranch, GroupOrder } from "./equipment-branch";
+import { groupEquipment } from "@/lib/equipment-groups";
 import { EquipmentSearch, EquipmentSheet } from "./equipment-controls";
 import { HealthOverview } from "@/components/health-overview";
 import { fleetRecords } from "@/lib/unit-records";
@@ -30,11 +32,14 @@ const SORTS = [
 ] as const;
 type Sort = (typeof SORTS)[number]["key"];
 
-export default async function AssetsPage({ searchParams }: { searchParams: Promise<{ q?: string; type?: string; at?: string; sort?: string; show?: string; kind?: string; rename?: string }> }) {
+export default async function AssetsPage({ searchParams }: { searchParams: Promise<{ q?: string; type?: string; at?: string; sort?: string; show?: string; kind?: string; rename?: string; view?: string }> }) {
   const session = await requireTab("assets");
   const { org, hidden, user } = session;
   const sp = await searchParams;
   const q = (typeof sp.q === "string" ? sp.q : "").trim().slice(0, 100);
+  const view = sp.view === "list" || sp.view === "building" ? sp.view : "";
+  const flat = view === "list";
+  const buildingFirst = view === "building";
   const sort: Sort = SORTS.find((s) => s.key === sp.sort)?.key ?? "type";
   const like = `%${q.replace(/[%_\\]/g, "\\$&")}%`;
   const db = await getDb();
@@ -98,7 +103,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
   const urgentUnits = healthRows?.filter((a) => a.critical || a.band === "Review").length ?? 0;
   const ready = equipment.filter(a => a.manufacturer?.trim() && a.model?.trim()).length;
   const groups = new Map<string, typeof rows>();
-  for (const a of rows) {
+  if (flat) for (const a of rows) {
     const key = groupOf(a);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(a);
@@ -106,12 +111,30 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
 
   const renaming = sp.rename === "1";
   const filters = { type, at, kind, show, sort: sort === "type" ? "" : sort };
-  const params = { q, ...filters, rename: renaming ? "1" : "" };
+  const params = { q, view, ...filters, rename: renaming ? "1" : "" };
   const href = (changes: Partial<typeof params>) => {
     const query = new URLSearchParams(Object.entries({ ...params, ...changes }).filter(([, value]) => !!value));
     return query.size ? "/assets?" + query : "/assets";
   };
   const filtered = !!(q || type || at || kind || show);
+  const tree = flat ? [] : groupEquipment(rows, loc, buildingFirst);
+  const reveal = !!(q || renaming || at || type || kind || show === "retired");
+  const memory = (branch: string[]) => reveal ? undefined :
+    "equipment:" + JSON.stringify([org.id, user.id, view, ...branch]);
+  const reset = view ? "/assets?view=" + view : "/assets";
+
+  function row(a: (typeof rows)[number]) {
+    const current = a.locationId ? loc.get(a.locationId) : null;
+    const parent = current?.parentId ? loc.get(current.parentId) : null;
+    const k = captureKind(a.kind);
+    const model = k ? summary(k, a.details) : [a.manufacturer, a.model].filter(Boolean).join(" ");
+    const description = [!flat || (sort === "type" && groups.size > 1) ? null : a.category, model].filter(Boolean).join(" · ");
+    const fullLocation = current ? [current.name, parent?.name].filter(Boolean).join(" · ") : "No location set";
+    return <AssetRow key={a.id + a.name} id={a.id} name={a.name} category={a.category} nested={!flat}
+      location={flat ? fullLocation : parent ? current!.name : ""} description={description} code={a.code}
+      photo={a.photo || a.photos[0] || null} retired={a.status === "retired"} renaming={renaming} />;
+  }
+
   const hiddenCount = all.filter((a) => a.status === "retired").length;
   const status = show === "retired" ? "retired" : show === "all" ? "" : "active";
   const total = status ? all.filter((a) => a.status === status).length : all.length;
@@ -179,7 +202,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
         </div>
       </header>
 
-      <EquipmentSearch key={JSON.stringify(sp)} q={q} filters={filters}>
+      <EquipmentSearch key={JSON.stringify(sp)} q={q} filters={filters} view={view}>
         <Field label="Location">
           <select name="at" defaultValue={at} className={inputClass}>
             <option value="">Everywhere</option>
@@ -219,13 +242,25 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
       {(filtered || filters.sort) && (
         <div className="no-print mt-2 flex flex-wrap items-center gap-x-3 text-sm text-slate-600">
           <span className="min-w-0 break-words">
-            {[at && place(at), quick.find(k => k.id === kind)?.plural, show === "all" && "Includes retired",
-              filters.sort && SORTS.find(s => s.key === sort)?.label].filter(Boolean).join(" · ")}
+            {[!flat && type, at && place(at), quick.find(k => k.id === kind)?.plural, show === "all" && "Includes retired",
+              show === "retired" && "Retired only", filters.sort && SORTS.find(s => s.key === sort)?.label].filter(Boolean).join(" · ")}
           </span>
-          <Link href="/assets" className="ml-auto py-2 font-semibold text-brand">Clear all</Link>
+          <Link href={reset} className="ml-auto py-2 font-semibold text-brand">Clear all</Link>
         </div>
       )}
-      {chips.length > 1 || type || kind ? (
+      <div className="no-print mt-3 flex flex-wrap items-center justify-between gap-1.5">
+        <div role="group" aria-label="Equipment view" className="inline-flex rounded-xl bg-slate-200/70 p-1">
+          {[{ label: "Groups", value: "", active: !flat }, { label: "List", value: "list", active: flat }].map(option =>
+            <Link key={option.label} href={href({view: option.active ? view : option.value})} scroll={false}
+              aria-current={option.active ? "page" : undefined}
+              className={"flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold " +
+                (option.active ? "bg-white text-brand shadow-sm" : "text-slate-600 hover:text-brand")}>
+              <Icon name={option.value ? "list" : "more"} className="size-4"/>{option.label}
+            </Link>)}
+        </div>
+        {!flat && <GroupOrder buildingFirst={buildingFirst} byType={href({view: ""})} byBuilding={href({view: "building"})}/>}
+      </div>
+      {flat && (chips.length > 1 || type || kind) ? (
         <div aria-label="Equipment types" role="group" className="no-print my-3 flex gap-2 overflow-x-auto py-0.5 [scrollbar-width:none]">
           <Link className={chip(!type && !kind)} aria-current={!type && !kind ? "true" : undefined} href={href({ type:"", kind:"" })}>All</Link>
           {chips.map(t => (
@@ -243,6 +278,20 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
             {filtered ? "Try a different search or clear the filters." : hiddenCount ? "Choose Filters to see retired equipment." : "Tap Add to record your first piece of equipment."}
           </Empty>
         </div>
+      ) : !flat ? (
+        <div key={JSON.stringify(params)} className="mt-3 divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+          {tree.map(group => (
+            <EquipmentBranch key={group.key} title={group.label} count={group.count} kind={group.kind}
+              initial={reveal} memoryKey={memory([group.key])}>
+              {group.children.map(child => (
+                <EquipmentBranch key={child.key} title={child.label} count={child.items.length} kind={child.kind}
+                  nested initial={reveal || group.children.length === 1} memoryKey={memory([group.key, child.key])}>
+                  {child.items.map(row)}
+                </EquipmentBranch>
+              ))}
+            </EquipmentBranch>
+          ))}
+        </div>
       ) : (
         <div className="mt-3 overflow-hidden rounded-2xl border border-slate-200 bg-white">
           {[...groups].map(([group, items]) => (
@@ -253,20 +302,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
                   <span className="text-xs font-medium text-slate-500">{items.length}</span>
                 </h2>
               )}
-              <div className="divide-y divide-slate-100">
-                {items.map((a) => {
-                  const current = a.locationId ? loc.get(a.locationId) : null;
-                  const parent = current?.parentId ? loc.get(current.parentId) : null;
-                  const k = captureKind(a.kind);
-                  const model = k ? summary(k, a.details) : [a.manufacturer, a.model].filter(Boolean).join(" ");
-                  const description = [sort === "type" && groups.size > 1 ? null : a.category, model].filter(Boolean).join(" · ");
-                  return (
-                    <AssetRow key={a.id + a.name} id={a.id} name={a.name} category={a.category}
-                      location={current ? [current.name, parent?.name].filter(Boolean).join(" · ") : "No location set"}
-                      description={description} code={a.code} photo={a.photo || a.photos[0] || null} retired={a.status === "retired"} renaming={renaming} />
-                  );
-                })}
-              </div>
+              <div className="divide-y divide-slate-100">{items.map(row)}</div>
             </section>
           ))}
         </div>
