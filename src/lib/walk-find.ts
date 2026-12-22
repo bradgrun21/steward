@@ -35,21 +35,28 @@ export function walkSupplies(items: Item[], buildings: Building[], places: Stora
     const building = sites.get(item.buildingId);
     const place = item.storageId ? storage.get(item.storageId) : undefined;
     if (item.state !== "approved" || !building || (item.storageId && place?.buildingId !== building.id)) return [];
-    const directions = [place?.label, item.spot].filter(Boolean).join(" · ");
+    const directions = [place?.label, place?.name === item.spot ? "" : item.spot].filter(Boolean).join(" · ");
     const text = [item.name, item.category, building.campus, building.name, directions].join(" ");
     return [{ id: item.id, name: item.name, building, directions, terms: terms(text) }];
   });
 }
 
-export function findSupplies(supplies: Supply[], input: string) {
+export function supplyMatcher(input: string) {
   const query = input.trim()
     .replace(/^(?:hey )?steward[, ]+/i, "")
     .replace(/^(?:where(?:['’]s| is| are| can (?:i|we) (?:find|get)| do (?:we|you) (?:keep|store))|find(?: me)?|show me|i need)\s+/i, "")
     .replace(/\b(the|our|some|any|in|at|on|please)\b/gi, " ");
   const words = terms(query);
-  if (!words.length) return [];
   // Never expand part identifiers like AA to AAA or shelf numbers 1 to 10.
-  return supplies.filter(s => words.every(w => s.terms.some(t => t === w || (/^[a-z]{4,}$/.test(w) && t.startsWith(w)))));
+  return (value: string | string[]) => {
+    const tokens = typeof value === "string" ? terms(value) : value;
+    return words.length > 0 && words.every(w => tokens.some(t => t === w || (/^[a-z]{4,}$/.test(w) && t.startsWith(w))));
+  };
+}
+
+export function findSupplies(supplies: Supply[], input: string) {
+  const matches = supplyMatcher(input);
+  return supplies.filter(s => matches(s.terms));
 }
 
 export function directionsFor(s: Supply) {

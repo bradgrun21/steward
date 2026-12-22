@@ -152,19 +152,20 @@ export function WalkItem({
           )}
           <div className={`grid grid-cols-2 gap-2 ${actions.length > 4 ? "sm:grid-cols-5" : "sm:grid-cols-4"}`}>
             {actions.map((a) => (
-              <button
+              <Submit
                 key={a}
-                type="submit"
+                variant="secondary"
+                confirm={a === "work_order" ? "Create a vendor work order? This may notify a vendor immediately." : undefined}
                 name="action"
                 value={a}
-                className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-left shadow-sm hover:border-brand hover:bg-brand-soft focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+                className="!block !px-2 !py-2 text-left hover:border-brand"
               >
                 <span className="block text-sm font-semibold text-slate-900">
                   <span aria-hidden className="mr-1">{ACTION_STYLE[a].icon}</span>
                   {ACTION_LABEL[a]}
                 </span>
-                <span className="block text-xs text-slate-500">{ACTION_HINT[a]}</span>
-              </button>
+                <span className="block text-xs font-normal text-slate-500">{ACTION_HINT[a]}</span>
+              </Submit>
             ))}
           </div>
         </ActionForm>

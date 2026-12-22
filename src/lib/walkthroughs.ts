@@ -1,8 +1,8 @@
-export const ACTIONS = ["work_order", "in_house", "visit", "wait", "not_yet"] as const;
+export const ACTIONS = ["in_house", "work_order", "visit", "wait", "not_yet"] as const;
 export type WalkAction = (typeof ACTIONS)[number];
 
 export const ACTION_LABEL: Record<WalkAction, string> = {
-  work_order: "Work order",
+  work_order: "Vendor work order",
   in_house: "In house",
   visit: "Visit list",
   wait: "Wait",
@@ -10,8 +10,8 @@ export const ACTION_LABEL: Record<WalkAction, string> = {
 };
 
 export const ACTION_HINT: Record<WalkAction, string> = {
-  work_order: "Send to a vendor",
-  in_house: "Our own team does it",
+  work_order: "May notify a vendor",
+  in_house: "Create a team work order",
   visit: "Add to a vendor's next visit",
   wait: "Keep an eye on it",
   not_yet: "Needs doing, but later",

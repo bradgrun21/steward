@@ -5,9 +5,10 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { schema } from "@/db";
+import { listItems, storageContents, storageList } from "./inventory-data";
 import { searchRecords } from "./assist-search";
 
-test("Ask Steward links approved guides for the selected room and its equipment", async () => {
+test("Ask Steward finds approved storage and supplies in the correct room and keeps equipment scoped", async () => {
   const client = new PGlite();
   try {
     const db = drizzle(client, { schema });
@@ -25,31 +26,43 @@ test("Ask Steward links approved guides for the selected room and its equipment"
       { id: projector, orgId, locationId: room, name: "Projector", code: "DISPLAY" },
       { id: remote, orgId, locationId: room, name: "Remote", code: "REMOTE" },
     ]);
-    const guideId = randomUUID();
-    const draft = { kind: "troubleshooting" as const, title: "No signal", when: "No image",
-      steps: ["Check the display input"], success: "", stop: "Contact the AV team" };
-    const record = { orgId, proposedBy: userId, state: "approved" as const, reviewedBy: userId, draft };
-    await db.insert(schema.facilityGuides).values([
-      { ...record, id: guideId, assetId: projector },
-      { ...record, locationId: room, draft: { ...draft, kind: "procedure", title: "Closing checklist" } },
-      { ...record, locationId: other },
-      { ...record, assetId: projector, state: "pending", reviewedBy: null },
-      { ...record, assetId: projector, state: "archived" },
+    const cabinet = randomUUID(), pending = randomUUID(), empty = randomUUID();
+    const place = { orgId, proposedBy: userId, locationId: room, reviewedBy: userId };
+    await db.insert(schema.storagePlaces).values([
+      { ...place, id: cabinet, name: "Sound cabinet", normalized: "sound cabinet" },
+      { ...place, id: pending, name: "Pending", normalized: "pending", reviewedBy: null },
+      { ...place, id: empty, name: "AV rack", normalized: "av rack" },
+      { ...place, locationId: other, name: "Hidden rack", normalized: "hidden rack" },
     ]);
+    const record = { orgId, proposedBy: userId, state: "approved" as const, reviewedBy: userId,
+      buildingId: root, storageId: cabinet, category: "Batteries", spot: "Shelf 2" };
+    await db.insert(schema.inventoryEntries).values([
+      { ...record, name: "AA batteries" }, { ...record, name: "AAA batteries" },
+      { ...record, name: "AA batteries", storageId: pending },
+      { ...record, name: "AA batteries", state: "pending", reviewedBy: null },
+      { ...record, name: "Jumbo toilet tissue", category: "Cleaning", storageId: null, spot: "Hall" },
+    ]);
+    const directory = storageContents(await storageList(db, scope), await listItems(db, scope));
+    assert.deepEqual(directory.find(p => p.id === cabinet)?.contents, ["AA batteries · Shelf 2", "AAA batteries · Shelf 2"]);
+    assert.deepEqual(directory.find(p => p.id === pending)?.contents, []);
+    assert.deepEqual(directory.find(p => p.id === empty)?.contents, []);
     const ask = (path: string, text = "") => searchRecords(db, null, scope, text, path);
-    const [result] = await ask("", "Projector no signal");
-    assert.deepEqual(result, {
-      title: "No signal", source: "Approved troubleshooting guide",
-      detail: "Projector · Mission · South · Auditorium · DISPLAY", href: "/guides?guide=" + guideId,
-    });
-    assert.equal((await ask("/locations/" + room)).length, 2);
-    assert.equal((await ask("/locations/" + root)).length, 2);
-    assert.deepEqual(await ask("/assets/" + projector), [result]);
-    assert.deepEqual(await ask("/assets/" + remote), []);
+    assert.deepEqual(await ask("", "Where are the AA batteries?"), [{
+      title: "AA batteries", source: "Approved inventory", detail: "Mission · South · Auditorium · Sound cabinet · Shelf 2",
+    }]);
+    assert.deepEqual(await ask("", "rack"), [{
+      title: "AV rack", source: "Storage location", detail: "Mission · South · Auditorium", href: "/inventory?storage=" + empty,
+    }]);
+    assert.equal((await ask("/locations/" + room)).length, 4);
+    assert.equal((await ask("/locations/" + root)).length, 5);
+    assert.equal((await ask("/locations/" + root, "TP"))[0]?.title, "Jumbo toilet tissue");
+    assert.deepEqual(await ask("/locations/" + room, "TP"), []);
     assert.deepEqual(await ask("/locations/" + other), []);
-    assert.deepEqual(await ask("/locations/invalid", "No signal"), []);
-    assert.deepEqual(await searchRecords(db, null, null, "No signal", ""), []);
-    assert.deepEqual(await ask("", "No signal"), [result]);
+    assert.deepEqual(await ask("/locations/invalid", "rack"), []);
+    assert.deepEqual(await ask("/assets/" + projector), []);
+    const equipment = await searchRecords(db, {orgId, buildingId: root}, scope, "", "/assets/" + projector);
+    assert.deepEqual(equipment.map(r => r.title), ["Projector"]);
+    assert.deepEqual(await searchRecords(db, null, null, "rack", ""), []);
     assert.deepEqual(await ask(""), []);
   } finally {
     await client.close();

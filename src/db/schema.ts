@@ -1216,14 +1216,13 @@ export const inventoryEntries = pgTable("inventory_entries", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("inventory_scope_idx").on(t.orgId, t.buildingId, t.state)]);
 
-// Each proposal is a separate version. A new approval archives its predecessor
-// without overwriting the original steps or who approved them.
+// Retain migration 0052 and its data for backups. No active feature reads or writes these drafts.
 export const facilityGuides = pgTable("facility_guides", {
   id: uuid("id").primaryKey().defaultRandom(),
   orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
   locationId: uuid("location_id").references(() => locations.id, { onDelete: "restrict" }),
   assetId: uuid("asset_id").references(() => assets.id, { onDelete: "restrict" }),
-  draft: jsonb("draft").$type<import("../lib/guides").GuideDraft>().notNull(),
+  draft: jsonb("draft").notNull(),
   state: text("state", { enum: ["pending", "approved", "rejected", "archived"] }).notNull().default("pending"),
   replaces: uuid("replaces").references((): AnyPgColumn => facilityGuides.id),
   proposedBy: uuid("proposed_by").notNull().references(() => users.id),

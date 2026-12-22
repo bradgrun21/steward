@@ -69,8 +69,10 @@ export async function allowedLocations(db: DB, s: Scope) {
     ...roots.map(id => ({ id, buildingId: id, room: "" }))];
 }
 
-export async function storageList(db: DB, s: Scope) {
-  const locations = new Map((await allowedLocations(db, s)).map(r => [r.id, r]));
+export type StorageLocation = Awaited<ReturnType<typeof allowedLocations>>[number];
+
+export async function storageList(db: DB, s: Scope, allowed?: StorageLocation[]) {
+  const locations = new Map((allowed ?? await allowedLocations(db, s)).map(r => [r.id, r]));
   const rows = await db.select({ id: places.id, name: places.name, locationId: places.locationId,
     reviewer: places.reviewedBy }).from(places).where(and(eq(places.orgId, s.orgId),
       inArray(places.locationId, [...locations.keys()]))).orderBy(places.name);
@@ -80,6 +82,19 @@ export async function storageList(db: DB, s: Scope) {
   });
 }
 export type StoragePlace = Awaited<ReturnType<typeof storageList>>[number];
+
+export function storageContents(places: StoragePlace[], items: Awaited<ReturnType<typeof listItems>>) {
+  const contents = new Map<string, string[]>();
+  const approved = new Map(places.filter(p => p.approved).map(p => [p.id, p]));
+  for (const item of items) {
+    const place = item.storageId && approved.get(item.storageId);
+    if (!place || item.state !== "approved" || item.buildingId !== place.buildingId) continue;
+    const rows = contents.get(place.id) ?? [];
+    rows.push(item.spot === place.name ? item.name : item.name + " · " + item.spot);
+    contents.set(place.id, rows);
+  }
+  return places.map(p => ({ ...p, contents: contents.get(p.id) ?? [] }));
+}
 
 export async function suggestPlace(db: DB, s: Scope, locationId: string, input: unknown) {
   const parsed = z.string().trim().min(1).max(90).safeParse(input);

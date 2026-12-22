@@ -15,7 +15,7 @@ const error = (status: number, error: string) => Response.json({ error }, { stat
 export async function POST(request: Request) {
   // A custom header prevents cross-site form posts. Never accept a credentialed cross-origin request.
   if (request.headers.get("x-steward-draft") !== "1" || request.headers.get("sec-fetch-site") === "cross-site")
-    return error(403, "Open Teach Steward directly and try again.");
+    return error(403, "Open Inventory directly and try again.");
   const length = Number(request.headers.get("content-length"));
   if (!length || length > 850000) return error(413, "Try a smaller photo or use the description alone.");
   const session = await getSession();

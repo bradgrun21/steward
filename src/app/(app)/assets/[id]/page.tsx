@@ -1,6 +1,3 @@
-import { GuidePanel } from "@/components/guide-panel";
-import { inventoryScope } from "@/lib/inventory";
-import { verifiedInventory } from "@/lib/inventory-data";
 import { UnitHealth } from "@/components/unit-health";
 import { planningBasis } from "@/lib/apply-equipment";
 import { EquipmentPanel } from "@/components/equipment-panel";
@@ -29,8 +26,7 @@ import { listWorkOrders } from "@/lib/work-order-list";
 const { workOrders, pmTasks, invoiceLines, vendors } = schema;
 
 export default async function AssetPage({ params }: { params: Promise<{ id: string }> }) {
-  const session = await requireTab("assets");
-  const { org, hidden, user } = session;
+  const { org, hidden, user } = await requireTab("assets");
   const asset = await getAsset(org.id, (await params).id);
   if (!asset) notFound();
   const db = await getDb();
@@ -40,7 +36,7 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
     .select({ id: schema.thermostats.id, name: schema.thermostats.name, locationId: schema.thermostats.locationId })
     .from(schema.thermostats)
     .where(and(eq(schema.thermostats.assetId, asset.id), eq(schema.thermostats.orgId, org.id)));
-  const [history, tasks, locs, qr, maps, inventory] = await Promise.all([
+  const [history, tasks, locs, qr, maps] = await Promise.all([
     listWorkOrders(org.id, { where: eq(workOrders.assetId, asset.id), limit: 50 }),
     db
       .select()
@@ -58,7 +54,6 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
     locationOptions(org.id),
     QRCode.toDataURL(url, { margin: 1, width: 320 }),
     listMaps(org.id),
-    asset.status === "active" ? verifiedInventory(db, inventoryScope(session)) : null,
   ]);
   // bill lines charged to this unit, including lines on bills that covered several units
   const billed = await db
@@ -189,7 +184,6 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
       />
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-3 lg:col-span-2">
-          {inventory && <GuidePanel scope={inventory} type="asset" id={asset.id} unassigned={!asset.locationId} />}
           {!kind && !hidden.includes("work-orders") && !hidden.includes("invoices") && <UnitHealth asset={asset} age={ageYears} today={today} timezone={org.timezone} admin={user.role==="admin"} />}
           <details open className="rounded-2xl border border-slate-200 bg-white">
             <summary className="cursor-pointer p-4 font-semibold">Overview</summary>

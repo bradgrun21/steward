@@ -62,6 +62,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           )}
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3">
+          {(inventory || equipment) && <AssistLauncher key={org.id + user.id}
+            inventory={!!inventory} equipment={!!equipment}
+            walkthroughs={!hidden.includes("walkthroughs")} />}
           {admin && aiConfigured() && (
             <AskDialog>
               <AskBox key={org.id} />
@@ -90,9 +93,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <main id="workspace" className="st-main">
         {children}
       </main>
-      {(inventory || equipment) && <AssistLauncher key={org.id + user.id}
-        inventory={!!inventory} equipment={!!equipment}
-        photos={process.env.STEWARD_TEACH_ENABLED === "true" && aiConfigured()} />}
     </div>
   );
 }

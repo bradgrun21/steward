@@ -3,11 +3,56 @@
 import Link from "next/link";
 import { useState } from "react";
 import { storageAction } from "@/app/actions/inventory";
-import { inputClass, secondaryButtonClass as button } from "@/components/ui";
-import type { StoragePlace } from "@/lib/inventory-data";
+import { Card, Field, inputClass, secondaryButtonClass as button } from "@/components/ui";
+import type { Building } from "@/lib/inventory";
+import type { StorageLocation, storageContents } from "@/lib/inventory-data";
 
-export function StoragePanel({ places, locationId, reviewer }: {
-  places: (StoragePlace & { contents: string[] })[]; locationId: string; reviewer: boolean;
+type StorageProps = { places: ReturnType<typeof storageContents>; reviewer: boolean };
+
+export function StorageDirectory({ buildings, rooms, building, room, places, reviewer }: StorageProps & {
+  buildings: Building[]; rooms: StorageLocation[]; building?: string; room?: string;
+}) {
+  const [site, setSite] = useState(building ?? "");
+  const [area, setArea] = useState(room ?? "");
+  const visible = places.filter(p => (!site || p.buildingId === site) && (!area || p.locationId === area));
+  const labels = new Map(buildings.map(b => [b.id, b.campus + " · " + b.name]));
+  return <div className="space-y-4">
+    <Card className="grid gap-3 p-4 sm:grid-cols-2">
+      <Field label="Building">
+        <select className={inputClass} value={site} onChange={e => { setSite(e.target.value); setArea(""); }}>
+          <option value="">All buildings</option>
+          {buildings.map(b => <option key={b.id} value={b.id}>{labels.get(b.id)}</option>)}
+        </select>
+      </Field>
+      <Field label="Room">
+        <select className={inputClass} value={area} disabled={!site} onChange={e => setArea(e.target.value)}>
+          <option value="">All rooms</option>
+          {site && <option value={site}>Building-wide</option>}
+          {rooms.filter(r => r.buildingId === site).map(r => <option key={r.id} value={r.id}>{r.room}</option>)}
+        </select>
+      </Field>
+      {!area && <p className="text-sm text-slate-600 sm:col-span-2">
+        {site ? "Choose a room to add storage. For a hallway or shared closet, choose Building-wide."
+          : "To add a storage location, choose its building first."}
+      </p>}
+    </Card>
+    <Card className="p-4">
+      <h2 className="font-semibold">Storage locations · {visible.length}</h2>
+      <StorageList key={area || site} places={visible} locationId={area} reviewer={reviewer} labels={labels} />
+    </Card>
+  </div>;
+}
+
+export function StoragePanel(props: StorageProps & { locationId: string }) {
+  return <details className="rounded-2xl border border-slate-200 bg-white p-4">
+    <summary className="cursor-pointer font-semibold">Storage locations · {props.places.filter(p => p.approved).length}
+      {props.places.some(p => !p.approved) && " · Review pending"}</summary>
+    <StorageList {...props} />
+  </details>;
+}
+
+function StorageList({ places, locationId, reviewer, labels }: StorageProps & {
+  locationId: string; labels?: Map<string, string>;
 }) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -22,15 +67,22 @@ export function StoragePanel({ places, locationId, reviewer }: {
     } catch { setNotice("Could not confirm changes. Refresh before trying again."); }
     finally { setBusy(false); }
   }
-  return <details className="rounded-2xl border border-slate-200 bg-white p-4">
-    <summary className="cursor-pointer font-semibold">Storage locations · {places.filter(p => p.approved).length}
-      {places.some(p => !p.approved) && " · Review pending"}</summary>
+  return (
     <fieldset disabled={busy} className="mt-3 min-w-0 space-y-3">
+      {locationId && <form className="grid gap-2" onSubmit={e => { e.preventDefault(); void send(locationId, "suggest", e.currentTarget); }}>
+        <label>New storage location here<input required name="name" maxLength={90} className={inputClass} placeholder="Cabinet, closet or rack" /></label>
+        <button className={button}>Submit for review</button>
+      </form>}
+      {!places.length && !locationId && <p className="text-sm text-slate-600">No storage locations here yet.</p>}
       {places.map(p => <div key={p.id} className="space-y-2 break-words border-t pt-3">
+        {labels && <p className="text-sm text-slate-600">{labels.get(p.buildingId)}</p>}
         <strong>{p.label}</strong>
         {p.approved ? <>
           <p className="text-sm">{p.contents.join(", ") || "No approved items yet."}</p>
-          <Link href={"/inventory?storage=" + p.id} className="text-sm font-medium text-brand underline">View or add supplies</Link>
+          <div className="flex flex-wrap items-center gap-3">
+            <Link href={"/inventory/walk?storage=" + p.id} prefetch={false} className={button}>Scan here</Link>
+            <Link href={"/inventory?storage=" + p.id} className="text-sm font-medium text-brand underline">View or add supplies</Link>
+          </div>
         </> : <div className="flex flex-wrap items-center gap-2">
           Pending review
           {reviewer && <>
@@ -39,11 +91,7 @@ export function StoragePanel({ places, locationId, reviewer }: {
           </>}
         </div>}
       </div>)}
-      <form className="grid gap-2" onSubmit={e => { e.preventDefault(); void send(locationId, "suggest", e.currentTarget); }}>
-        <label>New storage location here<input required name="name" maxLength={90} className={inputClass} placeholder="Cabinet, closet or rack" /></label>
-        <button className={button}>Submit for review</button>
-      </form>
       <p role="status" className="text-sm">{busy ? "Working…" : notice}</p>
     </fieldset>
-  </details>;
+  );
 }

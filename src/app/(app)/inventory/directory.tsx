@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { Icon } from "@/components/icon";
 import type { StoragePlace } from "@/lib/inventory-data";
-import { useEffect, useEffectEvent, useState } from "react";
+import { supplyMatcher } from "@/lib/walk-find";
+import { useState } from "react";
 import { Card, buttonClass, secondaryButtonClass as secondary, inputClass } from "@/components/ui";
 import { shrink } from "@/components/photo-input";
 import { categories, type Building, type Item } from "@/lib/inventory";
@@ -17,8 +18,9 @@ export default function Directory({ at, reviewing, adding, building, places, ini
   const [view, setView] = useState(adding ? "Add" : reviewing ? "Review" : "Find");
   const [query, setQuery] = useState("");
   const [storage, setStorage] = useState(initial);
-  const label = (id: string | null) => places.find(p => p.id === id)?.label;
-  const [site, setSite] = useState("");
+  const placeById = new Map(places.map(p => [p.id, p]));
+  const label = (id: string | null) => id && placeById.get(id)?.label;
+  const [site, setSite] = useState(building);
   const [category, setCategory] = useState("");
   const [form, setForm] = useState({ ...blank, buildingId: building, storageId: initial || null });
   const [draftStatus, setDraftStatus] = useState("");
@@ -27,15 +29,17 @@ export default function Directory({ at, reviewing, adding, building, places, ini
   const campuses = [...new Set(buildings.map(b => b.campus))];
   const place = (id: string) => buildings.find(b => b.id === id)!;
   const pending = items.filter(i => i.state === "pending");
+  const matches = supplyMatcher(query);
+  const selected = places.find(p => p.id === storage);
+  const context = selected?.locationId ?? (site === building && at ? at : buildings.find(b => b.id === site)?.id);
   const results = view === "Review" ? pending : items.filter(i => {
     const b = place(i.buildingId);
-    return i.state === "approved" && (!storage || storage === i.storageId) && (!site || site === b.campus || site === b.id) &&
-      (!category || category === i.category) && [i.name, label(i.storageId), i.spot, i.notes, i.category, b.campus, b.name]
-        .join(" ").toLowerCase().includes(query.trim().toLowerCase());
+    return i.state === "approved" && (!i.storageId || placeById.get(i.storageId)?.buildingId === i.buildingId) &&
+      (!storage || storage === i.storageId) && (!site || site === b.campus || site === b.id) &&
+      (!category || category === i.category) && (!query.trim() || matches([i.name, label(i.storageId), i.spot, i.notes, i.category, b.campus, b.name].join(" ")));
   });
 
   function open(tab: string, item?: Item) {
-    const selected = places.find(p => p.id === storage);
     setForm(item ? { ...item, replaces: item.id } : { ...blank, storageId: selected?.id ?? null,
       buildingId: selected?.buildingId ?? buildings.find(b => b.id === site)?.id ?? "" });
     setDraftStatus("");
@@ -43,16 +47,6 @@ export default function Directory({ at, reviewing, adding, building, places, ini
     setMessage("");
     window.scrollTo(0, 0);
   }
-
-  const startTeaching = useEffectEvent(() => {
-    if (!busy && view !== "Add") open("Add");
-    else window.scrollTo(0, 0);
-  });
-  useEffect(() => {
-    const listener = () => startTeaching();
-    window.addEventListener("steward:teach-inventory", listener);
-    return () => window.removeEventListener("steward:teach-inventory", listener);
-  }, []);
 
   async function run(action: () => Promise<string>) {
     setBusy(true);
@@ -63,10 +57,16 @@ export default function Directory({ at, reviewing, adding, building, places, ini
   }
 
   return <fieldset disabled={busy} className="min-w-0 space-y-4">
-    {view === "Find" && <Link className="flex items-center justify-center gap-2 rounded-xl bg-brand py-3 font-semibold text-white" prefetch={false}
-      href={"/inventory/walk" + (storage ? "?storage=" + storage : at ? "?at=" + at : "")}>
-      <Icon name="camera"/>Supply walk
-    </Link>}
+    {view === "Find" && <div className="grid grid-cols-2 gap-2">
+      <Link className="flex items-center justify-center gap-2 rounded-xl bg-brand px-2 py-3 text-center font-semibold text-white"
+        prefetch={false} href={"/inventory/walk" + (storage ? "?storage=" + storage : context ? "?at=" + context : "")}>
+        <Icon name="camera"/>Supply walk
+      </Link>
+      <Link className="flex items-center justify-center gap-2 rounded-xl bg-brand-soft px-2 py-3 text-center font-semibold text-brand-dark"
+        prefetch={false} href={"/inventory/storage" + (context ? "?at=" + context : "")}>
+        <Icon name="buildings"/>Storage locations
+      </Link>
+    </div>}
     <div className="flex flex-wrap gap-2">
       {["Find", "Add", "Review"].map(tab => <button key={tab} className={view === tab ? buttonClass : secondary}
         aria-pressed={view === tab} onClick={() => open(tab)}>
@@ -110,12 +110,12 @@ export default function Directory({ at, reviewing, adding, building, places, ini
         })().then(setDraftStatus).catch(() => setDraftStatus("Could not prepare the photo. Try a JPEG."))
           .finally(() => setBusy(false));
       }}>
-        <h3 className="font-semibold">Teach Steward</h3>
+        <h3 className="font-semibold">Identify a supply</h3>
         <input aria-label="Item photo" className="w-full text-sm" type="file" name="photo" accept="image/*" />
         <textarea name="description" aria-label="Description" className={inputClass} maxLength={800}
           placeholder="Type or use your keyboard mic. Try “AA batteries in the sound booth, second drawer.”" />
         <p className="text-sm">Drafting sends this photo and description to Anthropic. Keep people and private information out of the photo. Steward saves only submitted fields.</p>
-        <button className={buttonClass}>Draft empty fields</button>
+        <button className={buttonClass}>Fill in details</button>
         <p role="status" className="text-sm font-medium">{draftStatus}</p>
       </form>}
       <form className="grid gap-4" onSubmit={e => {
@@ -167,7 +167,7 @@ export default function Directory({ at, reviewing, adding, building, places, ini
         return <Card key={i.id} className="space-y-2 break-words p-4">
           <p className="text-sm text-slate-600">{i.category} · {place(i.buildingId).campus}</p>
           <h2 className="text-lg font-semibold">{i.name}</h2>
-          <p>{place(i.buildingId).name} · {label(i.storageId) && label(i.storageId) + " · "}<strong>{i.spot}</strong></p>
+          <p>{place(i.buildingId).name} · <strong>{[label(i.storageId), i.storageId && placeById.get(i.storageId)?.name === i.spot ? "" : i.spot].filter(Boolean).join(" · ")}</strong></p>
           {i.notes && <p>{i.notes}</p>}
           {view === "Review" && i.replaces && <p className="text-sm">{old ?
             ["Currently", old.name, old.category, place(old.buildingId).campus, place(old.buildingId).name, label(old.storageId), old.spot, old.notes].join(" · ")

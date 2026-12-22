@@ -363,26 +363,24 @@
   .st-compact .st-order-meta { flex-wrap: nowrap; }
 }
 
-@media screen {
-  .st-assist-trigger {
-    position: fixed;
-    bottom: 1.25rem;
-    right: 1rem;
-    z-index: 18;
-    display: flex;
-    align-items: center;
-    gap: .45rem;
-    background: #104f3e;
-    color: white;
-    font-weight: 600;
-    border-radius: 2rem;
-    min-height: 3rem;
-    padding: .6rem 1rem;
-    box-shadow: 0 4px 16px #102b2340;
-  }
-  .steward-shell:has(.st-assist-trigger) .st-main { padding-bottom: 6rem; }
+.st-assist-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border-radius: 2rem;
+  background: #104f3e;
+  color: white;
+  font-size: .875rem;
+  font-weight: 600;
 }
-@media screen and (width < 64rem) {
-  .st-assist-trigger { bottom: calc(5rem + env(safe-area-inset-bottom)); }
-  .steward-shell:has(.st-assist-trigger) .st-main { padding-bottom: calc(10rem + env(safe-area-inset-bottom)); }
+.st-assist-trigger:hover { background: var(--color-brand); }
+@media (width < 42rem) {
+  .st-assist-trigger { padding: 0 .8rem; }
+  .st-top:has(.st-assist-trigger) { padding-inline: .75rem; }
+}
+@media (width < 23rem) {
+  .st-top:has(.st-assist-trigger) .st-logo { display: none; }
+  .st-top:has(.st-assist-trigger) .st-org { border: none; padding-left: 0; }
 }

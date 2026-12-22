@@ -51,7 +51,7 @@ export async function deleteLocation(id: string, _prev: ActionState): Promise<Ac
   const guides = schema.facilityGuides;
   const [guide] = await db.select({ id: guides.id }).from(guides)
     .where(and(eq(guides.orgId, org.id), eq(guides.locationId, id))).limit(1);
-  if (guide) return { error: "This location has guide history and cannot be removed." };
+  if (guide) return { error: "This location has retained records and cannot be removed." };
   await db.delete(locations).where(and(eq(locations.id, id), eq(locations.orgId, org.id)));
   revalidatePath("/", "layout");
   return { ok: "Removed" };

@@ -27,7 +27,10 @@ export async function decideItem(id: string, decision: string) {
   const { db, scope } = await access();
   if (!z.uuid().safeParse(id)) return false;
   const ok = await review(db, scope, id, decision);
-  if (ok) revalidatePath("/locations/[id]", "page");
+  if (ok) {
+    revalidatePath("/locations/[id]", "page");
+    revalidatePath("/inventory/storage");
+  }
   revalidatePath("/inventory");
   return ok;
 }
@@ -37,6 +40,8 @@ export async function storageAction(id: string, action: string, name = "") {
   const ok = action === "suggest" ? await suggestPlace(db, scope, id, name)
     : await decidePlace(db, scope, id, action);
   revalidatePath("/locations/[id]", "page");
+  revalidatePath("/inventory/storage");
+  revalidatePath("/inventory/walk");
   revalidatePath("/inventory");
   return ok;
 }

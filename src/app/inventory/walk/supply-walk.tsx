@@ -55,6 +55,8 @@ export default function SupplyWalk({initial,cacheKey,orgName,buildings,places,it
   const locked=busy||voice.listening;
   const show= (r:Spot)=><Location spot={r} buildings={buildings} places={places}/>;
   const bName=(id:string)=>nameOf(buildings.find(b=>b.id===id));
+  const previousPlace=current&&!current.storageId&&current.buildingId===location.buildingId
+    ?places.find(p=>p.id===location.storageId):undefined;
   const already=current&&[...rows,...items].find(r=>r.id!==current.id&&sameItem(r,current));
 
   // Keep only text drafts in this tab, never frames, media streams or raw speech.
@@ -278,6 +280,10 @@ export default function SupplyWalk({initial,cacheKey,orgName,buildings,places,it
               <div className="sw-between"><strong>{current.name}</strong><button disabled={locked} className="sw-link" onClick={()=>edit(current)}><Glyph name="edit"/>Edit</button></div>
               <p>{[current.category,current.observed].filter(Boolean).join(" · ")}</p>
               {(current.buildingId||current.spot)&&<p className="sw-at">{show(current)}</p>}
+              {previousPlace&&<button className="sw-link" disabled={locked}
+                onClick={()=>displayDraft({...current,storageId:previousPlace.id})}>
+                <Glyph name="pin"/>Keep in {previousPlace.label}
+              </button>}
               {current.notes&&<p>{current.notes}</p>}
             </div>
             {!current.buildingId?<div className="sw-grid">
