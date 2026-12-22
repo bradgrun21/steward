@@ -5,7 +5,7 @@ import { inputClass } from "@/components/ui";
 import { GroupSummary } from "@/components/nested-list";
 import { formatDate } from "@/lib/dates";
 
-type Row = { id: string; title: string; campus: string; location: string; day: string; end: string; time: string; status: string };
+type Row = { manual: boolean; id: string; title: string; campus: string; location: string; day: string; end: string; time: string; status: string };
 export function Directory({ rows, today }: { rows: Row[]; today: string }) {
   const [q, search] = useState("");
   const [site, choose] = useState("");
@@ -39,7 +39,7 @@ export function Directory({ rows, today }: { rows: Row[]; today: string }) {
           <GroupSummary icon="calendar" title={(date === today ? "Today · " : "") + formatDate(date)} count={items.length}
             summary={items.length === 1 ? items[0].title : [...new Set(items.map(r => r.campus))].join(" · ")} />
           <div className="st-contents">{items.map(r => <Link key={r.id} href={"/events/" + r.id} className="st-leaf st-child">
-            <span className="min-w-0 flex-1 font-semibold">{r.title}<small className="block font-normal text-slate-600">{[r.time, r.campus, r.location !== r.campus ? r.location : ""].filter(Boolean).join(" · ")}</small></span>
+            <span className="min-w-0 flex-1 font-semibold">{r.title}<small className="block font-normal text-slate-600">{[r.time, r.manual ? "Manual" : "", r.campus, r.location !== r.campus ? r.location : ""].filter(Boolean).join(" · ")}</small></span>
             <span className={"rounded-lg px-2 py-1 text-xs font-medium " + (r.status === "Unreviewed" ? "bg-slate-100" : r.status.endsWith("open") ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-900")}>{r.status}</span>›
           </Link>)}</div>
         </details>;

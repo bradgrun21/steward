@@ -9,6 +9,7 @@ import { getDb, schema } from "@/db";
 import { requireTab } from "@/lib/auth";
 import { isValidDate } from "@/lib/dates";
 import { snapshot } from "@/lib/event-plans";
+import { saveManual } from "@/lib/manual-events";
 import { str, type ActionState } from "@/lib/form";
 import { saveDocument, removeStored } from "@/lib/uploads";
 import { insertWorkOrders } from "@/lib/work-orders";
@@ -123,4 +124,18 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
   revalidatePath("/dashboard");
   if (op === "order") revalidatePath("/work-orders");
   redirect("/events/" + target);
+}
+
+export async function saveManualEvent(id: string | null, _: ActionState, fd: FormData): Promise<ActionState> {
+  const { org } = await requireTab("calendar");
+  if (id !== null && !valid(id)) return { error: stale };
+  const result = await saveManual(await getDb(), org, id, {
+    title: str(fd, "title", 200), date: str(fd, "date"), start: str(fd, "start"), end: str(fd, "end"),
+    overnight: fd.has("overnight"), allDay: fd.has("allDay"), campus: str(fd, "campus", 100),
+    location: str(fd, "location", 200), description: str(fd, "description"),
+  });
+  if ("error" in result) return { error: result.error };
+  revalidatePath("/events", "layout");
+  revalidatePath("/dashboard");
+  redirect("/events/" + result.planId);
 }

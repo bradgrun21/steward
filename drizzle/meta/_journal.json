@@ -407,6 +407,13 @@
       "when": 1797960178412,
       "tag": "0057_event_plans",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1797960178413,
+      "tag": "0058_manual_events",
+      "breakpoints": true
     }
   ]
 }

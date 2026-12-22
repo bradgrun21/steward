@@ -1,3 +1,4 @@
+import { buttonClass } from "@/components/ui";
 import Link from "next/link";
 import { requireTab } from "@/lib/auth";
 import { formatDateTime, todayIn } from "@/lib/dates";
@@ -19,18 +20,22 @@ export default async function Events() {
     const places = e.roomIds.map(id => labels.get(id) || "").filter(Boolean);
     const campus = campusFor(plan?.details.campus, places, e.location, e.title);
     return {
-      id: plan?.id || e.id, title: e.title, campus, location: places.join(", ") || e.location,
-      day: eventDay(e.startsAt, org.timezone), end: eventDay(e.endsAt, org.timezone),
+      manual: e.manual, id: plan?.id || e.id, title: e.title, campus, location: places.join(", ") || e.location,
+      day: eventDay(e.startsAt, org.timezone), end: eventDay(new Date(e.endsAt.getTime() - 1), org.timezone),
       time: e.allDay ? "All day" : fmt.format(e.startsAt), status: readiness(tasksByPlan.get(plan?.id ?? "") ?? [])
     };
   });
   const detached = plans.filter(p => !current.has(p.key));
   const sync = org.cleaning;
   return <>
-    <header className="st-group-header"><h1>Events</h1><p>{rows.filter(r => r.end >= today).length} upcoming
+    <header className="st-group-header">
+      <div className="flex items-center justify-between gap-2"><h1>Events</h1>
+        <Link href="/events/new" className={buttonClass}>+ Add event</Link>
+      </div>
+      <p className="mt-2 text-sm text-slate-600">{rows.filter(r => r.end >= today).length} upcoming
       {sync?.syncedAt && " · Calendar last read " + formatDateTime(new Date(sync.syncedAt), org.timezone)}</p></header>
     {(!sync?.feed || sync.syncError) && <p className="mb-4 rounded-xl bg-amber-50 p-4 text-sm">
-      {sync?.feed ? "Calendar refresh failed. Times may be out of date." : "Connect your calendar to see events."} <Link className="st-link" href="/cleaning">Calendar settings</Link></p>}
+      {sync?.feed ? "Calendar refresh failed. Times may be out of date." : "You can add events here or connect a calendar to import them."} <Link className="st-link" href="/cleaning">Calendar settings</Link></p>}
     {detached.length > 0 && <details className="st-tree mb-4 p-4"><summary className="cursor-pointer font-semibold">Plans missing from calendar ({detached.length})</summary>
       {detached.map(p => <Link key={p.id} className="block py-2 st-link" href={"/events/" + p.id}>{p.title} · {formatDateTime(p.startsAt, org.timezone)}</Link>)}</details>}
     <Directory rows={rows} today={today} />

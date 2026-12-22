@@ -1025,6 +1025,7 @@ export type CleaningSettings = {
 export const calendarEvents = pgTable(
   "calendar_events",
   {
+    manual: boolean("manual").notNull().default(false),
     id: uuid("id").primaryKey().defaultRandom(),
     orgId: uuid("org_id")
       .notNull()

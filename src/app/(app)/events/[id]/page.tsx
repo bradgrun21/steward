@@ -96,7 +96,10 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
   const shareable = tasks.filter(t => livePlans.has(t.planId) && !jobs.includes(t) && !t.done);
   const choices = events.filter(e => !byKey.has(e.key)).map(e => ({ id: e.id, label: e.title + " · " + when(e.startsAt) + " · " + e.location }));
   return <>
-    <Link href="/events" className="st-link mb-3 inline-block">‹ Events</Link>
+    <div className="mb-3 flex items-center justify-between gap-3">
+      <Link href="/events" className="st-link">‹ Events</Link>
+      {event?.manual && <Link href={"/events/new?edit=" + event.id} className="st-link">Edit manual event</Link>}
+    </div>
     <header className="st-group-header">
       <div className="flex flex-wrap items-center justify-between gap-2"><h1>{record.title}</h1>
         <span className="rounded-xl bg-white px-3 py-2 text-sm font-semibold">{event ? readiness(jobs) : "Off calendar"}</span></div>
@@ -108,9 +111,9 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
       <p>This occurrence left the feed. Check for cancellation or rescheduling before using this plan. Assigned tasks are paused on Today.</p>
       {user.role === "admin" && choices.length > 0 && form("reconnect", select(choices, "Reconnect to an event without a plan"))}
     </div>}
-    {org.cleaning?.syncError && <p className="mb-4 text-amber-900">Calendar refresh failed. Verify the time before setup.</p>}
+    {!event?.manual && org.cleaning?.syncError && <p className="mb-4 text-amber-900">Calendar refresh failed. Verify the time before setup.</p>}
     <div className="st-tree">
-      {event?.description && section("calendar", "Calendar notes", "From the calendar feed", <p className="whitespace-pre-wrap wrap-anywhere">{event.description}</p>)}
+      {event?.description && section("calendar", event.manual ? "Event details" : "Calendar notes", event.manual ? "Added in Steward" : "From the calendar feed", <p className="whitespace-pre-wrap wrap-anywhere">{event.description}</p>)}
       {checklist(false)}{checklist(true)}
       {event && shareable.length > 0 && section("work", "Link existing task", "Completion stays with the original event",
         form("share", select(shareable.map(t => ({ id: t.id, label: t.title + " · " + livePlans.get(t.planId)!.title + " · " + when(livePlans.get(t.planId)!.startsAt) + " · " + (t.teardown ? "Teardown" : "Setup") })), "Choose an open task")))}

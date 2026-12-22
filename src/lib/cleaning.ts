@@ -137,7 +137,7 @@ export async function syncCalendar(org: Pick<Organization, "id" | "timezone" | "
   const known = new Set(rooms.map((r) => r.id));
   const learned = org.cleaning.learned ?? {};
   const lo = zonedToUtc(from, "00:00", org.timezone);
-  const old = await db.select().from(calendarEvents).where(and(eq(calendarEvents.orgId, org.id), gte(calendarEvents.endsAt, lo)));
+  const old = await db.select().from(calendarEvents).where(and(eq(calendarEvents.orgId, org.id), eq(calendarEvents.manual, false), gte(calendarEvents.endsAt, lo)));
   const byKey = new Map(old.map((e) => [e.key, e]));
   const seen = new Set<string>();
   let withRooms = 0;
@@ -159,7 +159,7 @@ export async function syncCalendar(org: Pick<Organization, "id" | "timezone" | "
   }
   // gone from the calendar: gone from here
   const dropped = old.filter((e) => !seen.has(e.key)).map((e) => e.id);
-  if (dropped.length) await db.delete(calendarEvents).where(and(eq(calendarEvents.orgId, org.id), inArray(calendarEvents.id, dropped)));
+  if (dropped.length) await db.delete(calendarEvents).where(and(eq(calendarEvents.orgId, org.id), eq(calendarEvents.manual, false), inArray(calendarEvents.id, dropped)));
   await saveSettings(org.id, (s) => ({ ...s, syncedAt: new Date().toISOString(), syncError: null }));
   return { ok: true, events: seen.size, withRooms, toCheck };
 }

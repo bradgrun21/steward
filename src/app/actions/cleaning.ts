@@ -48,7 +48,7 @@ export async function disconnectCalendar(_prev: ActionState): Promise<ActionStat
   const { org } = await requireAdmin();
   const db = await getDb();
   await changeCleaning(org.id, (s) => ({ ...s, feed: undefined, auto: false, weekly: false, syncedAt: undefined, syncError: null }));
-  await db.delete(calendarEvents).where(eq(calendarEvents.orgId, org.id));
+  await db.delete(calendarEvents).where(and(eq(calendarEvents.orgId, org.id), eq(calendarEvents.manual, false)));
   revalidatePath("/", "layout");
   return { ok: "Calendar disconnected" };
 }
