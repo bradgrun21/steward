@@ -1,14 +1,18 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { randomUUID, randomBytes } from "node:crypto";
+import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
 import { requireTab } from "@/lib/auth";
 import { isValidDate } from "@/lib/dates";
-import { snapshot } from "@/lib/event-plans";
+import { briefInput, generateBrief } from "@/lib/event-brief";
+import { aiConfigured } from "@/lib/nameplate";
+import { alertVersion } from "@/lib/event-alerts";
+import { toE164, smsConfigured } from "@/lib/sms";
+import { schedule, snapshot } from "@/lib/event-plans";
 import { saveManual } from "@/lib/manual-events";
 import { str, type ActionState } from "@/lib/form";
 import { saveDocument, removeStored } from "@/lib/uploads";
@@ -20,10 +24,25 @@ class Invalid extends Error { }
 const stale = "This event changed. Refresh Events and try again.";
 
 export async function updateEvent(id: string, key: string, op: string, _: ActionState, fd: FormData): Promise<ActionState> {
-  const { org, user, hidden } = await requireTab("calendar");
+  const { org, user, hidden, home } = await requireTab("calendar");
   const orgId = org.id;
   const db = await getDb();
   if (!valid(id) || typeof key !== "string") return { error: stale };
+  let generated;
+  if (op === "brief") {
+    if (home || user.role !== "admin" || !aiConfigured()) return {error:"AI briefs require a local admin and an AI connection."};
+    const data=await schedule(orgId,db);
+    const e=data.current.get(key), plan=data.byKey.get(key);
+    if(!e || (id!==e.id && id!==plan?.id)) return {error:stale};
+    const jobs=data.tasksByPlan.get(plan?.id??"")??[], a=schema.asanaItems;
+    const rows=jobs.length ? await db.select().from(a).where(and(eq(a.orgId,orgId),inArray(a.taskId,jobs.map(t=>t.id)))) : [];
+    const input=briefInput(e,org.timezone,plan?.details??{},jobs,rows.map(r=>({task:r.taskId,notes:r.data.notes})),plan?.id);
+    if(input.hash!==str(fd,"hash")) return {error:stale};
+    const diagrams=(plan?.details.files??[]).filter(f=>fd.getAll("diagram").includes(f.storedName));
+    try { generated=await generateBrief(orgId,input,diagrams); }
+    catch(err){return {error:err instanceof Error && ["file","limit"].includes(err.message) ? "Check the diagrams. Use up to five readable files, 15 MB total and 80,000 characters of notes." : "Couldn’t read this event. Try again. Your previous brief is unchanged."};}
+  }
+  const brief=generated;
   const ref = str(fd, "ref");
   const title = str(fd, "title", 200);
   const due = str(fd, "due");
@@ -67,7 +86,28 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
       if (!event) throw new Invalid(stale);
       const values = { title, assignedToId, due: due || null, teardown: str(fd, "phase") === "teardown" };
       switch (op) {
+        case "brief":
+          if(!brief) throw new Invalid(stale);
+          d.brief=brief; break;
+        case "clearBrief":
+          if(user.role!=="admin") throw new Invalid(stale);
+          delete d.brief; break;
+        case "alerts": {
+          if(user.role!=="admin" || home) throw new Invalid(stale);
+          const question=str(fd,"question",300);
+          const ready=fd.has("ready");
+          if(!ready && !question){ delete d.alerts; break; }
+          const staff=str(fd,"staff");
+          if(!smsConfigured() || !valid(staff)) throw new Invalid("Select a staff member who agreed to texts.");
+          const [person]=await tx.select().from(users).where(and(eq(users.orgId,orgId),eq(users.id,staff),eq(users.active,true)));
+          if(!person?.smsConsentAt || !toE164(person.phone) || str(fd,"version")!==alertVersion(event,person,org)) throw new Invalid("Contact or event changed. Refresh before approving.");
+          d.contact=person.name;
+          d.phone=person.phone!;
+          d.alerts={staff,version:str(fd,"version"),question,ready,code:d.alerts?.code??randomBytes(4).toString("hex").toUpperCase()};
+          break;
+        }
         case "contact":
+          if(d.phone!==str(fd,"phone",50) || d.contact!==str(fd,"contact",120)) delete d.alerts;
           d.contact = str(fd, "contact", 120); d.phone = str(fd, "phone", 50); d.campus = str(fd, "campus", 100); break;
         case "note": {
           const text = str(fd, "text");

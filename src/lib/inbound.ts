@@ -32,6 +32,19 @@ export async function billsAddress(org: Organization): Promise<string | null> {
   return `bills-${token}@${process.env.INBOUND_EMAIL_DOMAIN}`;
 }
 
+export async function eventsAddress(org: Organization): Promise<string | null> {
+  if (!inboundConfigured()) return null;
+  let token = org.eventsToken;
+  if (!token) {
+    const db = await getDb();
+    token = newToken();
+    await db.update(organizations).set({ eventsToken: token }).where(and(eq(organizations.id, org.id), sql`${organizations.eventsToken} is null`));
+    const [now] = await db.select({ t: organizations.eventsToken }).from(organizations).where(eq(organizations.id, org.id));
+    token = now?.t ?? token;
+  }
+  return `events-${token}@${process.env.INBOUND_EMAIL_DOMAIN}`;
+}
+
 export async function waitingFiles(orgId: string) {
   const db = await getDb();
   return db
@@ -61,7 +74,7 @@ async function api<T>(path: string): Promise<T | null> {
   return (await res.json()) as T;
 }
 
-type Received = { to?: string[]; received_for?: string[]; cc?: string[] | null; bcc?: string[] | null; from?: string; subject?: string };
+type Received = { text?: string | null; html?: string | null; to?: string[]; received_for?: string[]; cc?: string[] | null; bcc?: string[] | null; from?: string; subject?: string };
 type Attachment = { id: string; filename?: string | null; size?: number; content_type?: string; content_disposition?: string | null; download_url?: string };
 
 /**
@@ -73,6 +86,18 @@ export async function takeEmail(emailId: string): Promise<{ kept: number; reason
   if (!/^[\w-]{6,80}$/.test(emailId)) return { kept: 0, reason: "bad id" };
   const mail = await api<Received>(`/emails/receiving/${emailId}`);
   if (!mail) return { kept: 0, reason: "message not found" };
+  const addresses = mail.received_for?.length ? mail.received_for : [...mail.to ?? [], ...mail.cc ?? [], ...mail.bcc ?? []];
+  const recipients = [...new Set(addresses.map(plainAddress).filter(a=>a.startsWith("events-") && a.endsWith("@"+process.env.INBOUND_EMAIL_DOMAIN?.toLowerCase())))];
+  if (recipients.length) {
+    const token = /^events-([a-z0-9]{12})@/.exec(recipients[0])?.[1];
+    if (!token || recipients.length !== 1) return { kept:0 };
+    const db=await getDb(), m=schema.eventMessages;
+    const [org]=await db.select({id:organizations.id}).from(organizations).where(eq(organizations.eventsToken,token));
+    if (!org || await db.$count(m,and(eq(m.orgId,org.id),gt(m.createdAt,new Date(Date.now()-86400000))))>=300) return {kept:0};
+    const body=mail.text?.trim() || (mail.html??"").slice(0,100000).replace(/<[^>]*>/g," ").replace(/&nbsp;/gi," ").replace(/\s+/g," ").trim();
+    const rows=await db.insert(m).values({orgId:org.id,kind:"email",source:"email-"+emailId,sender:plainAddress(mail.from??""),subject:mail.subject?.slice(0,250)||"Forwarded email",body:body.slice(0,12000)}).onConflictDoNothing().returning({id:m.id});
+    return {kept:rows.length};
+  }
   const token = tokenFrom([...(mail.received_for ?? []), ...(mail.to ?? []), ...(mail.cc ?? []), ...(mail.bcc ?? [])]);
   if (!token) return { kept: 0, reason: "not one of our addresses" };
   const db = await getDb();

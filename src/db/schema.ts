@@ -39,6 +39,7 @@ export const organizations = pgTable("organizations", {
   smsTemplates: jsonb("sms_templates").$type<Record<string, string>>().notNull().default({}),
   // trades this organisation added to the standard list
   // the secret part of this organisation's address for forwarding invoices by email
+  eventsToken: text("events_token").unique(),
   billsToken: text("bills_token").unique(),
   customTrades: jsonb("custom_trades").$type<string[]>().notNull().default([]),
   // screens most clients never need (thermostats, utilities), switched on per organisation
@@ -1319,6 +1320,12 @@ export const scheduledDeliveries = pgTable("scheduled_deliveries", {
 // A facilities plan survives removal or rescheduling of its feed occurrence.
 // Never cascade from the disposable calendar cache.
 export type EventDetails = {
+  brief?: {
+    at: string; hash: string; summary: string; diagrams: string[];
+    supplies: { item: string; quantity: string; source: string }[];
+    questions: string[]; actions: { title: string; teardown: boolean }[];
+  };
+  alerts?: { staff: string; version: string; question: string; ready: boolean; code: string };
   contact?: string;
   phone?: string;
   campus?: string;
@@ -1394,3 +1401,16 @@ export const asanaItems = pgTable("asana_items", {
   refreshed: timestamp("refreshed", { withTimezone: true }).notNull().defaultNow(),
 }, t => [uniqueIndex("asana_task_source").on(t.orgId,t.workspace,t.gid)]);
 export type AsanaItem = typeof asanaItems.$inferSelect;
+
+export const eventMessages = pgTable("event_messages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  planId: uuid("plan_id").references(() => eventPlans.id, { onDelete: "cascade" }),
+  source: text("source").notNull().unique(),
+  kind: text("kind").notNull(),
+  sender: text("sender").notNull(),
+  subject: text("subject").notNull(),
+  body: text("body").notNull(),
+  state: text("state").notNull().default("review"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [index("event_messages_review").on(t.orgId, t.state)]);

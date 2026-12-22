@@ -1,3 +1,8 @@
+import { AlertEditor } from "./alerts";
+import { alertVersion, message } from "@/lib/event-alerts";
+import { smsConfigured, toE164 } from "@/lib/sms";
+import { aiConfigured } from "@/lib/nameplate";
+import { briefInput, warnings } from "@/lib/event-brief";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
@@ -44,7 +49,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
     .from(a).where(and(eq(a.orgId,org.id),inArray(a.taskId,jobs.map(j=>j.id)))) : [];
   const w = schema.workOrders;
   const [rooms, team, orders] = await Promise.all([locationOptions(org.id), teamOptions(org.id),
-  canOrder ? db.select({ id: w.id, number: w.number, title: w.title, status: w.status }).from(w).where(eq(w.orgId, org.id)).orderBy(desc(w.number)) : []]);
+  canOrder ? db.select({ id: w.id, number: w.number, locationId:w.locationId, title: w.title, status: w.status }).from(w).where(eq(w.orgId, org.id)).orderBy(desc(w.number)) : []]);
   const places = rooms.filter(r => event?.roomIds.includes(r.id)).map(r => r.label);
   const campus = campusFor(d.campus, places, record.location, record.title);
   const linked = orders.filter(o => d.orders?.includes(o.id));
@@ -52,6 +57,19 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
   const start = event?.allDay ? formatDate(eventDay(record.startsAt, org.timezone)) + " · All day" : when(record.startsAt);
   const end = event?.allDay ? "" : eventDay(record.startsAt, org.timezone) === eventDay(record.endsAt, org.timezone) ?
     record.endsAt.toLocaleTimeString("en-US", { timeZone: org.timezone, hour: "numeric", minute: "2-digit" }) : when(record.endsAt);
+  const admin=user.role==="admin"&&!home;
+  const b=d.brief;
+  const hash=event?briefInput(event,org.timezone,d,jobs,sources,plan?.id).hash:"";
+  const stale=b&&hash!==b.hash;
+  const flags=event?warnings(event,events,org.timezone,d,jobs):[];
+  const repairs=orders.filter(o=>o.status!=="done"&&o.status!=="cancelled"&&(linked.includes(o)||event?.roomIds.includes(o.locationId??"")));
+  const u=schema.users,m=schema.eventMessages;
+  const recipients=admin&&event&&smsConfigured()?(await db.select({id:u.id,name:u.name,phone:u.phone,active:u.active,smsConsentAt:u.smsConsentAt}).from(u).where(and(eq(u.orgId,org.id),eq(u.active,true))))
+    .filter(r=>r.smsConsentAt&&toE164(r.phone)).map(r=>({id:r.id,label:r.name+" · "+r.phone,version:alertVersion(event,r,org)})):[];
+  const history=admin&&plan?await db.select({kind:m.kind,state:m.state}).from(m).where(and(eq(m.orgId,org.id),eq(m.planId,plan.id))):[];
+  const sent=history.filter(h=>h.kind==="ready"||h.kind==="missing");
+  const paused=d.alerts&&!recipients.some(r=>r.version===d.alerts?.version);
+  const checks=flags.length+repairs.length;
   const form = (op: string, children: ReactNode, ref?: string, confirm?: string) => (
     event || op === "reconnect" ? <ActionForm action={updateEvent.bind(null, plan?.id ?? id, key, op)} className="space-y-3">
       {ref && <input type="hidden" name="ref" value={ref} />}
@@ -122,6 +140,43 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
     </div>}
     {!event?.manual && org.cleaning?.syncError && <p className="mb-4 text-amber-900">Calendar refresh failed. Verify the time before setup.</p>}
     <div className="st-tree">
+      {event && section("work","Facilities brief",stale?"Sources changed · refresh brief":checks?checks+" to review":b?"Updated "+when(new Date(b.at)):"Setup needs, supplies & timing",<>
+        {checks>0&&<div className="rounded-xl bg-amber-50 p-3 text-sm space-y-1">
+          {flags.map((f,i)=><p key={i}>{f}</p>)}
+          {repairs.map(r=><Link key={r.id} className="block st-link" href={"/work-orders/"+r.id}>Open repair · #{r.number} {r.title}</Link>)}
+        </div>}
+        {b&&<div className="space-y-3 wrap-anywhere">
+          <p className="text-xs font-semibold">{stale?"Out of date · check sources before setup":"AI draft · verify quantities against the originals"}</p>
+          <p>{b.summary}</p>
+          {!!b.diagrams?.length&&<p className="text-xs">Diagrams included · {b.diagrams.join(", ")}</p>}
+          {b.supplies.map((s,i)=><div key={i} className="flex items-baseline justify-between gap-3 border-b border-slate-100 pb-2">
+            <div>{s.item}<small className="block text-slate-500">{s.source}</small></div><b>{s.quantity}</b></div>)}
+          {b.questions.length>0&&<div className="rounded-xl bg-amber-50 p-3"><b>Confirm with staff</b>{b.questions.map((q,i)=><p key={i}>{q}</p>)}</div>}
+          {!stale&&b.actions.filter(a=>!jobs.some(j=>j.title===a.title)).map((a,i)=><div key={i}>{form("task",<>
+            <input type="hidden" name="phase" value={a.teardown?"teardown":"setup"}/>
+            <Field label={a.teardown?"Suggested teardown":"Suggested setup"}><input name="title" className={inputClass} required defaultValue={a.title} maxLength={200}/></Field>
+            <Submit variant="secondary">Add task</Submit></>)}</div>)}
+        </div>}
+        {admin&&aiConfigured()&&form("brief",<>
+          <input type="hidden" name="hash" value={hash}/>
+          <p className="text-xs text-slate-600">Uses calendar details, tasks, linked Asana descriptions, team notes and diagrams. Private comments stay in Asana until shared.</p>
+          {!!d.files?.length&&<fieldset className="space-y-2 text-sm"><legend>Include diagrams · up to 5 files, 15 MB total</legend>
+            {d.files.map(f=><label className="block wrap-anywhere" key={f.storedName}><input type="checkbox" name="diagram" value={f.storedName}/> {f.filename}</label>)}
+          </fieldset>}
+          <Submit confirm="Send these sources and selected files to Anthropic and share the resulting draft on this event?">{b?"Refresh brief":"Generate AI brief"}</Submit>
+        </>)}
+        {admin&&b&&form("clearBrief",<Submit variant="link-danger" confirm="Remove this AI brief?">Remove brief</Submit>)}
+      </>,undefined,false,"brief")}
+      {event&&admin&&section("chat","Staff texts",history.some(h=>h.state==="review")?"Reply waiting for review":paused?"Paused · review contact or event":sent.length===2?"View text history":d.alerts?"Automatic texts approved":"Off · per event",<>
+        {history.some(h=>h.state==="review")&&<Link href="/events/inbox" className="st-link">Review staff reply ›</Link>}
+        {sent.map(h=><p key={h.kind}>{h.kind==="ready"?"Setup complete":"Missing details"} · {h.state}</p>)}
+        {paused&&<p>Event or contact changed. Review before enabling texts again.</p>}
+        {!recipients.length&&<p>Connect texting and add a staff member who has agreed to receive texts.</p>}
+        {!!recipients.length&&sent.length<2&&form("alerts",<AlertEditor key={JSON.stringify(d.alerts)} options={recipients} initial={recipients.find(r=>r.id===d.alerts?.staff)?.id??""}
+          missing={sent.some(h=>h.kind==="missing")?"":d.alerts?.question??""} complete={!sent.some(h=>h.kind==="ready")&&!!d.alerts?.ready}
+          sent={sent.map(h=>h.kind)} template={message(org,event,d.alerts?.code??"[code]","{{question}}")}/>)}
+        {d.alerts&&sent.length<2&&form("alerts",<Submit variant="link-danger">Disable automatic texts</Submit>)}
+      </>)}
       {event?.description && section("calendar", event.manual ? "Event details" : "Calendar notes", event.manual ? "Added in Steward" : "From the calendar feed", <p className="whitespace-pre-wrap wrap-anywhere">{event.description}</p>)}
       {checklist(false)}{checklist(true)}
       {event && user.role==="admin" && !home && <Link className="st-leaf st-branch st-link" href={"/events/asana?event="+event.id}>+ Link Asana task</Link>}

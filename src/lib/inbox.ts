@@ -1,3 +1,4 @@
+import { receiveEventReply } from "./event-alerts";
 import { and, asc, desc, eq, gt, inArray, isNotNull } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { techByPhone } from "./job-techs";
@@ -160,6 +161,10 @@ export async function receiveText(params: Record<string, string>, base: string):
     return null;
   }
 
+  if (providerId && await receiveEventReply(db, sender.orgId, number, body, providerId)) {
+    await keep();
+    return null;
+  }
   if (tech) {
     await keep({ workOrderId: tech.wo.id });
     if (!body && !photos.length) return null;

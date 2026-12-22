@@ -1,3 +1,5 @@
+import { getDb, schema } from "@/db";
+import { and,eq } from "drizzle-orm";
 import { buttonClass } from "@/components/ui";
 import Link from "next/link";
 import { requireTab } from "@/lib/auth";
@@ -12,6 +14,8 @@ export const metadata = { title: "Events" };
 export default async function Events() {
   const { org, user, home } = await requireTab("calendar");
   const [{ events, plans, tasksByPlan, byKey, current }, rooms] = await Promise.all([schedule(org.id), locationOptions(org.id)]);
+  const m=schema.eventMessages;
+  const waiting=user.role==="admin"&&!home?await (await getDb()).$count(m,and(eq(m.orgId,org.id),eq(m.state,"review"))):0;
   const labels = new Map(rooms.map(r => [r.id, r.label]));
   const today = todayIn(org.timezone);
   const fmt = new Intl.DateTimeFormat("en-US", { timeZone: org.timezone, hour: "numeric", minute: "2-digit" });
@@ -38,7 +42,7 @@ export default async function Events() {
       {sync?.feed ? "Calendar refresh failed. Times may be out of date." : "You can add events here or connect a calendar to import them."} <Link className="st-link" href="/cleaning">Calendar settings</Link></p>}
     {detached.length > 0 && <details className="st-tree mb-4 p-4"><summary className="cursor-pointer font-semibold">Plans missing from calendar ({detached.length})</summary>
       {detached.map(p => <Link key={p.id} className="block py-2 st-link" href={"/events/" + p.id}>{p.title} · {formatDateTime(p.startsAt, org.timezone)}</Link>)}</details>}
-    {user.role === "admin" && !home && <Link className="st-link mb-3 inline-block" href="/events/asana">Asana inbox ›</Link>}
+    {user.role === "admin" && !home && <div className="flex gap-5 mb-3"><Link className="st-link" href="/events/asana">Asana inbox ›</Link><Link className="st-link" href="/events/inbox">Event inbox {waiting>0?"("+waiting+")":""} ›</Link></div>}
     <Directory rows={rows} today={today} />
   </>;
 }

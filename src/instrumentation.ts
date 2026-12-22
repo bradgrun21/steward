@@ -24,6 +24,8 @@ export async function register() {
   const { briefsIfDue } = await import("@/lib/brief");
   setInterval(() => void briefsIfDue(base).catch((e) => console.error("Morning brief failed:", e)), 10 * 60 * 1000).unref();
   // the organisation's own calendar: re-read hourly, and the cleaning list sent when due
+  const { eventAlerts } = await import("@/lib/event-alerts");
+  setInterval(() => void eventAlerts().catch(() => console.error("Event alerts failed")), 2 * 60 * 1000).unref();
   const { refreshAsana } = await import("@/lib/asana-sync");
   setInterval(() => void refreshAsana().catch(() => console.error("Asana sync failed")), 10 * 60 * 1000).unref();
   const { cleaningIfDue } = await import("@/lib/cleaning");

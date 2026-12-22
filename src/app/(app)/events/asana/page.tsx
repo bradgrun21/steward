@@ -1,3 +1,4 @@
+import { updateEvent } from "@/app/actions/events";
 import Link from "next/link";
 import { and, desc, eq } from "drizzle-orm";
 import type { ReactNode } from "react";
@@ -66,7 +67,11 @@ export default async function AsanaPage({ searchParams }: { searchParams: Promis
           <a className="st-link" href={"https://app.asana.com/1/" + c.workspace + "/task/" + item.gid} target="_blank" rel="noreferrer">Open in Asana ↗</a>
           {form("refresh", <Submit variant="secondary">Refresh task & comments</Submit>)}</div>
         <p className="whitespace-pre-wrap wrap-anywhere text-sm">{item.data.notes || "No task description."}</p>
-        {item.data.comments?.map((s, i) => <div key={i} className="border-t border-slate-100 pt-2 text-sm wrap-anywhere"><b>{s.by}</b><p className="whitespace-pre-wrap">{s.text}</p></div>)}
+        {item.data.comments?.map((s, i) => <div key={i} className="border-t border-slate-100 pt-2 text-sm wrap-anywhere"><b>{s.by}</b><p className="whitespace-pre-wrap">{s.text}</p>
+          {active&&item.plan&&<ActionForm action={updateEvent.bind(null,item.plan,active.key,"note")}>
+            <input type="hidden" name="text" value={"Asana · "+s.by+" · "+s.text}/>
+            <Submit variant="secondary" confirm="Share this comment in the event notes and make it available for the AI brief?">Share on event</Submit>
+          </ActionForm>}</div>)}
         {item.plan && <Link className="block st-link" href={"/events/" + item.plan}>Linked to {active?.title ?? item.planTitle} ›</Link>}
       </Card>
       <Card className="space-y-3 p-4">

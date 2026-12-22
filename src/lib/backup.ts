@@ -9,7 +9,7 @@ import { readStored, storedFiles } from "./uploads";
 // Files are added one at a time so a large backup never sits in memory.
 
 // Never leave the server: password hashes, sign-in link hashes, thermostat tokens.
-const SKIP_TABLES = new Set(["password_resets", "asana_connections", "asana_items"]);
+const SKIP_TABLES = new Set(["password_resets", "asana_connections", "asana_items", "event_messages"]);
 const REDACT: Record<string, string[]> = {
   users: ["passwordHash"],
   invites: ["tokenHash"],
@@ -28,7 +28,7 @@ export async function orgData(org: Organization) {
     for (const col of REDACT[name] ?? []) for (const r of rows) delete r[col];
     tables[name] = rows;
   }
-  return { format: "steward-backup-1", madeAt: new Date().toISOString(), organization: org, tables };
+  return { format: "steward-backup-1", madeAt: new Date().toISOString(), organization: { ...org, eventsToken: undefined }, tables };
 }
 
 // ---- a minimal zip writer (no compression; photos and PDFs are already compressed) ----
