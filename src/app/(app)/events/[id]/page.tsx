@@ -1,3 +1,5 @@
+import { materials } from "@/lib/room-layout";
+import { Drawing } from "./room/drawing";
 import { equipment } from "@/lib/reservation-data";
 import { poolKey } from "@/lib/reservations";
 import { Reserve } from "./reserve";
@@ -35,7 +37,7 @@ function section(icon: IconName, title: string, summary: string, children: React
   </details>;
 }
 
-export default async function EventPage({ params,searchParams }: { searchParams:Promise<{equipment?:string}>; params: Promise<{ id: string }> }) {
+export default async function EventPage({ params,searchParams }: { searchParams:Promise<{equipment?:string;room?:string;need?:string}>; params: Promise<{ id: string }> }) {
   const session=await requireTab("calendar");
   const { org, user, hidden, home } = session;
   const { id } = await params;
@@ -80,6 +82,9 @@ export default async function EventPage({ params,searchParams }: { searchParams:
   const history=admin&&plan?await db.select({kind:m.kind,state:m.state}).from(m).where(and(eq(m.orgId,org.id),eq(m.planId,plan.id))):[];
   const sent=history.filter(h=>h.kind==="ready"||h.kind==="missing");
   const paused=d.alerts&&!recipients.some(r=>r.version===d.alerts?.version);
+  const paramsRoom=await searchParams;
+  const needs=materials(d.layout?.pieces??[]);
+  const need=needs.find(n=>n.kind===paramsRoom.need);
   const stock=event?await equipment(db,session,data):null;
   const booked=stock?.rows.filter(h=>h.plan===plan?.id)??[];
   const issues=booked.filter(h=>h.attention);
@@ -95,6 +100,7 @@ export default async function EventPage({ params,searchParams }: { searchParams:
   const activeRules=allRules.filter(rule=>rule.payload.kind!=="equipment"||stock);
   function ruleLabel(x:import("@/db/schema").SeriesPayload){
     switch(x.kind){
+      case "layout":return "Layout · "+x.layout.name;
       case "equipment":return "Equipment · "+x.booking.quantity+" "+(stock?.catalog.find(pool=>pool.key===poolKey(x.booking))?.name??"items");
       case "task":return x.title;
       case "note":return x.note.text.slice(0,90);
@@ -181,6 +187,18 @@ export default async function EventPage({ params,searchParams }: { searchParams:
     </div>}
     {!event?.manual && org.cleaning?.syncError && <p className="mb-4 text-amber-900">Calendar refresh failed. Verify the time before setup.</p>}
     <div className="st-tree">
+      {(event||d.layout)&&section("calendar","Room layout",d.layout?.name??"Draw a setup or reuse a saved layout",<>
+        {d.layout&&<>
+          <Drawing pieces={d.layout.pieces} src={d.layout.floor?"/events/"+plan!.id+"/files/"+d.layout.floor.storedName:undefined} pdf={d.layout.floor?.storedName.endsWith(".pdf")}/>
+          {needs.map(n=><div className="flex items-center justify-between gap-2 border-b border-slate-100 py-1 text-sm" key={n.kind}>
+            <span><b>{n.quantity}</b> {n.quantity===1?n.name.replace(/s$/,""):n.name}</span>
+            {stock&&<Link className="st-link" href={"/events/"+plan!.id+"?equipment=1&need="+n.kind+"#equipment"}>Use count ›</Link>}
+          </div>)}
+          {stock&&<p className="text-xs text-slate-600">Choose a count to review stock and reserve. Layout changes leave reservations unchanged.</p>}
+        </>}
+        {event&&<Link className="st-link inline-block py-2" href={"/events/"+(plan?.id??id)+"/room"}>{d.layout?"Edit or print layout ›":"+ Create room layout"}</Link>}
+        {event&&admin&&d.layout&&form("removeLayout",<Submit variant="link-danger" confirm="Remove this date’s layout? Files and reservations will stay.">Remove this layout</Submit>,d.layout.version)}
+      </>,undefined,paramsRoom.room==="1","room")}
       {event&&stock&&section("work","Equipment",stockAlert||(booked.length?"Reserved from Inventory":"Reserve tables, chairs and more"),<>
         {booked.map(h=><div key={h.key} className="space-y-1 border-b pb-3 text-sm wrap-anywhere">
           <div className="flex flex-wrap justify-between gap-2"><b>{h.booking.quantity} {h.booking.unit} {h.pool?.name??"Unavailable inventory item"}</b>
@@ -194,8 +212,8 @@ export default async function EventPage({ params,searchParams }: { searchParams:
           {form("release",<><input type="hidden" name="pool" value={h.key}/><input type="hidden" name="previous" value={JSON.stringify(h.booking)}/>
             <Submit variant="link-danger" confirm="Release this equipment for this date only?">Release this date</Submit></>)}
         </div>)}
-        {stock.catalog.length? <details open={!booked.length}><summary className="cursor-pointer st-link mb-3">Reserve or update equipment</summary>
-          {form("reserve",<Reserve key={JSON.stringify(d.equipment)} catalog={stock.catalog} holds={stock.holds} plan={plan?.id??""} start={+event.startsAt} end={+event.endsAt} id={event.id} options={options} destination={stock.destinations.get(event.id)??""}/>)}
+        {stock.catalog.length? <details key={need?.kind} open={!booked.length||!!need}><summary className="cursor-pointer st-link mb-3">Reserve or update equipment</summary>
+          {form("reserve",<Reserve need={need} key={JSON.stringify(d.equipment)+need?.kind} catalog={stock.catalog} holds={stock.holds} plan={plan?.id??""} start={+event.startsAt} end={+event.endsAt} id={event.id} options={options} destination={stock.destinations.get(event.id)??""}/>)}
         </details>:<p>Add an approved item in Inventory to reserve equipment.</p>}
         <Link className="st-link block" href="/inventory">View inventory and reservations ›</Link>
       </>,booked.length,(await searchParams).equipment==="1","equipment")}

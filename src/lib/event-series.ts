@@ -1,3 +1,4 @@
+import { attachLayout } from "./room-layout";
 import { setBooking,poolKey } from "./reservations";
 import { createHash } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
@@ -39,6 +40,9 @@ async function apply(tx: DB, e: Event, x: SeriesPayload, zone: string) {
   const [plan] = await tx.select().from(p).where(owned).for("update");
   const d = plan.details;
   switch (x.kind) {
+    case "layout":
+      if(d.layout)return;
+      attachLayout(d,x.layout);break;
     case "equipment":
       if(x.booking.quantity&&d.equipment?.some(b=>poolKey(b)===poolKey(x.booking))) return;
       setBooking(d,x.booking);break;
@@ -88,6 +92,10 @@ export async function distribute(tx: DB, anchor: Event, zone: string, fd: FormDa
   if (dates.length !== ids.length || dates.some(e => !ids.includes(e.id))) throw new SeriesError("The dates changed. Refresh before applying this assignment.");
   for (const date of dates) await apply(tx, date, payload, zone);
   if (!anchor.manual && !custom && fd.has("follow") && (payload.kind!=="equipment"||payload.booking.quantity>0)) {
+    if(payload.kind==="layout"){
+      const rules=await tx.select().from(r).where(and(eq(r.orgId,orgId),eq(r.series,series))).for("update");
+      if(rules.some(row=>row.payload.kind==="layout"))throw new SeriesError("A layout already follows this series. Uncheck later dates or stop that series assignment first.");
+    }
     if(payload.kind==="equipment"){
       const existing=await tx.select().from(r).where(and(eq(r.orgId,orgId),eq(r.series,series))).for("update");
       if(existing.some(row=>row.payload.kind==="equipment"&&poolKey(row.payload.booking)===poolKey(payload.booking)))

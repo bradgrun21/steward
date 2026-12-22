@@ -1321,6 +1321,7 @@ export const scheduledDeliveries = pgTable("scheduled_deliveries", {
 // Never cascade from the disposable calendar cache.
 export type Reservation = { item: string; building: string; quantity: number; before: number; after: number; unit: string };
 export type EventDetails = {
+  layout?: import("@/lib/room-layout").RoomLayout;
   equipment?: Reservation[];
   brief?: {
     at: string; hash: string; summary: string; diagrams: string[];
@@ -1419,6 +1420,7 @@ export const eventMessages = pgTable("event_messages", {
 }, t => [index("event_messages_review").on(t.orgId, t.state)]);
 
 export type SeriesPayload =
+  | {kind:"layout"; layout:import("@/lib/room-layout").RoomLayout}
   | {kind:"equipment"; booking:Reservation}
   | { kind: "task"; id: string; shared: boolean; title: string; teardown: boolean; owner: string | null; offset: number | null }
   | { kind: "note"; note: NonNullable<EventDetails["notes"]>[number] }

@@ -1,3 +1,4 @@
+import { materials } from "./room-layout";
 import { createHash } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
@@ -30,6 +31,7 @@ export function warnings(e: CalendarEventRow, others: CalendarEventRow[], zone: 
 export function briefInput(e: CalendarEventRow, zone: string, d: EventDetails, jobs: EventTask[], sources: { task: string | null; notes: string }[], planId?: string) {
   const input = {
     title: e.title, start: formatDateTime(e.startsAt, zone), end: formatDateTime(e.endsAt, zone), location: e.location, campus: d.campus,
+    roomLayout:d.layout?{name:d.layout.name,counts:materials(d.layout.pieces),version:d.layout.version}:undefined,
     description: e.description, notes: d.notes?.map(n => n.text),
     tasks: jobs.map(j => ({ title: j.title, shared: j.planId !== planId, teardown: j.teardown, due: j.due, asana: sources.find(s => s.task === j.id)?.notes })),
     diagrams: d.files?.map(f => f.filename)

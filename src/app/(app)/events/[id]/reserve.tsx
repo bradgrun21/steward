@@ -5,8 +5,8 @@ import { Submit } from "@/components/action-form";
 import { Scope, type Option } from "../scope";
 import { availability, poolKey, windowFor, type Hold, type Pool } from "@/lib/reservations";
 
-export function Reserve({ catalog, holds, plan, start, end, options, id, destination }: {
-  catalog: Pool[]; holds: Hold[]; plan: string; start: number; end: number; options: Option[]; id: string; destination: string
+export function Reserve({ need,catalog, holds, plan, start, end, options, id, destination }: {
+  need?:{name:string;quantity:number};catalog: Pool[]; holds: Hold[]; plan: string; start: number; end: number; options: Option[]; id: string; destination: string
 }) {
   const [term, search] = useState("");
   const [key, choose] = useState("");
@@ -20,6 +20,7 @@ export function Reserve({ catalog, holds, plan, start, end, options, id, destina
   const { peak, conflicts } = availability(holds, plan, key, range.start, range.end);
   const balance = (pool?.count ?? 0) - peak - Number(quantity);
   return <>
+    {need&&<p className="rounded-xl bg-teal-50 p-3 text-sm"><b>Layout · {need.quantity} {need.name}</b><br/>Choose the matching item and check the unit. The quantity replaces any existing reservation for this item and building.</p>}
     <input type="search" placeholder="Search equipment or building" aria-label="Search equipment or building" className={inputClass}
       value={term} onChange={e => { search(e.target.value); choose("") }} />
     <Field label="Equipment and pickup building">
@@ -27,7 +28,7 @@ export function Reserve({ catalog, holds, plan, start, end, options, id, destina
         const value = e.target.value;
         choose(value);
         const b = holds.find(h => h.plan === plan && poolKey(h.booking) === value)?.booking;
-        count(String(b?.quantity ?? 1)); setup(String(b?.before ?? 0)); reset(String(b?.after ?? 0));
+        count(String(need?.quantity??b?.quantity ?? 1)); setup(String(b?.before ?? 0)); reset(String(b?.after ?? 0));
       }}>
         <option value="">{matches.length ? "Choose equipment" : "No matching inventory"}</option>
         {matches.map(p => <option key={p.key} value={p.key}>{p.name} · {p.origin} · {p.count} {p.unit} counted</option>)}
@@ -37,6 +38,7 @@ export function Reserve({ catalog, holds, plan, start, end, options, id, destina
       <input type="hidden" name="previous" value={JSON.stringify(previous ?? null)} />
       <input type="hidden" name="unit" value={pool.unit} />
       <div className="text-sm wrap-anywhere">{pool.spots.join(" / ")}</div>
+      {previous&&need&&<p className="text-sm">Already reserved here · {previous.quantity} {previous.unit}</p>}
       <Field label={"Quantity " + pool.unit}><input className={inputClass} type="number" inputMode="numeric" min={1} max={999999} required name="quantity" value={quantity} onChange={e => count(e.target.value)} /></Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Setup minutes"><input type="number" className={inputClass} min={0} max={1440} name="before" required value={before} onChange={e => setup(e.target.value)} /></Field>

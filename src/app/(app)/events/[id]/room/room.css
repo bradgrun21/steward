@@ -1,0 +1,11 @@
+.room-studio button:not(:disabled){cursor:pointer}
+.room-studio svg [data-piece] *{touch-action:none}
+.room-studio h2{overflow-wrap:anywhere}
+@media print{
+ .room-studio .no-print{display:none!important}
+ .room-studio .room-window{max-height:none;overflow:visible}
+ .room-studio .room-window>div{width:100%!important}
+ .room-studio .room-window svg{max-height:58vh;break-inside:avoid}
+ .room-studio>div.grid{display:block}
+ .room-studio{print-color-adjust:exact}
+}

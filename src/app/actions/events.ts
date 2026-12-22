@@ -1,5 +1,6 @@
 "use server";
 
+import { drawing,fit,attachLayout } from "@/lib/room-layout";
 import { randomUUID, randomBytes } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -66,7 +67,7 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
     }
   }
   let file;
-  if (op === "file") {
+  if (op === "file" || (op==="layout"&&str(fd,"floor")==="upload")) {
     try { file = await saveDocument(orgId, fd.get("file")); }
     catch { return { error: "Choose a PDF, JPEG, PNG or WebP up to 15 MB." }; }
     if (!file) return { error: "Choose a file." };
@@ -96,6 +97,29 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
       const values = { title, assignedToId, due: due || null, teardown: str(fd, "phase") === "teardown" };
       const spread=(payload:import("@/db/schema").SeriesPayload)=>distribute(tx,event,org.timezone,fd,payload);
       switch (op) {
+        case "layout":{
+          if((d.layout?.version??"")!==str(fd,"version"))throw new Invalid("Another person changed this layout. Reload before saving.");
+          let raw;
+          try{raw=JSON.parse(str(fd,"drawing",160000));}catch{throw new Invalid("Check the layout and try again.");}
+          const parsed=drawing.safeParse(raw);
+          if(!parsed.success)throw new Invalid("Name your layout and add 1–400 objects.");
+          const floorId=str(fd,"floor");
+          let floor=upload?{storedName:upload.storedName,filename:upload.filename}:d.files?.find(f=>f.storedName===floorId);
+          if(floorId&&!floor){
+            const from=str(fd,"from");
+            if(!valid(from))throw new Invalid(stale);
+            const [source]=await tx.select().from(p).where(and(eq(p.orgId,orgId),eq(p.id,from)));
+            floor=source?.details.layout?.floor;
+            if(!floor||floor.storedName!==floorId)throw new Invalid("The source floor plan changed. Reload it first.");
+          }
+          const layout={...parsed.data,pieces:parsed.data.pieces.map(x=>fit(x)),version:randomUUID(),floor};
+          attachLayout(d,layout);
+          await spread({kind:"layout",layout});
+          break;
+        }
+        case "removeLayout":
+          if(!d.layout||d.layout.version!==ref||user.role!=="admin")throw new Invalid(stale);
+          delete d.layout;break;
         case "reserve":case "release":{
           const gate=await verifiedInventory(tx,inventoryScope(session));
           if(!gate) throw new Invalid("Inventory access required.");
@@ -221,6 +245,7 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
   revalidatePath("/dashboard");
   if(["reserve","release","reconnect"].includes(op))revalidatePath("/inventory");
   if (op === "order") revalidatePath("/work-orders");
+  if(op==="layout")redirect("/events/"+target+"?room=1#room");
   redirect("/events/" + target + (["reserve","release"].includes(op)?"?equipment=1#equipment":""));
 }
 
