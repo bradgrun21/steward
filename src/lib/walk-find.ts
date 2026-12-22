@@ -1,9 +1,11 @@
-import type { Building, Item } from "./inventory";
+import { countLabel, stockRows, type Building, type Item } from "./inventory";
 import type { StoragePlace } from "./inventory-data";
 
 export type Supply = {
   id: string;
   name: string;
+  storageId: string | null;
+  quantity: string;
   building: Building;
   directions: string;
   terms: string[];
@@ -31,14 +33,15 @@ function terms(text: string) {
 export function walkSupplies(items: Item[], buildings: Building[], places: StoragePlace[]): Supply[] {
   const sites = new Map(buildings.map(b => [b.id, b]));
   const storage = new Map(places.filter(p => p.approved).map(p => [p.id, p]));
-  return items.flatMap(item => {
-    const building = sites.get(item.buildingId);
-    const place = item.storageId ? storage.get(item.storageId) : undefined;
-    if (item.state !== "approved" || !building || (item.storageId && place?.buildingId !== building.id)) return [];
-    const directions = [place?.label, place?.name === item.spot ? "" : item.spot].filter(Boolean).join(" · ");
+  return items.flatMap(item => item.state === "approved" ? stockRows(item).flatMap(row => {
+    const building = sites.get(row.buildingId);
+    const place = row.storageId ? storage.get(row.storageId) : undefined;
+    if (!building || (row.storageId && place?.buildingId !== building.id)) return [];
+    const directions = [place?.label, place?.name === row.spot ? "" : row.spot].filter(Boolean).join(" · ");
     const text = [item.name, item.category, building.campus, building.name, directions].join(" ");
-    return [{ id: item.id, name: item.name, building, directions, terms: terms(text) }];
-  });
+    return [{ id: item.id, storageId: row.storageId, name: item.name, building, directions, terms: terms(text),
+      quantity: row.quantity === null ? "" : countLabel(row.quantity, item.unit) }];
+  }) : []);
 }
 
 export function supplyMatcher(input: string) {

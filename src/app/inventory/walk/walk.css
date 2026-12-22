@@ -61,6 +61,7 @@
 .sw-small{font-size:13px;line-height:1.45;color:var(--muted)}
 .sw-card{border-radius:18px;padding:14px 18px;display:grid;gap:4px;min-width:0}
 .sw-card strong{font-size:19px;letter-spacing:-.02em}
+.sw-card .sw-between .sw-link{flex:none;white-space:nowrap}
 .sw-card p{color:var(--muted);font-size:15px}
 .sw-card .sw-at{color:var(--pine);font-weight:600}
 .sw-warning,.sw-info{padding:10px 14px;border-radius:12px;font-size:15px}

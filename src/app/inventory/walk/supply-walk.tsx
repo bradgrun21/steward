@@ -16,6 +16,16 @@ type Props = {initial:Spot; cacheKey:string; orgName:string; buildings:Building[
 type View = "walk" | "review" | "find";
 const nameOf=(b?:Building)=>b?.name.split(" (")[0]||"";
 const summary=(r:Observation)=>[r.name,r.observed].filter(Boolean).join(". ");
+function PhotoPreview({ file, name }: { file: File; name: string }) {
+  const image = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const url = URL.createObjectURL(file);
+    if (image.current) image.current.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img ref={image} className="size-20 rounded-xl object-cover" alt={"Photo of " + name} />;
+}
 function question(r:Observation) {
   if(!r.buildingId)return "Which building?";
   if(!r.spot.trim())return "Where do you keep it?";
@@ -38,6 +48,11 @@ export default function SupplyWalk({initial,cacheKey,orgName,buildings,places,it
   const [editor,setEditor]=useState<{row:Observation;locationOnly:boolean}|null>(null);
   const [loaded,setLoaded]=useState(false);
   const [photo,setPhoto]=useState<File|null>(null);
+  const [savePhoto,setSavePhoto]=useState(false);
+  const [attachments,setAttachments]=useState<Record<string, File>>({});
+  const attachmentBytes=Object.values(attachments).reduce((total,file)=>total+file.size,0);
+  const tooLarge=attachmentBytes>18_000_000;
+  const pendingPhotos=attachmentBytes>0 || !!(photo && savePhoto);
   const [preview,setPreview]=useState("");
   const [note,setNote]=useState("");
   const [heard,setHeard]=useState("");
@@ -94,9 +109,16 @@ export default function SupplyWalk({initial,cacheKey,orgName,buildings,places,it
     queueMicrotask(()=>setPreview(url));
     return ()=>URL.revokeObjectURL(url);
   },[photo]);
+  useEffect(()=>{
+    if (!pendingPhotos) return;
+    const guard=(e:BeforeUnloadEvent)=>{e.preventDefault(); e.returnValue=true};
+    window.addEventListener("beforeunload",guard);
+    return ()=>window.removeEventListener("beforeunload",guard);
+  },[pendingPhotos]);
 
   function clearTurn(){
     voice.stop();pendingFrame.current=null;
+    setSavePhoto(false);
     setPhoto(null);setPreview("");setNote("");setHeard("");setError("");setMessage("");setTextMode(false);
   }
   function announce(s:string){setMessage(s);voice.speak(s)}
@@ -128,10 +150,18 @@ export default function SupplyWalk({initial,cacheKey,orgName,buildings,places,it
   function keep(){
     if(!current||!ready(current)||already||rows.length>=30)return;
     const {buildingId,storageId,spot}=current;
+    if (photo && savePhoto) setAttachments(old=>({...old,[current.id]:photo}));
     setRows([...rows,current]);setLocation({buildingId,storageId,spot});
     setCurrent(null);clearTurn();setSent(0);window.scrollTo(0,0);
     if(rows.length===29){switchView("review");announce("Your walk is full. Check these items before submitting.")}
     else announce("Added. I’ll use this spot for the next item.");
+  }
+  function removePhoto(id:string){
+    setAttachments(old=>{
+      const next={...old};
+      delete next[id];
+      return next;
+    });
   }
 
   async function respond(raw:string,fromVoice=false,upload?:File){
@@ -143,7 +173,7 @@ export default function SupplyWalk({initial,cacheKey,orgName,buildings,places,it
     if(current&&text){
       const count=correctedCount(text,current.observed);
       if(count){
-        displayDraft({...current,observed:count});return;
+        displayDraft({...current,observed:count,stock:undefined});return;
       }
       const building=findBuilding(text,buildings);
       const simple=text.toLowerCase().replace(/[.!?,]/g,"").trim();
@@ -214,12 +244,18 @@ export default function SupplyWalk({initial,cacheKey,orgName,buildings,places,it
     voice.listen();
   }
   async function send(){
-    if(!rows.length||busy||current)return;
+    if(!rows.length||busy||current||tooLarge)return;
     setWork("Submitting your walk…");setError("");
     try{
-      const result=await submitWalk(rows.map(submission));
+      const records=rows.map(submission);
+      const data=new FormData();
+      if(attachmentBytes){
+        data.set("rows",JSON.stringify(records));
+        for(const {id} of rows) if(attachments[id]) data.set("photo:"+id,attachments[id]);
+      }
+      const result=await submitWalk(attachmentBytes ? data : records);
       if(!result.ok){setError(result.error);return}
-      setSent(result.count);setRows([]);setLocation(emptySpot);clearTurn();
+      setSent(result.count);setRows([]);setAttachments({});setLocation(emptySpot);clearTurn();
       announce("Sent for review. Open Inventory to approve your items.");
     }catch{setError("Submission not confirmed. Retry this same walk or check Inventory before restarting.")}
     finally{setWork("")}
@@ -241,7 +277,12 @@ export default function SupplyWalk({initial,cacheKey,orgName,buildings,places,it
       <div className="sw-brand"><svg width="30" height="25" viewBox="0 0 34 26" aria-hidden="true"><path fill="#0c5343" d="M1 14 17 2v7L1 21z"/><path fill="#48bc92" d="M17 2 33 14v7L17 9z"/></svg>Steward <span>Assist</span></div>
       <div className="sw-line">
         {view!=="find"&&voice.canSpeak&&<button aria-label={soundLabel} title={soundLabel} className="sw-icon" onClick={voice.toggleMute}><Glyph name={voice.muted?"mute":"sound"}/></button>}
-        <Link className="sw-icon" title="Back to inventory" aria-label="Back to inventory" href="/inventory" onClick={e=>{if(busy){e.preventDefault();return}camera.stop();voice.stop()}}><Glyph name="close"/></Link>
+        <Link className="sw-icon" title="Back to inventory" aria-label="Back to inventory" href="/inventory" onClick={e=>{
+          if(busy || (pendingPhotos && !window.confirm("Leave this walk? Photos will be lost unless you send them for review first."))){
+            e.preventDefault();return;
+          }
+          camera.stop();voice.stop();
+        }}><Glyph name="close"/></Link>
       </div>
     </div></header>
     <nav className="sw-nav" aria-label="Supply walk">
@@ -285,6 +326,11 @@ export default function SupplyWalk({initial,cacheKey,orgName,buildings,places,it
                 <Glyph name="pin"/>Keep in {previousPlace.label}
               </button>}
               {current.notes&&<p>{current.notes}</p>}
+              {photo&&<label className="sw-line min-h-11 text-sm font-semibold">
+                <input type="checkbox" className="size-5 accent-brand" checked={savePhoto} disabled={locked}
+                  onChange={e=>setSavePhoto(e.target.checked)}/>
+                Save item photo
+              </label>}
             </div>
             {!current.buildingId?<div className="sw-grid">
               {buildings.map(b=><button key={b.id} className="sw-action" disabled={locked} onClick={()=>displayDraft({...current,buildingId:b.id})}>{nameOf(b)}</button>)}
@@ -324,7 +370,7 @@ export default function SupplyWalk({initial,cacheKey,orgName,buildings,places,it
           </div>
           {voice.listening&&<button className="sw-link" onClick={voice.stop}>Cancel listening</button>}
           {!cached&&<p className="sw-warning">Keep this page open. Draft recovery is unavailable.</p>}
-          {ai&&<p className="sw-small">Scans send one photo and your note to Anthropic. Voice uses your browser’s speech service. Keep people and private details out of view.</p>}
+          {ai&&<p className="sw-small">Scans send one photo and your note to Anthropic. Steward stores the photo only if you select Save item photo and send it for review. Voice uses your browser’s speech service. Keep people and private details out of view.</p>}
           <input hidden ref={filePicker} type="file" accept="image/*" aria-label="Supply photo" onChange={e=>{
             const file=e.target.files?.[0];e.target.value="";
             if(file){camera.stop();void respond(note,false,file)}
@@ -339,15 +385,20 @@ export default function SupplyWalk({initial,cacheKey,orgName,buildings,places,it
         {rows.map(r=><div key={r.id} className="sw-card">
           <div className="sw-between"><strong>{r.name}</strong><button className="sw-link" disabled={busy} onClick={()=>edit(r)}>Edit</button></div>
           <p>{r.category}{r.observed&&" · "+r.observed}</p><p>{show(r)}</p>{r.notes&&<p>{r.notes}</p>}
+          {attachments[r.id]&&<div className="sw-line">
+            <PhotoPreview file={attachments[r.id]} name={r.name}/>
+            <button className="sw-link" disabled={busy} onClick={()=>removePhoto(r.id)}>Remove photo</button>
+          </div>}
           {!ready(r)&&<p className="sw-warning">Edit this item to complete its details.</p>}
-          <button disabled={busy} className="sw-link" onClick={()=>{if(window.confirm("Remove this draft from your walk?")){setRows(rows.filter(i=>i.id!==r.id));setError("")}}}>Remove</button>
+          <button disabled={busy} className="sw-link" onClick={()=>{if(window.confirm("Remove this draft from your walk?")){setRows(rows.filter(i=>i.id!==r.id));removePhoto(r.id);setError("")}}}>Remove</button>
         </div>)}
         {error&&<p role="alert" className="sw-warning">{error}</p>}
-        {rows.length>0&&<button className="sw-primary" disabled={busy||!!current||!rows.every(ready)} onClick={send}>
+        {tooLarge&&<p className="sw-warning" role="alert">These photos total {(attachmentBytes/1000000).toFixed(1)} MB. Remove a photo to bring this walk under 18 MB.</p>}
+        {rows.length>0&&<button className="sw-primary" disabled={busy||!!current||tooLarge||!rows.every(ready)} onClick={send}>
           {work||"Send "+rows.length+" for review"}</button>}
         {sent>0&&<Link className="sw-primary" href="/inventory?mode=review">Open inventory review</Link>}
         <button disabled={busy} className="sw-action" onClick={()=>switchView("walk")}>Back to walk</button>
-        <p className="sw-small">Draft details stay in this tab for up to 8 hours after the last change. Photos and audio aren’t saved to inventory.</p>
+        <p className="sw-small">Unsent text drafts stay in this tab for up to 8 hours. Selected photos go to inventory when submitted. They disappear if you leave or refresh before submitting. Steward does not save audio.</p>
       </section>}
       {view==="find"&&<WalkFind items={items} places={places} buildings={buildings}/>}
     </div>

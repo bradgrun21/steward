@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { navFor, tabOf, quickActions, shortcuts } from "./nav";
+import { navFor, onScreen, tabOf, quickActions, shortcuts } from "./nav";
 
 const labels = (hidden: string[], siteAdmin = false) =>
   navFor({ hidden, siteAdmin }).map((t) => `${t.label}: ${t.screens.map((s) => s.label).join(", ")}`);
@@ -81,4 +81,32 @@ test("shortcuts respect individual screen access even when sibling screens remai
   );
   assert.ok(tabOf(tabs, "/cleaning"));
   assert.ok(tabOf(tabs, "/map"));
+});
+
+test("authorized inventory users can find both pages and add an item directly", () => {
+  const tabs = navFor({ hidden: [], siteAdmin: false, inventory: true });
+  const screens = tabs.flatMap((t) => t.screens);
+  const current = (path: string) => screens.filter((s) => onScreen(path, s)).map((s) => s.label);
+  assert.deepEqual(current("/inventory"), ["Inventory"]);
+  assert.deepEqual(current("/inventory/storage"), ["Storage locations"]);
+  assert.deepEqual(current("/inventory/walk"), ["Inventory"]);
+  const pinned = shortcuts(tabs).flatMap((g) => g.items);
+  assert.deepEqual(pinned.filter((s) => onScreen("/inventory", s)).map((s) => s.label), ["Inventory"]);
+  assert.ok(!pinned.some((s) => onScreen("/inventory/storage", s)));
+  assert.ok(quickActions(tabs, false).some((a) => a.href === "/inventory?mode=teach"));
+});
+
+test("inventory shortcuts stay hidden without verified access, including for site administrators", () => {
+  for (const access of [
+    { hidden: [], siteAdmin: true },
+    { hidden: [], siteAdmin: false, inventory: false },
+    { hidden: ["assets"], siteAdmin: true, inventory: true },
+    { hidden: ["locations"], siteAdmin: false, inventory: true },
+  ]) {
+    const tabs = navFor(access);
+    assert.equal(tabOf(tabs, "/inventory"), null);
+    assert.equal(tabOf(tabs, "/inventory/storage"), null);
+    assert.ok(!quickActions(tabs, true).some((a) => a.href.startsWith("/inventory")));
+    assert.ok(!shortcuts(tabs).some((g) => g.items.some((s) => s.href.startsWith("/inventory"))));
+  }
 });

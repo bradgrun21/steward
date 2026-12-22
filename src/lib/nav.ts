@@ -1,7 +1,7 @@
-export type NavScreen = { href: string; label: string; also?: string[] };
+export type NavScreen = { href: string; label: string; also?: string[]; exact?: boolean };
 export type NavTab = { key: string; label: string; icon: string; href: string; screens: NavScreen[] };
 
-type Who = { hidden: string[]; siteAdmin: boolean };
+type Who = { hidden: string[]; siteAdmin: boolean; inventory?: boolean };
 
 const ALL: {
   key: string;
@@ -29,6 +29,15 @@ const ALL: {
       { href: "/assets", label: "Equipment", needs: ["assets"] },
       { href: "/map", label: "Map", needs: ["map"] },
       { href: "/thermostats", label: "Thermostats", needs: ["thermostats"] },
+    ],
+  },
+  {
+    key: "inventory",
+    label: "Supplies",
+    icon: "inventory",
+    screens: [
+      { href: "/inventory", label: "Inventory", exact: true, also: ["/inventory/walk"] },
+      { href: "/inventory/storage", label: "Storage locations" },
     ],
   },
   {
@@ -73,12 +82,14 @@ const ALL: {
 ];
 
 /** The tabs and screens this person can open. A tab with nothing in it is left out. */
-export function navFor({ hidden, siteAdmin }: Who): NavTab[] {
-  return ALL.map((t) => {
+export function navFor({ hidden, siteAdmin, inventory = false }: Who): NavTab[] {
+  // The signed-in layout verifies pilot membership and building access before opting in.
+  const supplies = inventory && !hidden.includes("assets") && !hidden.includes("locations");
+  return ALL.filter((t) => t.key !== "inventory" || supplies).map((t) => {
     const screens = t.screens
       // a screen shows when at least one of the permissions it needs is switched on
       .filter((s) => (!s.siteAdmin || siteAdmin) && (!s.needs || s.needs.some((n) => !hidden.includes(n))))
-      .map(({ href, label, also }) => ({ href, label, also }));
+      .map(({ href, label, also, exact }) => ({ href, label, also, exact }));
     return { key: t.key, label: t.label, icon: t.icon, href: screens[0]?.href ?? "", screens };
   }).filter((t) => t.screens.length > 0);
 }
@@ -86,7 +97,7 @@ export function navFor({ hidden, siteAdmin }: Who): NavTab[] {
 const under = (path: string, href: string) => path === href || path.startsWith(href + "/");
 
 export const onScreen = (path: string, s: NavScreen) =>
-  under(path, s.href) || (s.also ?? []).some((a) => under(path, a));
+  (s.exact ? path === s.href : under(path, s.href)) || (s.also ?? []).some((a) => under(path, a));
 
 /** The tab the current address belongs to, if any (Messages and Settings belong to none). */
 export function tabOf(tabs: NavTab[], path: string): NavTab | null {
@@ -97,6 +108,7 @@ export function quickActions(tabs: NavTab[], admin: boolean) {
   const visible = new Set(tabs.flatMap((t) => t.screens.map((s) => s.href)));
   return [
     { base: "/work-orders", href: "/work-orders/new", label: "Work order" },
+    { base: "/inventory", href: "/inventory?mode=teach", label: "Inventory item" },
     { base: "/assets", href: "/assets/new", label: "Equipment" },
     { base: "/invoices", href: "/invoices/upload", label: "Upload invoice" },
     { base: "/projects", href: "/projects#new-project", label: "Project" },
@@ -108,7 +120,7 @@ export function shortcuts(tabs: NavTab[]) {
   const screens = new Map(tabs.flatMap((tab) => tab.screens.map((screen) => [screen.href, screen] as const)));
   const pick = (
     href: string,
-    icon: "home" | "work" | "calendar" | "upkeep" | "buildings" | "equipment" | "vendors" | "expenses",
+    icon: "home" | "work" | "calendar" | "upkeep" | "buildings" | "equipment" | "inventory" | "vendors" | "expenses",
     label?: string,
   ) => {
     const screen = screens.get(href);
@@ -129,6 +141,7 @@ export function shortcuts(tabs: NavTab[]) {
       items: [
         ...pick("/locations", "buildings"),
         ...pick("/assets", "equipment"),
+        ...pick("/inventory", "inventory"),
         ...pick("/vendors", "vendors"),
         ...pick("/invoices", "expenses"),
       ],

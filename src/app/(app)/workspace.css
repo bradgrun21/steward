@@ -144,6 +144,10 @@
 }
 .st-directory a:hover, .st-menu > div a:hover { background: var(--color-slate-50); }
 .st-directory a[aria-current], .st-menu > div a[aria-current] { color: var(--color-brand); background: var(--color-brand-soft); }
+.st-supplies { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: .5rem; margin-inline: .55rem; }
+.st-supplies a { min-height: 3rem; gap: .5rem; color: var(--color-brand-dark); font-weight: 600; background: var(--color-brand-soft); line-height: 1.25; }
+.st-supplies a:hover { background: #d8eee5; }
+.st-supplies a[aria-current] { background: var(--color-brand); color: white; }
 .st-search { display: flex; align-items: center; gap: .7rem; padding: 0 .9rem; min-height: 2.8rem; color: var(--color-slate-500); background: white; border: var(--line); border-radius: .6rem; }
 .st-search:focus-within { outline: 2px solid var(--color-brand); }
 .st-search input[type="search"] { width: 100%; color: var(--color-slate-900); height: 2.6rem; outline: none; }

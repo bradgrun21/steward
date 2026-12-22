@@ -1,15 +1,18 @@
 import { z } from "zod";
-import { categories, itemInput, type Building } from "./inventory";
+import { categories, itemInput, spotKey, type Building } from "./inventory";
 
 export const walkFields = z.object({
   name: z.string(), category: z.enum(categories).nullable(), spot: z.string(), notes: z.string(),
   observed: z.string(), building: z.enum(["north", "south", "west", "edinburg"]).nullable(),
 });
 export type Extraction = z.infer<typeof walkFields>;
+const stock = itemInput.pick({ quantity: true, unit: true });
 export const observation = z.object({
   id: z.uuid(), name: z.string().max(120), category: z.union([z.enum(categories), z.literal("")]),
   buildingId: z.union([z.uuid(), z.literal("")]), storageId: z.uuid().nullable(),
   spot: z.string().max(180), observed: z.string().max(70), notes: z.string().max(490),
+  // Explicit stock can use custom units. Older cached walks contain only observed.
+  stock: stock.optional(),
 });
 export type Observation = z.infer<typeof observation>;
 export type Spot = Pick<Observation, "buildingId" | "storageId" | "spot">;
@@ -31,25 +34,69 @@ export function combineDraft(current: Observation, result: Extraction, buildings
   const buildingId = result.building ? building?.id ?? "" : current.buildingId;
   const moved = buildingId !== current.buildingId;
   const spot = result.spot.trim().slice(0, 180) || (moved ? "" : current.spot);
+  const observed = result.observed.trim().slice(0, 70);
   return {
     id: current.id, name: result.name.trim().slice(0, 120), category: result.category ?? "",
     buildingId, storageId: moved || spot !== current.spot ? null : current.storageId,
-    spot, notes: result.notes.trim().slice(0, 490), observed: result.observed.trim().slice(0, 70),
+    spot, notes: result.notes.trim().slice(0, 490), observed,
+    stock: observed === current.observed ? current.stock : undefined,
   };
 }
 
+const counts = ["zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve"];
+
+// Never parse the name or identity notes. A package's capacity, per-box count
+// or printed size is a product attribute, not the quantity in that closet.
+export function observedStock(observed: string) {
+  const match = /^(\d{1,6}|[a-z]+)(?:\s+(rolls?|cases?|packs?|boxes|box|bulbs?|cans?|bottles?|bags?|pieces?|units?|pairs?|chairs?|tables?|batteries|battery|cartons?|pails?|buckets?|tubes?|filters?|items?))?$/i.exec(observed.trim().toLowerCase());
+  if (match) {
+    const quantity = /^\d+$/.test(match[1]) ? Number(match[1]) : counts.indexOf(match[1]);
+    if (quantity >= 0) return { quantity, unit: match[2] ?? "" };
+  }
+  return { quantity: null, unit: "" };
+}
+
+/** A quoted count must come from staff. Never accept a model's inferred
+ * number from a shelf image, pack label, room number or product capacity. */
+export function spokenObservation(raw: string, description: string) {
+  const text = raw.trim().slice(0, 70);
+  if (!text || !description.trim()) return "";
+  const normalize = (s: string) => s.toLowerCase().replace(/\s+/g, " ")
+    .replace(/\b[a-z]+\b/g, word => counts.includes(word) ? String(counts.indexOf(word)) : word);
+  const note = normalize(description);
+  const quote = normalize(text);
+  const at = note.indexOf(quote);
+  if (at < 0) return "";
+  const before = note.slice(0, at);
+  const after = note.slice(at + quote.length);
+  const label = /[\w-]$|\d[.,/]$|\b(?:shelf|room|building|aisle|bin|about|around|roughly|approximately) $/;
+  const size = /^[\w/-]|^[.,]\d|^ (?:ct|count|pack|gal|gallons?|oz|ml|liters?|inch|inches)\b/;
+  const perPackage = /^(?: [a-z]+)? (?:per|each|in (?:a|each|every))\b/;
+  if (label.test(before) || size.test(after) || perPackage.test(after)) return "";
+  return text;
+}
+
+export function draftCategory(name: string, category: Extraction["category"]) {
+  return /\b(?:(?:trash|garbage|waste|kitchen)(?: can)? (?:bags?|liners?)|can liners?)\b/i.test(name)
+    ? "Cleaning" : category;
+}
+
+export function stockDetails({observed, notes, stock}: Pick<Observation, "observed" | "notes" | "stock">) {
+  const count = stock ?? observedStock(observed);
+  const original = count.quantity == null && observed.trim() ? "Observed during scan — " + observed.trim() : "";
+  return { ...count, notes: [original, notes.trim()].filter(Boolean).join("\n") };
+}
+
 export function submission(row: Observation) {
-  const notes = [row.observed.trim() && "Reported count: " + row.observed.trim(), row.notes.trim()].filter(Boolean).join("\n");
   const { id, name, category, buildingId, storageId, spot } = row;
-  return { id, name, category, buildingId, storageId, spot, notes, replaces: null };
+  return { id, name, category, buildingId, storageId, spot, ...stockDetails(row), replaces: null };
 }
 export function ready(row: Observation) {
   return itemInput.safeParse(submission(row)).success;
 }
-export function sameItem(a: Pick<Observation, "name" | "buildingId" | "storageId" | "spot">, b: Observation) {
+export function sameItem(a: Spot & { name: string; extraStock?: Spot[] }, b: Observation) {
   const key = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
-  return a.buildingId === b.buildingId && a.storageId === b.storageId && key(a.name) === key(b.name)
-    && key(a.spot) === key(b.spot);
+  return key(a.name) === key(b.name) && [a, ...(a.extraStock ?? [])].some(spot => spotKey(spot) === spotKey(b));
 }
 export const walkCache = z.object({
   time: z.number(), rows: z.array(observation).max(30), current: observation.nullable(),
@@ -58,15 +105,15 @@ export const walkCache = z.object({
 
 // A short spoken correction should not require an extra AI request. Only
 // handle clear counts here. Leave product sizes and compound notes to AI.
-const counts = ["zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve"];
 export function correctedCount(text:string, original:string) {
-  const match = /^(?:actually |make (?:it|that) |there are |i see |change (?:the )?count to )?(\d{1,4}|[a-z]+)(?: (rolls?|cases?|packs?|boxes|box|bulbs?|cans?|bottles?|bags?|pieces?|units?|pairs?|chairs?|tables?))?$/i.exec(text.trim().toLowerCase().replace(/[,!?.]/g,""));
-  if (!match) return null;
-  const n = /^\d+$/.test(match[1]) ? Number(match[1]) : counts.indexOf(match[1]);
-  if (n < 0) return null;
-  const unit = match[2] || /\b(rolls?|cases?|packs?|boxes|box|bulbs?|cans?|bottles?|bags?|pieces?|units?|pairs?|chairs?|tables?)\b/i.exec(original)?.[1]?.toLowerCase();
+  const correction = text.trim().toLowerCase().replace(/[.!?]+$/, "")
+    .replace(/^(?:actually|make (?:it|that)|there are|i see|change (?:the )?count to),?\s+/, "");
+  const { quantity: n, unit: correctedUnit } = observedStock(correction);
+  if (n === null) return null;
+  const unit = correctedUnit || observedStock(original).unit;
   if (!unit && !original) return null;
   if (!unit) return String(n);
+  if (unit === "battery" || unit === "batteries") return n + (n === 1 ? " battery" : " batteries");
   const singular = unit === "boxes" ? "box" : unit.replace(/s$/,"");
   return n + " " + (n===1 ? singular : singular==="box" ? "boxes" : singular+"s");
 }

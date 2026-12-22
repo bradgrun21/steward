@@ -34,10 +34,11 @@ test("Ask Steward finds approved storage and supplies in the correct room and ke
       { ...place, id: empty, name: "AV rack", normalized: "av rack" },
       { ...place, locationId: other, name: "Hidden rack", normalized: "hidden rack" },
     ]);
+    const aaId = randomUUID();
     const record = { orgId, proposedBy: userId, state: "approved" as const, reviewedBy: userId,
       buildingId: root, storageId: cabinet, category: "Batteries", spot: "Shelf 2" };
     await db.insert(schema.inventoryEntries).values([
-      { ...record, name: "AA batteries" }, { ...record, name: "AAA batteries" },
+      { ...record, id: aaId, name: "AA batteries" }, { ...record, name: "AAA batteries" },
       { ...record, name: "AA batteries", storageId: pending },
       { ...record, name: "AA batteries", state: "pending", reviewedBy: null },
       { ...record, name: "Jumbo toilet tissue", category: "Cleaning", storageId: null, spot: "Hall" },
@@ -48,7 +49,7 @@ test("Ask Steward finds approved storage and supplies in the correct room and ke
     assert.deepEqual(directory.find(p => p.id === empty)?.contents, []);
     const ask = (path: string, text = "") => searchRecords(db, null, scope, text, path);
     assert.deepEqual(await ask("", "Where are the AA batteries?"), [{
-      title: "AA batteries", source: "Approved inventory", detail: "Mission · South · Auditorium · Sound cabinet · Shelf 2",
+      title: "AA batteries", source: "Approved inventory", href: "/inventory?item=" + aaId, detail: "Mission · South · Auditorium · Sound cabinet · Shelf 2",
     }]);
     assert.deepEqual(await ask("", "rack"), [{
       title: "AV rack", source: "Storage location", detail: "Mission · South · Auditorium", href: "/inventory?storage=" + empty,

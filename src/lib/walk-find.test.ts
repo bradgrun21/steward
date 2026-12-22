@@ -6,7 +6,8 @@ import type { Item } from "./inventory";
 const south = { id: "south", campus: "Mission Campus", name: "South Building" };
 const storage = { id: "rack", name: "Rack A", room: "Office", label: "Office · Rack A",
   approved: true, buildingId: south.id, locationId: "office" };
-const paper: Item = { id: "paper", name: "Jumbo toilet tissue", buildingId: south.id,
+const paper: Item = { quantity: null, unit: "", purchaseUrls: [], hasPhoto: false, restricted: false,
+  usedIn: [], extraStock: [], revision: 0, id: "paper", name: "Jumbo toilet tissue", buildingId: south.id,
   storageId: storage.id, spot: "Shelf 1", notes: "", state: "approved", category: "Cleaning", replaces: null };
 
 test("staff supply search returns only approved items with valid permitted locations", () => {

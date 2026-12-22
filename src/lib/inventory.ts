@@ -1,16 +1,59 @@
 import { z } from "zod";
 
 export const categories = ["Lighting", "Cleaning", "Paint", "Furniture", "Tables", "Chairs", "Audio", "Batteries", "Tools"] as const;
-export const itemInput = z.object({
-  name: z.string().trim().min(1).max(120),
+export const MAX_COUNT = 999999;
+export const purchaseLink = z.string().trim().max(2048).refine(raw => {
+  if (!/^https?:\/\//i.test(raw) || /[\s\\]/.test(raw)) return false;
+  try {
+    const url = new URL(raw);
+    return !!url.hostname && !url.username && !url.password;
+  } catch { return false; }
+}, "Enter a product link starting with https://");
+
+export const storageInput = z.object({
+  buildingId: z.uuid(),
   storageId: z.uuid().nullable().default(null),
   spot: z.string().trim().min(1).max(180),
+  quantity: z.number().int().min(0).max(MAX_COUNT).nullable().default(null),
+});
+export const itemInput = storageInput.extend({
+  name: z.string().trim().min(1).max(120),
   category: z.enum(categories),
   notes: z.string().trim().max(600),
-  buildingId: z.uuid(),
+  unit: z.string().trim().max(24).default(""),
+  purchaseUrls: z.array(purchaseLink).max(8).default([]),
   replaces: z.uuid().nullable(),
 });
-export type Item = Omit<z.infer<typeof itemInput>, "category"> & { id: string; state: string; category: string };
+export const detailsInput = itemInput.extend({
+  extraStock: z.array(storageInput).max(49).default([]),
+  usedIn: z.array(z.uuid()).max(500).default([]),
+  revision: z.number().int().nonnegative().default(0),
+});
+export type Stock = z.infer<typeof storageInput>;
+export type Item = Omit<z.infer<typeof detailsInput>, "category"> & {
+  id: string; state: string; category: string; hasPhoto: boolean; restricted: boolean;
+};
+
+export function stockRows(item: Stock & { extraStock: Stock[] }): Stock[] {
+  const { buildingId, storageId, spot, quantity } = item;
+  return [{ buildingId, storageId, spot, quantity }, ...item.extraStock];
+}
+
+export function countLabel(quantity: number | null, unit: string) {
+  return quantity === null ? "Not counted" : [quantity.toLocaleString("en-US"), unit].filter(Boolean).join(" ");
+}
+
+export function stockSummary(item: Stock & { extraStock: Stock[]; unit: string }) {
+  const rows = stockRows(item);
+  const known = rows.filter(row => row.quantity !== null);
+  if (!known.length) return "Not counted";
+  const total = known.reduce((sum, row) => sum + (row.quantity ?? 0), 0);
+  return countLabel(total, item.unit) + (known.length < rows.length ? " counted" : "");
+}
+
+export function spotKey(row: Pick<Stock, "buildingId" | "storageId" | "spot">) {
+  return [row.buildingId, row.storageId || "", row.spot.trim().replace(/\s+/g," ").toLowerCase()].join("|");
+}
 export type Building = { id: string; campus: string; name: string };
 
 const sites = [

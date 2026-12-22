@@ -31,7 +31,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       .from(smsMessages)
       .where(and(eq(smsMessages.orgId, org.id), eq(smsMessages.direction, "in"), isNull(smsMessages.readAt)));
   }
-  const tabs = navFor({ hidden, siteAdmin });
+  const tabs = navFor({ hidden, siteAdmin, inventory: !!inventory });
   const links = [
     ...(admin ? [{ href: "/reports/monthly", label: "Monthly report" }] : []),
     { href: "/settings", label: admin ? "Settings and team" : "Settings" },

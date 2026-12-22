@@ -1208,7 +1208,8 @@ export const storagePlaces = pgTable("storage_places", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [uniqueIndex("storage_location_name_idx").on(t.orgId, t.locationId, t.normalized)]);
 
-// Basic supplies directory. Proposed replacements stay separate until approved.
+// One product, with its original storage spot and optional additional spots.
+// Proposals stay separate until approved against the original revision.
 export const inventoryEntries = pgTable("inventory_entries", {
   id: uuid("id").primaryKey().defaultRandom(),
   orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
@@ -1217,6 +1218,11 @@ export const inventoryEntries = pgTable("inventory_entries", {
   name: text("name").notNull(),
   storageId: uuid("storage_id").references(() => storagePlaces.id, { onDelete: "restrict" }),
   spot: text("spot").notNull(),
+  quantity: integer("quantity"),
+  unit: text("unit").notNull().default(""),
+  purchaseUrls: jsonb("purchase_urls").$type<string[]>().notNull().default([]),
+  photo: text("photo"),
+  revision: integer("revision").notNull().default(0),
   notes: text("notes").notNull().default(""),
   state: text("state", { enum: ["pending", "approved", "rejected", "archived"] }).notNull().default("pending"),
   replaces: uuid("replaces"),
@@ -1224,7 +1230,30 @@ export const inventoryEntries = pgTable("inventory_entries", {
   reviewedBy: uuid("reviewed_by"),
   reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [index("inventory_scope_idx").on(t.orgId, t.buildingId, t.state)]);
+}, (t) => [
+  index("inventory_scope_idx").on(t.orgId, t.buildingId, t.state),
+  check("inventory_count_range", sql`${t.quantity} BETWEEN 0 AND 999999`),
+]);
+
+export const inventoryStock = pgTable("inventory_stock", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  itemId: uuid("item_id").notNull().references(() => inventoryEntries.id, { onDelete: "cascade" }),
+  position: integer("position").notNull(),
+  buildingId: uuid("building_id").notNull().references(() => locations.id, { onDelete: "restrict" }),
+  storageId: uuid("storage_id").references(() => storagePlaces.id, { onDelete: "restrict" }),
+  spot: text("spot").notNull(),
+  quantity: integer("quantity"),
+}, t => [
+  uniqueIndex("inventory_stock_item_idx").on(t.orgId, t.itemId, t.position),
+  check("stock_count_range", sql`${t.quantity} BETWEEN 0 AND 999999`),
+]);
+
+// A room can use supplies from a different building. Usage never adds to stock.
+export const inventoryUses = pgTable("inventory_uses", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  itemId: uuid("item_id").notNull().references(() => inventoryEntries.id, { onDelete: "cascade" }),
+  locationId: uuid("location_id").notNull().references(() => locations.id, { onDelete: "cascade" }),
+}, t => [uniqueIndex("inventory_uses_idx").on(t.orgId, t.itemId, t.locationId)]);
 
 // Retain migration 0052 and its data for backups. No active feature reads or writes these drafts.
 export const facilityGuides = pgTable("facility_guides", {

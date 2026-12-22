@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { categories, type Building } from "@/lib/inventory";
 import type { StoragePlace } from "@/lib/inventory-data";
-import type { Observation } from "@/lib/supply-walk";
+import { stockDetails, type Observation } from "@/lib/supply-walk";
 
 const symbols = {
   camera: "M8 6l2-3h4l2 3h4q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V8q0-2 2-2z M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
@@ -44,6 +44,7 @@ export function WalkEditor({ value, buildings, places, save, close, locationOnly
   const dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{const el=dialog.current!; el.showModal();return ()=>el.close()},[]);
   const [building,setBuilding]=useState(value.buildingId);
+  const {quantity, unit}=stockDetails(value);
   const list=places.filter(p=>p.buildingId===building);
   return <dialog ref={dialog} onCancel={close} className="sw-dialog" aria-labelledby="walk-edit-title">
     <form className="sw-form" onSubmit={e=>{
@@ -57,7 +58,10 @@ export function WalkEditor({ value, buildings, places, save, close, locationOnly
         next.name=String(data.get("name")).trim();
         next.category=String(data.get("category")) as Observation["category"];
         next.notes=String(data.get("notes")).trim();
-        next.observed=String(data.get("observed")).trim();
+        const count = String(data.get("quantity")).trim();
+        const unit = String(data.get("unit")).trim();
+        next.stock = {quantity: count ? Number(count) : null, unit};
+        next.observed = count ? [count, unit].filter(Boolean).join(" ") : quantity === null ? value.observed : "";
       }
       save(next);
     }}>
@@ -65,10 +69,13 @@ export function WalkEditor({ value, buildings, places, save, close, locationOnly
         <button type="button" className="sw-icon" aria-label="Cancel" onClick={close}><Glyph name="close"/></button></div>
       {!locationOnly&&<>
         <label>Item<input required name="name" maxLength={120} defaultValue={value.name}/></label>
+        <label>Category<select required name="category" defaultValue={value.category}><option value="">Select…</option>{categories.map(c=><option key={c}>{c}</option>)}</select></label>
         <div className="sw-pair">
-          <label>Category<select required name="category" defaultValue={value.category}><option value="">Select…</option>{categories.map(c=><option key={c}>{c}</option>)}</select></label>
-          <label>Count seen<input name="observed" defaultValue={value.observed} maxLength={70} placeholder="e.g. 5 rolls"/></label>
+          <label>Quantity on hand<input name="quantity" inputMode="numeric" pattern="[0-9]{1,6}" maxLength={6}
+            title="Use a whole number from 0 to 999999." defaultValue={quantity ?? ""} placeholder="Unknown"/></label>
+          <label>Unit<input name="unit" maxLength={24} defaultValue={unit} placeholder="e.g. boxes"/></label>
         </div>
+        {quantity === null && value.observed && <p className="sw-small">Observed “{value.observed}”. Enter the exact count above or keep this in notes.</p>}
       </>}
       <label>Building<select required name="buildingId" defaultValue={value.buildingId} onChange={e=>{
         const f=e.currentTarget.form!;

@@ -7,7 +7,7 @@ import { requireSession, requireTab } from "@/lib/auth";
 import type { ActionState } from "@/lib/form";
 import { saveStoragePin } from "@/lib/storage-pins";
 import { inventoryScope } from "@/lib/inventory";
-import { propose, review, verifiedInventory, suggestPlace, decidePlace } from "@/lib/inventory-data";
+import { propose, saveInventory, review, verifiedInventory, suggestPlace, decidePlace } from "@/lib/inventory-data";
 
 async function access() {
   const gate = inventoryScope(await requireSession());
@@ -16,6 +16,25 @@ async function access() {
   const scope = await verifiedInventory(db, gate);
   if (!scope) throw new Error("Inventory unavailable");
   return { db, scope };
+}
+
+function refreshInventory() {
+  revalidatePath("/locations/[id]", "page");
+  revalidatePath("/inventory/storage");
+  revalidatePath("/inventory/walk");
+  revalidatePath("/inventory");
+}
+
+export async function saveItemDetails(data: FormData) {
+  const { db, scope } = await access();
+  const photo = data.get("photo");
+  let input: unknown;
+  try { input = JSON.parse(String(data.get("item"))); }
+  catch { return { ok: false as const, error: "Check the item fields." }; }
+  const result = await saveInventory(db, scope, input, data.get("publish") === "1",
+    photo instanceof File ? photo : undefined, data.get("removePhoto") === "1");
+  refreshInventory();
+  return result;
 }
 
 export async function submitItem(input: unknown) {
@@ -29,11 +48,7 @@ export async function decideItem(id: string, decision: string) {
   const { db, scope } = await access();
   if (!z.uuid().safeParse(id)) return false;
   const ok = await review(db, scope, id, decision);
-  if (ok) {
-    revalidatePath("/locations/[id]", "page");
-    revalidatePath("/inventory/storage");
-  }
-  revalidatePath("/inventory");
+  refreshInventory();
   return ok;
 }
 

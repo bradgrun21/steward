@@ -379,6 +379,13 @@
       "when": 1797912176011,
       "tag": "0053_walkthrough_drafts_storage_pins",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1797951029572,
+      "tag": "0054_inventory_counts_photos_usage",
+      "breakpoints": true
     }
   ]
 }

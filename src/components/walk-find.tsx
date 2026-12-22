@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { Building, Item } from "@/lib/inventory";
 import type { StoragePlace } from "@/lib/inventory-data";
@@ -77,8 +78,9 @@ export function WalkFind({ items, buildings, places }: Props) {
         </div>}
         <p role="status" className="text-sm text-slate-600">{!results.length ? "No approved match. Try fewer words or a different name."
           : results.length + " approved " + (results.length === 1 ? "match" : "matches")}</p>
-        {results.map(s => <article key={s.id} className="space-y-2 rounded-2xl border border-emerald-900/10 bg-white p-4 wrap-anywhere">
-          <h3 className="text-lg font-semibold">{s.name}</h3>
+        {results.map((s,i) => <article key={s.id + "-" + i} className="space-y-2 rounded-2xl border border-emerald-900/10 bg-white p-4 wrap-anywhere">
+          <h3 className="text-lg font-semibold"><Link className="underline underline-offset-4" href={"/inventory?item="+s.id}>{s.name}</Link></h3>
+          {s.quantity && <p className="text-sm font-medium">{s.quantity} on hand</p>}
           <p className="text-sm text-slate-600">{s.building.campus} · {s.building.name}</p>
           <p className="rounded-xl bg-emerald-50 p-3 font-semibold text-brand">{s.directions}</p>
           {voice.canSpeak && !voice.muted && <button type="button" className={chip} onClick={() => { voice.stop(); voice.speak(directionsFor(s)); }}>

@@ -1,12 +1,28 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useTransition, type ReactNode } from "react";
+import { useState, useTransition } from "react";
 import { renameAsset } from "@/app/actions/assets";
 import { inputClass } from "./ui";
+import { Icon, type IconName } from "./icon";
 
-/** One line of the Assets list, with a pencil to change the name on the spot. */
-export function AssetRow({ id, name, sub, right, photo }: { photo?: string|null; id: string; name: string; sub: string; right: ReactNode }) {
+function categoryIcon(category: string): IconName {
+  if (/hvac|air cond|cooling|refrigerat/i.test(category)) return "hvac";
+  if (/plumbing|water|shutoff/i.test(category)) return "water";
+  if (/audio|video/i.test(category)) return "mic";
+  if (/electrical|lighting|generator/i.test(category)) return "power";
+  if (/fire|safety|security/i.test(category)) return "safety";
+  if (/ground|landscap/i.test(category)) return "grounds";
+  if (/roof/i.test(category)) return "home";
+  return "equipment";
+}
+
+type Equipment = {
+  id: string; name: string; category: string; location: string;
+  photo: string | null; code: string; description: string; retired: boolean; renaming: boolean;
+};
+
+export function AssetRow({ id, name, category, location, photo, code, description, retired, renaming }: Equipment) {
   const [editing, setEditing] = useState(false);
   const [shown, setShown] = useState(name);
   const [draft, setDraft] = useState(name);
@@ -28,7 +44,7 @@ export function AssetRow({ id, name, sub, right, photo }: { photo?: string|null;
     });
   }
 
-  if (editing) {
+  if (renaming && editing) {
     return (
       <form
         data-asset-rename={shown}
@@ -60,35 +76,36 @@ export function AssetRow({ id, name, sub, right, photo }: { photo?: string|null;
     );
   }
   return (
-    <div className="flex items-center gap-1 hover:bg-slate-50">
-      <Link href={`/assets/${id}`} data-asset={shown} className="flex min-w-0 flex-1 items-center justify-between gap-3 py-3 pl-4 pr-1">
+    <div className="flex items-center hover:bg-slate-50">
+      <Link href={`/assets/${id}`} data-equipment={shown}
+        className="flex min-w-0 flex-1 items-center gap-3 p-3.5 sm:gap-4 sm:px-5">
         {photo ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={`/files/${photo}`} alt="" loading="lazy" className="size-12 shrink-0 rounded-xl object-cover"/>
-        ) : <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-xl bg-brand-soft font-semibold text-brand">{shown.slice(0,2).toUpperCase()}</span>}
-        <div className="min-w-0 flex-1">
-          <p className="break-words font-semibold text-slate-900">{shown}</p>
-          <p className="break-words text-sm text-slate-500 sm:truncate">{sub}</p>
-        </div>
-        <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row">{right}</div>
+          <img src={`/files/${photo}`} alt="" loading="lazy" className="size-11 shrink-0 rounded-xl object-cover sm:size-12" />
+        ) : (
+          <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand sm:size-12">
+            <Icon name={categoryIcon(category)} className="size-6" />
+          </span>
+        )}
+        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+          <span className="block font-semibold leading-snug tracking-tight text-slate-900">
+            {shown}
+            {retired && <span className="ml-2 inline-block rounded-md bg-slate-100 px-1.5 py-0.5 align-middle text-xs font-medium text-slate-600">Retired</span>}
+          </span>
+          <span className="mt-1 block text-sm leading-snug text-slate-700">{location}</span>
+          <span className="mt-1 block text-xs leading-snug text-slate-500">
+            {description && <>{description} · </>}<span className="tracking-wide">{code}</span>
+          </span>
+        </span>
+        {!renaming && <Icon name="down" className="size-4 -rotate-90 text-slate-400" />}
       </Link>
-      <button
-        type="button"
-        data-rename
-        onClick={() => {
-          setDraft(shown);
-          setError(null);
-          setEditing(true);
-        }}
-        aria-label={`Rename ${shown}`}
-        title="Rename"
-        className="mr-1 grid size-11 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-slate-200 hover:text-slate-700"
-      >
-        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-          <path d="M4 20h4L19 9l-4-4L4 16v4z" strokeLinejoin="round" />
-          <path d="M13.5 6.5l4 4" />
-        </svg>
-      </button>
+      {renaming && (
+        <button type="button" data-rename aria-label={`Rename ${shown}`}
+          onClick={() => { setDraft(shown); setError(null); setEditing(true); }}
+          className="mr-2 rounded-lg px-3 py-3 text-sm font-semibold text-brand hover:bg-brand-soft">
+          Rename
+        </button>
+      )}
     </div>
   );
 }

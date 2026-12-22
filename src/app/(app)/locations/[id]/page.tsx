@@ -1,6 +1,6 @@
 import { StoragePanel } from "@/components/storage-panel";
 import { storageMapData } from "@/lib/storage-pins";
-import { inventoryScope } from "@/lib/inventory";
+import { inventoryScope, stockSummary } from "@/lib/inventory";
 import { listItems, storageContents, storageList, verifiedInventory } from "@/lib/inventory-data";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -42,6 +42,8 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
   const [places, supplies, storageMap] = inventory && scoped
     ? await Promise.all([storageList(db, inventory), listItems(db, inventory), storageMapData(db, inventory, hidden)]) : [[], [], null];
   const storage = storageContents(places.filter(p => ids.includes(p.locationId)), supplies);
+  // A supply can serve this room even when all of its stock lives elsewhere.
+  const usedHere = supplies.filter((item) => item.state === "approved" && item.usedIn.includes(here.id));
   const [notes, units, stats] = await Promise.all([
     notesAt(org.id, ids),
     db
@@ -106,6 +108,23 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-6 lg:col-span-2">
           {inventory && scoped && <StoragePanel key={id} locationId={id} mapData={storageMap} places={storage} reviewer={inventory.reviewer} />}
+          {inventory && scoped && usedHere.length > 0 && (
+            <Card className="p-4">
+              <h2 className="font-semibold">Supplies used here · {usedHere.length}</h2>
+              <p className="mt-1 text-sm text-slate-600">On hand across your storage locations</p>
+              <ul className="mt-2 divide-y divide-slate-100">
+                {usedHere.map((item) => (
+                  <li key={item.id}>
+                    <Link href={`/inventory?item=${item.id}`} prefetch={false}
+                      className="flex min-h-11 items-center justify-between gap-3 py-2 text-sm">
+                      <span className="min-w-0 break-words font-semibold text-brand underline underline-offset-2">{item.name}</span>
+                      <span className="max-w-[45%] shrink-0 break-words text-right tabular-nums text-slate-600">{stockSummary(item)}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
           {CAPTURE_KINDS.filter((k) => k.home === "location").map((kind) => {
             const list = notes.filter((n) => n.kind === kind.id);
             return (

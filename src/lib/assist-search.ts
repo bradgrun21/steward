@@ -39,8 +39,7 @@ export async function searchRecords(db: DB, equipment: ReturnType<typeof pilotSc
     const places = storage.filter(p => p.approved && (!context?.location ||
       p.locationId === context.location || p.buildingId === context.location));
     const localStorageIds = new Set(places.map(p => p.id));
-    const scopedItems = items.filter(i => !context?.location || i.buildingId === context.location ||
-      (i.storageId && localStorageIds.has(i.storageId)));
+    const used = new Set(items.filter(i => context?.location && i.usedIn.includes(context.location)).map(i => i.id));
     for (const p of places) {
       const building = supplies.buildings.find(b => b.id === p.buildingId)!;
       const detail = [building.campus, building.name, p.room].filter(Boolean).join(" · ");
@@ -48,10 +47,12 @@ export async function searchRecords(db: DB, equipment: ReturnType<typeof pilotSc
         results.push({ title: p.name, detail, source: "Storage location", href: "/inventory?storage=" + p.id });
       }
     }
-    for (const item of walkSupplies(scopedItems, supplies.buildings, places)) {
+    for (const item of walkSupplies(items, supplies.buildings, storage)) {
+      if (context?.location && !used.has(item.id) && item.building.id !== context.location &&
+        !(item.storageId && localStorageIds.has(item.storageId))) continue;
       if (!query || include(item.terms)) {
-        const detail = [item.building.campus, item.building.name, item.directions].filter(Boolean).join(" · ");
-        results.push({ title: item.name, detail, source: "Approved inventory" });
+        const detail = [item.building.campus, item.building.name, item.directions, item.quantity].filter(Boolean).join(" · ");
+        results.push({ title: item.name, detail, source: "Approved inventory", href: "/inventory?item="+item.id });
       }
     }
   }

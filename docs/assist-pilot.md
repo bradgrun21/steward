@@ -6,7 +6,7 @@ work order. Start with one room, one shelf and one staff tester.
 
 ## Storage locations
 
-Open Assist → Storage locations. Select a building and a room, or choose
+Open More → Storage locations. Select a building and a room, or choose
 Building-wide for a shared area. Submit a named cabinet, closet or rack.
 The same form appears under Storage locations on a building or room page.
 Reviewers approve or reject suggestions. Rejection removes a pending suggestion.
@@ -26,23 +26,38 @@ Test with a second staff member who has Map and Inventory access.
 
 ## Inventory
 
-Use Scan here from a storage location or open Assist → Inventory → Supply walk.
+Open More → Inventory or choose Inventory from the desktop navigation.
+Tap any row to see the product photo, on-hand totals, counts at each spot,
+purchase links and the rooms that use the item. Tap Set count or Edit count
+to enter an exact count or adjust with − and +. Zero means out of stock.
+An uncounted spot stays blank and makes the total partial.
+
+Edit item lets a reviewer change the name, category, photo, shared counting
+unit, purchase links and notes. Use Add storage spot for stock kept in a
+second closet, then enter the quantity stored there. Use Link locations
+for rooms or buildings where the product is used. These appear on the
+location page and do not increase the total. Open a storage pin or filter
+by building to check only the quantity stored at that location.
+
+Reviewers can save edits directly or Save & approve a new item. Other staff
+use Submit for review. A suggestion stays separate until approved. Recheck
+the latest record if an older suggestion conflicts with a more recent edit.
+
+Use Scan here from a storage location or open More → Inventory → Supply walk.
 Use Add manually for a manual draft. For a scan, open the camera, then tap
 Scan or Talk & scan. One compressed still and the optional transcript go to
-the draft service. The device may use a speech service. Steward does not save
-the supply photo or audio. Keep people and private information out of frame.
-Steward saves walkthrough photos with the finding.
+the draft service. The device may use a speech service. Select Save item
+photo to keep a compressed image after submission. Unchecked images are
+not saved. Only text drafts survive a refresh before submission. Steward
+does not store the audio. Keep people and private information out of frame.
 
 Check the proposed size, category, building and shelf. Use Edit to correct
 any field. If spoken directions change within the same building, confirm
 the original cabinet with Keep in when appropriate. Add to walk queues one
 draft. Review and send up to 30 items for approval. Text drafts can recover
 in the same tab for eight hours since the last edit, scoped to the user and
-organization. Counts are observations saved in notes.
-
-Inventory → Review is the approval queue. Inventory → Add item supports
-single submissions. Suggest change can link older manual entries to a new
-storage location. The current record remains available until approval.
+organization. Check that package sizes are separate from the on-hand count.
+Inventory → Review is the approval queue when suggestions are pending.
 
 On an iPhone, check camera denial, manual entry, voice correction, reload
 before submission and two items in one spot. Try finding AA batteries among
@@ -103,6 +118,6 @@ a switched organization. Confirm signed-out equipment QR reporting still works.
 - STEWARD_TEACH_ENABLED=true and ANTHROPIC_API_KEY enable paid inventory and
   walkthrough drafting for eligible pilot users. The per-process limit of six requests per minute per user/IP
   does not cap spend. Leave these off for the first manual test.
-- Keep applied migrations and backup schemas intact. Migration 0053 adds
-  storage pins and walkthrough draft fields at database startup. The pilot
-  reuses the existing provider credentials.
+- Keep applied migrations and backup schemas intact. Migration 0054 adds
+  optional counts, purchasing, photos, additional storage and usage links
+  at database startup. Existing items start uncounted.

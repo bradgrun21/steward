@@ -32,6 +32,7 @@ export function Navigation({ tabs, admin, account }: { tabs: NavTab[]; admin: bo
   const actions = quickActions(tabs, admin);
   const screens = (...groups: string[]) => tabs.filter((t) => groups.includes(t.key)).flatMap((t) => t.screens);
   const sections = [
+    { label: "Supplies", items: screens("inventory"), featured: true },
     { label: "Field work", items: screens("home", "work", "upkeep") },
     { label: "Facilities", items: screens("buildings", "vendors") },
     { label: "Expenses and planning", items: screens("expenses", "planning") },
@@ -61,7 +62,7 @@ export function Navigation({ tabs, admin, account }: { tabs: NavTab[]; admin: bo
           ? `${g.label} ${s.label} ${s.href} ${pinned.find((p) => p.href === s.href)?.label ?? ""}`
               .toLowerCase()
               .includes(term)
-          : additional(s, small),
+          : g.featured || additional(s, small),
       ),
     }))
     .filter((g) => g.items.length > 0);
@@ -120,6 +121,8 @@ export function Navigation({ tabs, admin, account }: { tabs: NavTab[]; admin: bo
   }
   const destination = (s: NavScreen) => (
     <Link key={s.href} href={s.href} onClick={close} aria-current={current(s) ? "page" : undefined}>
+      {s.href === "/inventory" && <Icon name="inventory" />}
+      {s.href === "/inventory/storage" && <Icon name="buildings" />}
       {s.label}
     </Link>
   );
@@ -191,8 +194,8 @@ export function Navigation({ tabs, admin, account }: { tabs: NavTab[]; admin: bo
           </label>
           <div className="st-tool-groups">
             {matched.map((g) => (
-              <div key={g.label}>
-                <h3>{g.label}</h3>
+              <div key={g.label} className={g.featured ? "st-supplies" : undefined}>
+                <h3 className={g.featured ? "sr-only" : undefined}>{g.label}</h3>
                 {g.items.map(destination)}
               </div>
             ))}
