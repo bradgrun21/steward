@@ -5,7 +5,7 @@ import { pilotScope } from "@/lib/assist-pilot";
 import { pilotEquipment } from "@/lib/assist-equipment";
 import { requireSession } from "@/lib/auth";
 
-export const metadata = { title: "Assist pilot" };
+export const metadata = { title: "Equipment lookup" };
 
 export default async function AssistPage({ searchParams }: {
   searchParams: Promise<{ q?: string | string[] }>;
@@ -19,7 +19,7 @@ export default async function AssistPage({ searchParams }: {
     Object.values(item).join(" ").toLowerCase().includes(query.toLowerCase()));
   return (
     <>
-      <PageHeader title="Assist pilot" back={{ href: "/assets", label: "Equipment" }}
+      <PageHeader title="Equipment lookup" back={{ href: "/assets", label: "Equipment" }}
         subtitle={equipment[0]?.building ?? "Equipment lookup"} />
       <form key={query} className="mb-4 flex gap-2" role="search">
         <input name="q" maxLength={100} defaultValue={query} aria-label="Find equipment"

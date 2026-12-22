@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { APP_NAME } from "@/lib/constants";
-import { quickActions, onScreen, shortcuts, type NavScreen, type NavTab } from "@/lib/nav";
+import { quickActions, onScreen, mobileShortcuts, shortcuts, type NavScreen, type NavTab } from "@/lib/nav";
 import { Icon } from "./icon";
 
 export function Logo() {
@@ -28,7 +28,7 @@ export function Navigation({ tabs, admin, account }: { tabs: NavTab[]; admin: bo
   const searchInput = useRef<HTMLInputElement>(null);
   const primary = shortcuts(tabs);
   const pinned = primary.flatMap((g) => g.items);
-  const mobile = pinned.filter((s) => ["/dashboard", "/work-orders", "/upkeep"].includes(s.href));
+  const mobile = mobileShortcuts(tabs);
   const actions = quickActions(tabs, admin);
   const screens = (...groups: string[]) => tabs.filter((t) => groups.includes(t.key)).flatMap((t) => t.screens);
   const sections = [
@@ -148,7 +148,7 @@ export function Navigation({ tabs, admin, account }: { tabs: NavTab[]; admin: bo
         </Link>
       </aside>
       <nav className="no-print st-dock" aria-label="Main">
-        {mobile.filter((s) => s.href !== "/upkeep").map((s) => item(s, true))}
+        {mobile.filter((s) => s.href === "/dashboard" || s.href === "/work-orders").map((s) => item(s, true))}
         {actions.length > 0 && (
           <button type="button" aria-label="Create" aria-haspopup="dialog" onClick={() => create.current?.showModal()}>
             <span className="st-create">
@@ -156,7 +156,7 @@ export function Navigation({ tabs, admin, account }: { tabs: NavTab[]; admin: bo
             </span>
           </button>
         )}
-        {mobile.filter((s) => s.href === "/upkeep").map((s) => item(s, true))}
+        {mobile.filter((s) => s.href === "/upkeep" || s.href === "/inventory").map((s) => item(s, true))}
         {more(true)}
       </nav>
       <dialog
@@ -219,44 +219,6 @@ export function Navigation({ tabs, admin, account }: { tabs: NavTab[]; admin: bo
             </button>
           </div>
           {actions.map(destination)}
-        </div>
-      </dialog>
-    </>
-  );
-}
-
-export function AskDialog({ children }: { children: React.ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  return (
-    <>
-      <button
-        type="button"
-        className="st-ask"
-        aria-label="Ask Steward"
-        aria-haspopup="dialog"
-        onClick={() => ref.current?.showModal()}
-      >
-        <Icon name="chat" />
-        <span className="hidden sm:inline">Ask Steward</span>
-      </button>
-      <dialog
-        className="st-dialog"
-        aria-label="Ask Steward"
-        ref={ref}
-        onClick={(e) => {
-          if (e.target === ref.current || (e.target as Element).closest("a")) ref.current?.close();
-        }}
-      >
-        <div className="relative">
-          <button
-            type="button"
-            aria-label="Close"
-            className="absolute right-2 top-1 grid size-10 place-items-center"
-            onClick={() => ref.current?.close()}
-          >
-            <Icon name="close" />
-          </button>
-          {children}
         </div>
       </dialog>
     </>

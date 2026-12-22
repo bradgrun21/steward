@@ -51,7 +51,7 @@ export function EquipmentSearch({ q, filters, view, children }: {
   const [text, setText] = useState(q);
   const selected = Object.entries(filters).filter(([, value]) => value);
   return (
-    <div className="no-print flex gap-2">
+    <div className="eq-search no-print flex gap-2">
       <Form action="/assets" role="search" data-asset-filters className="st-search min-w-0 flex-1 !gap-1 !pl-0">
         {view && <input type="hidden" name="view" value={view} />}
         {selected.map(([name, value]) => <input key={name} type="hidden" name={name} value={value} />)}

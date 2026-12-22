@@ -45,7 +45,9 @@ export default async function NeedsYou() {
           ))}
         </div>
       )}
-      {items.length === 0 && <Empty title="Nothing is waiting on you">New requests and bills are checked as they come in.</Empty>}
+      {items.length === 0 && also.length === 0 && (
+        <Empty title="Nothing is waiting on you">New requests and bills are checked as they come in.</Empty>
+      )}
       {requests.length > 0 && (
         <section className="mb-6">
           <h2 className="mb-2 font-semibold text-slate-900">Requests ({requests.length})</h2>

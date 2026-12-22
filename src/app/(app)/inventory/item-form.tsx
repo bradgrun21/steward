@@ -9,7 +9,7 @@ import { CountEditor, UnitEditor, fieldsFor, locationName, photoUrl, saveFields,
 
 const label = "block space-y-1 text-sm font-semibold";
 const heading = "font-semibold tracking-tight";
-const textButton = "min-h-10 text-sm font-semibold text-brand";
+const textButton = "min-h-11 text-sm font-semibold text-brand";
 const newSpot: Stock = { buildingId: "", storageId: null, spot: "", quantity: null };
 
 type Props = {
@@ -126,9 +126,9 @@ export function ItemForm({ context, item, initial, section, cancel, saved, archi
     </select>
   </label>;
 
-  return <form onSubmit={e => { e.preventDefault(); void submit(); }} className="mx-auto max-w-2xl">
+  return <form onSubmit={e => { e.preventDefault(); void submit(); }} className="inv-page inv-editor">
     <fieldset disabled={!!busy} className="min-w-0 space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="inv-edit-head">
         <h1 className="text-2xl font-bold tracking-tight">{isDraft ? "Finish draft" : item ? "Edit item" : "Add item"}</h1>
         <button type="button" className={textButton} onClick={cancel}>Cancel</button>
       </div>
@@ -149,8 +149,8 @@ export function ItemForm({ context, item, initial, section, cancel, saved, archi
             if (!photo) setRemove(true);
             setPhoto(undefined); setMessage("");
           }}>Remove photo</button>}
-          {teach && !item && <button type="button" className={textButton} onClick={() => setIdentify(!identify)}
-            aria-expanded={identify}>{identify ? "Hide scanner" : "Identify with AI"}</button>}
+          {teach && !item && <button type="button" className={textButton+" inline-flex items-center gap-2"} onClick={() => setIdentify(!identify)}
+            aria-expanded={identify}><Icon name="search" className="size-4"/>{identify ? "Hide scanner" : "Identify with AI"}</button>}
         </div>
         {photo && <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" className="size-5" checked={keep} onChange={e => setKeep(e.target.checked)}/>
@@ -239,7 +239,7 @@ export function ItemForm({ context, item, initial, section, cancel, saved, archi
       <label className={label}>Notes (optional)<textarea value={form.notes} maxLength={600} rows={2}
         className={inputClass} onChange={e => patch({ notes: e.target.value })}/></label>
       {archive && <button type="button" className="min-h-11 text-sm font-medium text-red-800" onClick={archive}>{isDraft ? "Archive draft" : "Archive item"}</button>}
-      <div className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-10 rounded-xl border border-slate-200 bg-white p-2 shadow-sm lg:bottom-2">
+      <div className="inv-save sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-10 rounded-xl border border-slate-200 bg-white p-2 shadow-sm lg:bottom-2">
         {error && <p role="alert" className="mb-2 text-sm text-red-800">{error}</p>}
         <button type="submit" className={buttonClass+" w-full"}>{busy || saveLabel}</button>
       </div>

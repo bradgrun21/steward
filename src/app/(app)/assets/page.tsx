@@ -1,5 +1,5 @@
-import { EquipmentBranch, GroupOrder } from "./equipment-branch";
-import { groupEquipment } from "@/lib/equipment-groups";
+import "./equipment.css";
+import { EquipmentHeader, EquipmentViews, EquipmentTree, SORTS } from "./equipment-directory";
 import { EquipmentSearch, EquipmentSheet } from "./equipment-controls";
 import { HealthOverview } from "@/components/health-overview";
 import { fleetRecords } from "@/lib/unit-records";
@@ -23,13 +23,6 @@ export const metadata = { title: "Equipment" };
 
 const { assets } = schema;
 
-const SORTS = [
-  { key: "type", label: "Type, then name" },
-  { key: "name", label: "Name (A to Z)" },
-  { key: "location", label: "Location" },
-  { key: "newest", label: "Newest added" },
-  { key: "oldest", label: "Oldest installed" },
-] as const;
 type Sort = (typeof SORTS)[number]["key"];
 
 export default async function AssetsPage({ searchParams }: { searchParams: Promise<{ q?: string; type?: string; at?: string; sort?: string; show?: string; kind?: string; rename?: string; view?: string }> }) {
@@ -117,7 +110,6 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
     return query.size ? "/assets?" + query : "/assets";
   };
   const filtered = !!(q || type || at || kind || show);
-  const tree = flat ? [] : groupEquipment(rows, loc, buildingFirst);
   const reveal = !!(q || renaming || at || type || kind || show === "retired");
   const memory = (branch: string[]) => reveal ? undefined :
     "equipment:" + JSON.stringify([org.id, user.id, view, ...branch]);
@@ -149,15 +141,10 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
     (active ? "bg-brand text-white" : "bg-white text-slate-700 ring-1 ring-inset ring-slate-200 hover:bg-brand-soft");
 
   return (
-    <div className="mx-auto max-w-4xl">
-      <header className="mb-4 flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <h1 className="text-[1.65rem] font-bold leading-tight tracking-[-0.04em] text-slate-900 sm:text-3xl">Equipment</h1>
-          <p aria-live="polite" className="mt-0.5 text-sm text-slate-500">
-            {rows.length}{rows.length !== total && " of " + total} {status} {total === 1 ? "item" : "items"}
-          </p>
-        </div>
-        <div className="no-print flex shrink-0 items-center gap-2">
+    <div className="eq-workspace">
+      <EquipmentHeader subtitle={<>
+        {rows.length}{rows.length !== total && " of " + total} {status} {total === 1 ? "item" : "items"}
+      </>}>
           {renaming ? (
             <Link className={buttonClass} href={href({rename: ""})}>Done</Link>
           ) : (
@@ -191,16 +178,15 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
                 {!hidden.includes("map") && <Link className={toolsItem} href="/map?type=asset" data-on-map><Icon name="buildings" />View on map</Link>}
                 <Link className={toolsItem} href="/assets/labels"><Icon name="more" />Print QR labels</Link>
                 {inventoryScope(session) && <Link className={toolsItem} href="/inventory"><Icon name="inventory" />Inventory</Link>}
-                {pilotScope(session) && <Link className={toolsItem} href="/assist"><Icon name="chat" />Assist pilot</Link>}
+                {pilotScope(session) && <Link className={toolsItem} href="/assist"><Icon name="chat" />Equipment lookup</Link>}
               </EquipmentSheet>
               <Link href={`/assets/new${at ? `?at=${at}` : ""}`} data-add-equipment aria-label="Add equipment"
-                className="flex min-h-11 items-center gap-1 rounded-xl bg-brand px-3.5 text-sm font-semibold text-white hover:bg-brand-dark">
+                className="eq-add">
                 <Icon name="plus" />Add<span className="hidden sm:inline"> equipment</span>
               </Link>
             </>
           )}
-        </div>
-      </header>
+      </EquipmentHeader>
 
       <EquipmentSearch key={JSON.stringify(sp)} q={q} filters={filters} view={view}>
         <Field label="Location">
@@ -248,18 +234,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
           <Link href={reset} className="ml-auto py-2 font-semibold text-brand">Clear all</Link>
         </div>
       )}
-      <div className="no-print mt-3 flex flex-wrap items-center justify-between gap-1.5">
-        <div role="group" aria-label="Equipment view" className="inline-flex rounded-xl bg-slate-200/70 p-1">
-          {[{ label: "Groups", value: "", active: !flat }, { label: "List", value: "list", active: flat }].map(option =>
-            <Link key={option.label} href={href({view: option.active ? view : option.value})} scroll={false}
-              aria-current={option.active ? "page" : undefined}
-              className={"flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold " +
-                (option.active ? "bg-white text-brand shadow-sm" : "text-slate-600 hover:text-brand")}>
-              <Icon name={option.value ? "list" : "more"} className="size-4"/>{option.label}
-            </Link>)}
-        </div>
-        {!flat && <GroupOrder buildingFirst={buildingFirst} byType={href({view: ""})} byBuilding={href({view: "building"})}/>}
-      </div>
+      <EquipmentViews view={view} byType={href({view: ""})} byBuilding={href({view: "building"})} list={href({view: "list"})} />
       {flat && (chips.length > 1 || type || kind) ? (
         <div aria-label="Equipment types" role="group" className="no-print my-3 flex gap-2 overflow-x-auto py-0.5 [scrollbar-width:none]">
           <Link className={chip(!type && !kind)} aria-current={!type && !kind ? "true" : undefined} href={href({ type:"", kind:"" })}>All</Link>
@@ -279,21 +254,10 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
           </Empty>
         </div>
       ) : !flat ? (
-        <div key={JSON.stringify(params)} className="mt-3 divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-          {tree.map(group => (
-            <EquipmentBranch key={group.key} title={group.label} count={group.count} kind={group.kind}
-              initial={reveal} memoryKey={memory([group.key])}>
-              {group.children.map(child => (
-                <EquipmentBranch key={child.key} title={child.label} count={child.items.length} kind={child.kind}
-                  nested initial={reveal || group.children.length === 1} memoryKey={memory([group.key, child.key])}>
-                  {child.items.map(row)}
-                </EquipmentBranch>
-              ))}
-            </EquipmentBranch>
-          ))}
-        </div>
+        <EquipmentTree key={JSON.stringify(params)} rows={rows} loc={loc} buildingFirst={buildingFirst}
+          reveal={reveal} memory={memory} renderRow={row} />
       ) : (
-        <div className="mt-3 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div className="st-panel eq-directory">
           {[...groups].map(([group, items]) => (
             <section key={group} data-group={group || undefined}>
               {group && groups.size > 1 && (

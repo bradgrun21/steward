@@ -1,8 +1,7 @@
-import Link from "next/link";
+import { WalkFields, WalkOverview } from "./overview";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { startWalkthrough } from "@/app/actions/walkthroughs";
 import { ActionForm, Submit } from "@/components/action-form";
-import { Card, Empty, Field, PageHeader, Tag, inputClass } from "@/components/ui";
 import { WalkItem } from "@/components/walk-item";
 import { getDb, schema } from "@/db";
 import { requireTab } from "@/lib/auth";
@@ -40,64 +39,32 @@ export default async function WalkthroughsPage() {
   const walkName = new Map(walks.map((w) => [w.id, w.name]));
   const roomLabel = new Map(locs.map((l) => [l.id, l.label]));
 
+  const counts = new Map<string, { count: number; pending: number }>();
+  for (const item of items) {
+    const totals = counts.get(item.walkthroughId) ?? { count: 0, pending: 0 };
+    totals.count++;
+    if (!item.action) totals.pending++;
+    counts.set(item.walkthroughId, totals);
+  }
+  const rows = walks.map(w => ({
+    id: w.id, name: w.name, date: formatDateTime(w.createdAt, org.timezone),
+    finished: w.status === "finished", ...(counts.get(w.id) ?? { count: 0, pending: 0 }),
+  }));
+
   return (
     <>
-      <PageHeader title="Walkthroughs" subtitle="Snap photos or dictate issues as you walk. Review and assign work orders together." />
-      <Card className="mb-6 p-5">
-        <h2 className="mb-3 font-semibold text-slate-900">Start a walkthrough</h2>
-        <ActionForm action={startWalkthrough} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-          <Field label="Building">
-            <select name="siteId" defaultValue={sites.length === 1 ? sites[0].id : ""} className={inputClass}>
-              <option value="">All / not set</option>
-              {sites.map((s) => (
-                <option key={s.id} value={s.id}>{s.name}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Name (optional)">
-            <input name="name" maxLength={120} placeholder="Building and today's date" className={inputClass} />
-          </Field>
-          <Submit className="!py-3 sm:!py-2.5">Start</Submit>
+      <WalkOverview rows={rows}>
+        <ActionForm action={startWalkthrough} className="grid gap-4 p-5">
+          <WalkFields sites={sites} />
+          <Submit>Start walkthrough</Submit>
         </ActionForm>
-      </Card>
-
-      {walks.length === 0 ? (
-        <Empty title="No walkthroughs yet">Start one above. It works best from your phone.</Empty>
-      ) : (
-        <Card className="divide-y divide-slate-100 overflow-hidden">
-          {walks.map((w) => {
-            const mine = items.filter((i) => i.walkthroughId === w.id);
-            const todo = mine.filter((i) => !i.action).length;
-            return (
-              <Link key={w.id} href={`/walkthroughs/${w.id}`} className="flex items-start justify-between gap-3 px-4 py-3 hover:bg-slate-50">
-                <div className="min-w-0">
-                  <p className="truncate font-semibold text-slate-900">{w.name}</p>
-                  <p className="truncate text-sm text-slate-500">
-                    {formatDateTime(w.createdAt, org.timezone)} · {mine.length} item{mine.length === 1 ? "" : "s"}
-                  </p>
-                </div>
-                <div className="shrink-0 text-right">
-                  {todo > 0 ? (
-                    <span className="inline-flex whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
-                      {todo} to decide
-                    </span>
-                  ) : w.status === "finished" ? (
-                    <Tag>Finished</Tag>
-                  ) : (
-                    <Tag>In progress</Tag>
-                  )}
-                </div>
-              </Link>
-            );
-          })}
-        </Card>
-      )}
+      </WalkOverview>
 
       {parked.length > 0 && (
         <section className="mt-8">
-          <h2 className="font-semibold text-slate-900">Waiting and not yet</h2>
+          <h2 className="font-semibold text-slate-900">Set aside for later</h2>
           <p className="mb-3 mt-1 text-sm text-slate-500">
-            Items from every walkthrough that were set aside. Tap “Decide again” when it&apos;s time to act on one.
+            Choose “Decide again” to review an issue you put on hold.
           </p>
           <div className="grid gap-4 lg:grid-cols-2">
             {parked.map((item, i) => (

@@ -108,6 +108,8 @@ export function quickActions(tabs: NavTab[], admin: boolean) {
   const visible = new Set(tabs.flatMap((t) => t.screens.map((s) => s.href)));
   return [
     { base: "/work-orders", href: "/work-orders/new", label: "Work order" },
+    { base: "/walkthroughs", href: "/walkthroughs", label: "Walkthrough" },
+    { base: "/inventory", href: "/inventory/walk", label: "Scan supplies" },
     { base: "/inventory", href: "/inventory?mode=teach", label: "Inventory item" },
     { base: "/assets", href: "/assets/new", label: "Equipment" },
     { base: "/invoices", href: "/invoices/upload", label: "Upload invoice" },
@@ -147,4 +149,12 @@ export function shortcuts(tabs: NavTab[]) {
       ],
     },
   ].filter((g) => g.items.length);
+}
+
+// Leave a single secondary destination in the dock. More still includes
+// maintenance when inventory has the slot.
+export function mobileShortcuts(tabs: NavTab[]) {
+  const pinned = shortcuts(tabs).flatMap(group => group.items);
+  const secondary = pinned.some(s => s.href === "/inventory") ? "/inventory" : "/upkeep";
+  return pinned.filter(s => s.href === "/dashboard" || s.href === "/work-orders" || s.href === secondary);
 }

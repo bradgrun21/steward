@@ -4,9 +4,47 @@ import type { IntervalUnit } from "@/lib/constants";
 import type { WorkOrderRow } from "@/lib/work-order-list";
 import { Icon, type IconName } from "./icon";
 import { WorkOrderList } from "./work-order-list";
-import { Card, Empty, buttonClass } from "./ui";
+import { Card, Empty } from "./ui";
+import { AskSteward, FieldShortcuts } from "./ask-steward";
+import { CampusArt } from "./campus-art";
+import type { TodayAttention } from "@/lib/today-attention";
+
+const actionIcons: Record<TodayAttention["kind"], IconName> = {
+  urgent: "flag", approval: "work", review: "check", stuck: "clock",
+  invoice: "expenses", message: "inbox", suggestion: "chat",
+};
+
+function AttentionRows({ rows }: { rows: TodayAttention[] }) {
+  return rows.map(({ title, detail, href, kind }) => {
+    const number = title.match(/^#\d+ /)?.[0];
+    return <Link key={href} href={href} className="st-next" data-kind={kind}>
+      <span><Icon name={actionIcons[kind]} /></span>
+      <div><h3>{title.slice(number?.length ?? 0)}</h3>
+        <p>{number && number.trim() + " · "}{detail}</p>
+      </div>
+      <Icon name="down" className="size-4 -rotate-90" />
+    </Link>;
+  });
+}
+
+function Attention({ rows }: { rows: TodayAttention[] }) {
+  return <section className="st-panel st-attention" data-needs-you>
+    <div className="st-panel-head">
+      <h2>Needs you <span>{rows.length}</span></h2>
+      <Link href="/brief" className="st-link">Full brief</Link>
+    </div>
+    <AttentionRows rows={rows.slice(0, 4)} />
+    {rows.length > 4 && <details>
+      <summary>Show {rows.length - 4} more</summary>
+      <AttentionRows rows={rows.slice(4)} />
+    </details>}
+  </section>;
+}
 
 type TodayProps = {
+  name: string;
+  hour: number;
+  attention: TodayAttention[];
   today: string;
   admin: boolean;
   approvals: boolean;
@@ -21,6 +59,7 @@ type TodayProps = {
 };
 
 export function Today({
+  name, hour, attention,
   today,
   admin,
   approvals,
@@ -53,27 +92,22 @@ export function Today({
     day: "numeric",
   });
   const addTask = routine ? "/maintenance/new" : "/upkeep/binder";
+  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const first = name.trim().split(/\s+/)[0];
+  const focus = admin && attention.length > 0;
+  const showReview = !!counts?.review && !attention.some((item) => item.kind === "review");
+  const showSuggestions = suggestions > 0 && !attention.some((item) => item.kind === "suggestion");
   return (
-    <>
-      <div className="st-welcome">
+    <div className="st-day">
+      <section className="st-day-hero">
+        <CampusArt />
         <div>
-          <h1>Today</h1>
           <time dateTime={today}>{date}</time>
+          <h1><span className="sr-only">Today. </span>{greeting}{first && <>, <span className="st-first">{first}</span></>}</h1>
+          <AskSteward home />
         </div>
-        <div className="no-print flex items-center gap-5">
-          {admin && (
-            <Link href="/brief" className="st-link">
-              Morning brief
-            </Link>
-          )}
-          {counts && (
-            <Link href="/work-orders/new" className={buttonClass + " st-new"}>
-              <Icon name="plus" />
-              New work order
-            </Link>
-          )}
-        </div>
-      </div>
+      </section>
+      <FieldShortcuts />
 
       {fresh && (
         <Card className="mb-5 p-5">
@@ -100,68 +134,61 @@ export function Today({
           </div>
         </Card>
       )}
-      {counts && (
-        <nav aria-label="Work order totals" className="st-totals">
-          {stats.map(({ icon, label, view, value }) => (
-            <Link href={`/work-orders?view=${view}`} key={view} data-total={view} data-zero={value === 0 || undefined}>
-              <span>
-                <Icon name={icon} className="size-[1.125rem]" />
-                {label}
-              </span>
-              <strong>{value}</strong>
-            </Link>
-          ))}
-        </nav>
-      )}
-      {(!!counts?.review || (!!counts?.visits && orders.length > 0) || suggestions > 0) && (
-        <div className="st-review" data-needs-you>
-          {!!counts?.review && (
-            <Link className="st-link" href="/work-orders?view=review">
-              {counts.review} vendor {counts.review === 1 ? "job" : "jobs"} ready for review
-            </Link>
+      <div className={counts && due ? "st-today-grid" : ""}>
+        <div className="st-focus">
+          {focus && <Attention rows={attention} />}
+          {counts && (
+            <nav aria-label="Work order totals" className="st-totals">
+              {stats.map(({ icon, label, view, value }) => (
+                <Link href={`/work-orders?view=${view}`} key={view} data-total={view} data-zero={value === 0 || undefined}>
+                  <span>
+                    <Icon name={icon} className="size-[1.125rem]" />
+                    {label}
+                  </span>
+                  <strong>{value}</strong>
+                </Link>
+              ))}
+            </nav>
           )}
-          {!!counts?.visits && orders.length > 0 && (
-            <Link className="st-link" href="/work-orders?view=visit">
-              {counts.visits} waiting on a visit
-            </Link>
+          {(showReview || showSuggestions || !!counts?.visits || (admin && !focus)) && (
+            <div className="st-links">
+              {admin && !focus && <Link className="st-link" href="/brief">Morning brief</Link>}
+              {showReview && <Link className="st-link" href="/work-orders?view=review">{counts.review} ready for review</Link>}
+              {!!counts?.visits && <Link className="st-link" href="/work-orders?view=visit">{counts.visits} waiting on a visit</Link>}
+              {showSuggestions && <Link className="st-link" href="/needs-you">{suggestions} suggestions</Link>}
+            </div>
           )}
-          {suggestions > 0 && (
-            <Link className="st-link" data-noticed href="/needs-you">
-              {suggestions} Steward {suggestions === 1 ? "suggestion" : "suggestions"}
-            </Link>
+          {counts && !focus && (
+            <section className="st-panel">
+              <div className="st-panel-head">
+                <h2>Work orders</h2>
+                <Link className="st-link" href="/work-orders">
+                  View all
+                </Link>
+              </div>
+
+              {orders.length ? (
+                <WorkOrderList rows={orders} today={today} summary />
+              ) : (
+                <Empty title="No active orders">
+                  {counts.visits ? (
+                    <Link href="/work-orders?view=visit" className="st-link">
+                      {counts.visits} waiting on a visit
+                    </Link>
+                  ) : (
+                    <Link href="/work-orders/new" className="st-link">
+                      Create a work order
+                    </Link>
+                  )}
+                </Empty>
+              )}
+            </section>
           )}
         </div>
-      )}
-      <div className={counts && due ? "st-today-grid" : ""}>
-        {counts && (
-          <section className="st-panel">
-            <div className="st-panel-head">
-              <h2>Work orders</h2>
-              <Link className="st-link" href="/work-orders">
-                View all
-              </Link>
-            </div>
-            {orders.length ? (
-              <WorkOrderList rows={orders} today={today} summary />
-            ) : (
-              <Empty title="No active orders">
-                {counts.visits ? (
-                  <Link href="/work-orders?view=visit" className="st-link">
-                    {counts.visits} waiting on a visit
-                  </Link>
-                ) : (
-                  <Link href="/work-orders/new" className="st-link">
-                    Create a work order
-                  </Link>
-                )}
-              </Empty>
-            )}
-          </section>
-        )}
         {due && (
           <section className="st-panel">
             <div className="st-panel-head">
-              <h2>Maintenance</h2>
+              <h2>Upcoming maintenance</h2>
               <Link className="st-link" href="/upkeep">
                 View all
               </Link>
@@ -234,6 +261,6 @@ export function Today({
           </div>
         </Card>
       )}
-    </>
+    </div>
   );
 }

@@ -1,3 +1,6 @@
+import "../equipment.css";
+import { EquipmentHeader } from "../equipment-directory";
+import { Icon } from "@/components/icon";
 import { UnitHealth } from "@/components/unit-health";
 import { planningBasis } from "@/lib/apply-equipment";
 import { EquipmentPanel } from "@/components/equipment-panel";
@@ -10,7 +13,7 @@ import { ActionForm, Submit } from "@/components/action-form";
 import { MapLook } from "@/components/map-look";
 import { PinPicker } from "@/components/pin-picker";
 import { WorkOrderList } from "@/components/work-order-list";
-import { Card, Detail, Empty, PageHeader, Tag, buttonClass, secondaryButtonClass } from "@/components/ui";
+import { Card, Detail, Empty, Tag, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { getAsset } from "@/lib/asset-lookup";
 import { requireTab } from "@/lib/auth";
@@ -160,9 +163,10 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
   };
   return (
     <>
-      <PageHeader
-        back={{ href: "/assets", label: "Equipment" }}
-        title={asset.name}
+      <Link className="eq-detail-back no-print" aria-label="Back to Equipment" href="/assets">
+        <Icon name="down" className="size-4 rotate-90" />Equipment
+      </Link>
+      <EquipmentHeader title={asset.name}
         subtitle={
           <span className="flex flex-wrap items-center gap-2">
             {kind && <Tag>{kind.name}</Tag>}
@@ -171,17 +175,14 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
             {location && <span>{location}</span>}
           </span>
         }
-        action={
-          <>
-            <Link href={`/assets/${asset.id}/edit`} className={secondaryButtonClass}>
-              Edit
-            </Link>
-            <Link href={`/work-orders/new?asset=${asset.id}`} className={buttonClass}>
-              + Work order
-            </Link>
-          </>
-        }
-      />
+      >
+        <Link href={`/assets/${asset.id}/edit`} className={secondaryButtonClass}>Edit</Link>
+        {!hidden.includes("work-orders") && (
+          <Link href={`/work-orders/new?asset=${asset.id}`} className="eq-add">
+            <Icon name="plus" />Work order
+          </Link>
+        )}
+      </EquipmentHeader>
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-3 lg:col-span-2">
           {!kind && !hidden.includes("work-orders") && !hidden.includes("invoices") && <UnitHealth asset={asset} age={ageYears} today={today} timezone={org.timezone} admin={user.role==="admin"} />}

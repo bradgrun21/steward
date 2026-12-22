@@ -6,9 +6,9 @@ import type { pilotScope } from "./assist-pilot";
 const { assets, locations } = schema;
 const building = alias(locations, "pilot_building");
 
-export async function pilotEquipment(db: DB, scope: NonNullable<ReturnType<typeof pilotScope>>, filter?: { asset?: string; location?: string }) {
+export async function linkedEquipment(db: DB, scope: NonNullable<ReturnType<typeof pilotScope>>, filter?: { asset?: string; location?: string }) {
   return db.select({
-    name: assets.name, code: assets.code, manufacturer: assets.manufacturer,
+    id: assets.id, name: assets.name, code: assets.code, manufacturer: assets.manufacturer,
     model: assets.model, location: locations.name, building: building.name,
   }).from(assets)
     .innerJoin(locations, and(eq(locations.id, assets.locationId), eq(locations.orgId, scope.orgId)))
@@ -18,4 +18,12 @@ export async function pilotEquipment(db: DB, scope: NonNullable<ReturnType<typeo
       filter?.asset ? eq(assets.id, filter.asset) : undefined,
       filter?.location && filter.location !== scope.buildingId ? eq(locations.id, filter.location) : undefined))
     .orderBy(asc(locations.name), asc(assets.name));
+}
+
+// Keep the original pilot list limited to its display fields. Linked search
+// also needs the ID to open the authorized record under /assets.
+export async function pilotEquipment(...args: Parameters<typeof linkedEquipment>) {
+  const rows = await linkedEquipment(...args);
+  return rows.map(({ name, code, manufacturer, model, location, building }) =>
+    ({ name, code, manufacturer, model, location, building }));
 }

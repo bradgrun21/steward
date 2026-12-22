@@ -1,8 +1,18 @@
-# Steward Assist at Palm Valley
+# Ask Steward and field tools at Palm Valley
 
 The pilot has three jobs. Set up a real place to store supplies, record and
 find the supplies there, and turn an issue found on a walkthrough into a
 work order. Start with one room, one shelf and one staff tester.
+
+## Ask Steward
+
+Open Ask Steward on Today or use the header button on another page. Type
+a supply name or equipment label, or open a work order by its number.
+A room or equipment page starts with its local filter checked. Leave the
+field empty and tap List to see records there. Clear the filter to search
+across permitted records. Admins with AI enabled can also ask questions
+about costs or open orders. Check that a staff account sees no spending
+examples and receives no AI summary when it asks the same question.
 
 ## Storage locations
 
@@ -65,13 +75,13 @@ must be selected again after a refresh.
 
 On an iPhone, check camera denial, manual entry, voice correction, reload
 before saving and two items in one spot. Try finding AA batteries among
-AAA and asking “Where do we keep TP?” in Assist. Check that an approved empty
+AAA and asking “Where do we keep TP?” in Ask Steward. Check that an approved empty
 cabinet is searchable. Try a room-only search and then clear the checkbox.
 Verify the actual supplies at the shelf without coaching the tester.
 
 ## Walkthroughs for work orders
 
-Open Assist → Walkthroughs, choose a building and tap Start. Select the
+Open Today → Walkthrough, choose a building and tap Start. Select the
 room once, then change it when you move. Use Open camera → Snap & speak,
 or choose a photo and type or dictate in the description. Try “Two lights
 out by the front door. Assign to me. High priority. Due tomorrow.” Use

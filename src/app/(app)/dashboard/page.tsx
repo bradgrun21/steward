@@ -4,8 +4,11 @@ import { Today } from "@/components/today";
 import { getDb, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
-import { addDays, todayIn } from "@/lib/dates";
+import { buildBrief } from "@/lib/brief";
+import { localNow } from "@/lib/brief-rules";
+import { addDays } from "@/lib/dates";
 import { navFor } from "@/lib/nav";
+import { todayAttention } from "@/lib/today-attention";
 import { listWorkOrders, workFilter, type WorkView } from "@/lib/work-order-list";
 import { generateDueMaintenance } from "@/lib/work-orders";
 
@@ -16,7 +19,8 @@ export default async function Dashboard() {
   await generateDueMaintenance(org, await baseUrl());
   const db = await getDb();
   const { workOrders, pmTasks, assets } = schema;
-  const today = todayIn(org.timezone);
+  const now = new Date();
+  const { date: today, hour } = localNow(org.timezone, now);
   const admin = user.role === "admin";
   const screens = navFor({ hidden, siteAdmin }).flatMap((t) => t.screens);
   const work = screens.some((s) => s.href === "/work-orders");
@@ -30,7 +34,7 @@ export default async function Dashboard() {
   );
   const filtered = (where: SQL | undefined) => sql<number>`count(*) filter (where ${where})`.mapWith(Number);
   const jobs = (view: WorkView) => filtered(workFilter(view, today, user.id));
-  const [counts, orders, due, schedule, notes] = await Promise.all([
+  const [counts, orders, due, schedule, notes, brief] = await Promise.all([
     work
       ? db
           .select({
@@ -71,7 +75,20 @@ export default async function Dashboard() {
           .limit(4)
       : [],
     admin ? openSuggestions(org.id) : [],
+    admin ? buildBrief(org, now) : [],
   ]);
+  // The active preview is already priority sorted. Only fetch more when
+  // priority jobs exceed the preview or are attached to a scheduled visit.
+  const priority = orders.filter(({ wo }) => wo.priority === "urgent" || wo.priority === "high");
+  const attention = admin
+    ? todayAttention(
+        counts && counts.priority > priority.length
+          ? await listWorkOrders(org.id, { view: "priority", limit: counts.priority })
+          : priority,
+        brief,
+        notes.length,
+      )
+    : [];
   const fresh =
     admin &&
     !counts?.active &&
@@ -81,6 +98,9 @@ export default async function Dashboard() {
 
   return (
     <Today
+      name={user.name}
+      hour={hour}
+      attention={attention}
       today={today}
       admin={admin}
       approvals={org.requireApproval}

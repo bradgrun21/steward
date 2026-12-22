@@ -1,0 +1,124 @@
+/* Inventory views share the workspace tokens. Keep all field styles local. */
+.inv-page {
+  --inv-pad: clamp(1rem, 2vw, 1.45rem);
+  width: 100%;
+  max-width: 62rem;
+  min-width: 0;
+  margin-inline: auto;
+}
+.inv-list, .inv-detail { display: grid; grid-template-columns: minmax(0,1fr); gap: 1rem; }
+.inv-page h1 { font-size: clamp(1.6rem, 2.5vw, 2.2rem); color: #103c33; letter-spacing: -.044em; line-height: 1.16; font-weight: 660; }
+.inv-page h2 { font-size: 1.1rem; line-height: 1.3; letter-spacing: -.028em; font-weight: 635; }
+.inv-page :is(a,button):disabled { cursor: default; }
+.inv-page :where(a, button) { touch-action: manipulation; }
+.inv-head {
+  border: 1px solid #d2e6dd;
+  border-radius: 1.2rem;
+  background: linear-gradient(118deg, #e8f6ef 0, #e2f4ec 48%, #ccebe0 100%);
+  padding: var(--inv-pad);
+}
+.inv-list > .inv-head { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 1rem; align-items: center; }
+.inv-actions, .inv-search { display: flex; gap: .55rem; }
+.inv-search { grid-column: 1 / -1; }
+.inv-actions > *, .inv-search > button { border-radius: .8rem; min-height: 2.8rem; }
+.inv-search > button { color: #235445; border-color: #c5ddd3; }
+.inv-search button[aria-pressed="true"] { color: #084435; border-color: #4c937e; background: #f8fffb; }
+.inv-search strong { border-radius: .5rem; color: white; background: var(--color-brand); padding: .04rem .36rem; font-size: .8rem; }
+.inv-search label {
+  flex: 1; display: flex; gap: .68rem; align-items: center;
+  min-width: 0; min-height: 3.1rem; border-radius: .85rem;
+  color: #466b61; padding: 0 .95rem; background: white;
+  border: 1px solid #c5ddd3; box-shadow: 0 3px 9px #19574608;
+}
+.inv-search label:focus-within { border-color: var(--color-brand); box-shadow: 0 0 0 3px #11886421; }
+.inv-search label input { flex: 1; height: 100%; width: 100%; font-size: 1rem; color: var(--color-slate-900); outline: none; }
+.inv-search label input::placeholder, .inv-page :is(input, textarea)::placeholder { color: #61766f; }
+.inv-results, .inv-total, .inv-edit-head, .inv-row { display: flex; align-items: center; justify-content: space-between; gap: .55rem; }
+.inv-results { min-height: 3.75rem; flex-wrap: wrap; padding: .48rem var(--inv-pad); }
+.inv-results h2 { font-size: 1.02rem; }
+.inv-results h2 span { color: #97530b; font-weight: 550; }
+.inv-empty, .inv-row { border-top: 1px solid #e7eeeb; }
+.inv-empty { text-align: center; padding: 2rem 1rem; color: var(--color-slate-600); }
+.inv-row { position: relative; gap: 0; }
+.inv-row > button {
+  display: grid; grid-template-columns: auto minmax(0,1fr) minmax(auto,25%) 1rem;
+  width: 100%; align-items: center; gap: .95rem;
+  padding: 1rem var(--inv-pad); text-align: left; overflow-wrap: anywhere;
+}
+.inv-row > button:focus-visible { outline-offset: -3px; }
+.inv-row > button:hover { background: #f7fbf9; }
+.inv-desc strong { display: block; font-size: 1rem; line-height: 1.35; font-weight: 610; letter-spacing: -.017em; }
+.inv-desc > span { display: block; margin-top: .24rem; font-size: .875rem; line-height: 1.45; color: #546b62; }
+.inv-desc > span > span { font-weight: 570; color: var(--color-brand); }
+.inv-qty { justify-self: end; color: var(--color-brand); font-size: .94rem; font-weight: 620; font-variant-numeric: tabular-nums; text-align: right; }
+.inv-qty[data-state="unknown"] { color: var(--color-slate-500); font-weight: 520; }
+.inv-qty[data-state="draft"], .inv-qty[data-state="empty"] { background: #fff3dd; color: #8c500e; padding: .22rem .52rem; border-radius: .5rem; font-size: .86rem; }
+.inv-row:has(.inv-map) button { padding-right: calc(var(--inv-pad) + 4.1rem); }
+.inv-map { position: absolute; right: calc(var(--inv-pad) - .4rem); min-height: 2.75rem; padding: .6rem; border-radius: .6rem; font-size: .88rem; font-weight: 600; color: var(--color-brand); }
+.inv-map:hover { background: var(--color-brand-soft); }
+.inv-page [data-supply="Lighting"], .inv-page [data-supply="Tools"] { background: #fff2da; color: #945713; }
+.inv-page [data-supply="Audio"], .inv-page [data-supply="Batteries"] { background: #eaf1fe; color: #3c65a1; }
+
+/* A stock count always belongs to one named spot. */
+.inv-detail { max-width: 49rem; }
+.inv-item { display: flex; align-items: center; gap: 1rem; }
+.inv-item > :first-child { flex-shrink: 0; border-radius: .88rem; }
+.inv-item .inv-large { border-radius: .88rem; }
+.inv-item [data-supply], .inv-item > button { background: #ffffffbc; }
+.inv-item h1 { font-size: clamp(1.45rem, 2.4vw, 1.88rem); }
+.inv-category { color: #43695a; margin-bottom: .35rem; font-size: .89rem; font-weight: 540; }
+.inv-total { flex-wrap: wrap; padding: .9rem 1rem; border-bottom: var(--line); }
+.inv-total strong { font-weight: 640; }
+.inv-detail .inv-set-count { min-height: 3rem; max-width: 42%; border: 1px solid #c9e2d7; border-radius: .81rem; background: #f2faf6; color: #12644b; padding: .46rem .8rem; text-align: right; font-weight: 630; font-size: .95rem; line-height: 1.38; overflow-wrap: anywhere; }
+.inv-detail .inv-set-count:hover { border-color: #72aa93; }
+.inv-meta { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; }
+.inv-meta > div > div { flex-wrap: wrap; min-height: 2.75rem; }
+.inv-meta h2 { font-size: 1.04rem; }
+.inv-meta > div > a { line-height: 1.5; }
+.inv-inline { border-top: 1px solid #e7eeeb; padding-top: 1rem; }
+.inv-inline fieldset { max-width: 28rem; }
+
+/* Keep quantity and unit separate and large enough for touch. */
+.inv-editor { max-width: 42rem; }
+.inv-edit-head { padding: .15rem .1rem; }
+.inv-edit-head h1 { font-size: clamp(1.5rem, 2.35vw, 1.9rem); }
+.inv-page :is(input:not([type="search"], [type="file"], [type="checkbox"]), select, textarea) { min-height: 2.8rem; box-shadow: none; border-radius: .72rem; }
+.inv-stepper { min-width: 0; }
+.inv-stepper input { appearance: textfield; -moz-appearance: textfield; }
+.inv-stepper input::-webkit-inner-spin-button, .inv-stepper input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.inv-stepper button { border: 1px solid #cce8da; background: #eff9f3; }
+.inv-units button[aria-pressed="false"] { background: var(--color-slate-50); border: var(--line); color: #456259; }
+.inv-units button:hover, .inv-stepper button:hover:enabled { border-color: #7cb49e; }
+.inv-detail :is(button, a):focus-visible { outline-offset: 0; }
+.inv-editor .inv-save { box-shadow: 0 4px 16px #11372912; }
+.inv-editor .inv-save button { min-height: 3rem; border-radius: .75rem; font-size: .97rem; }
+.inv-editor :is(input, select, textarea) { scroll-margin-bottom: 10rem; }
+@media (width < 42rem) {
+  .inv-list > .inv-head { grid-template-columns: minmax(0,1fr); gap: .8rem; border-radius: 1rem; }
+  .inv-actions { grid-row: 3; }
+  .inv-actions > * { flex: 1; padding-inline: .35rem; gap: .4rem; }
+  .inv-search label { padding-inline: .69rem; min-height: 2.95rem; gap: .55rem; }
+  .inv-search button { padding-inline: .8rem; gap: .28rem; }
+  .inv-search button span { display: none; }
+  .inv-row > button { grid-template-columns: auto minmax(0,1fr) 1rem; gap: .32rem .72rem; padding-block: .96rem; align-items: start; }
+  .inv-row .inv-thumb { width: 2.55rem; height: 2.55rem; grid-row: 1/3; }
+  .inv-row .inv-desc { grid-column: 2; }
+  .inv-row .inv-qty { grid-column: 2; justify-self: start; text-align: left; font-size: .875rem; }
+  .inv-row button > svg { grid-column: 3; grid-row: 1/3; align-self: center; }
+  .inv-row:has(.inv-map) button { padding-right: var(--inv-pad); }
+  .inv-row:has(.inv-map) .inv-qty { margin-right: 2.35rem; }
+  .inv-row:has(.inv-map) button > svg { grid-row: 1; align-self: start; margin-top: .18rem; }
+  .inv-row .inv-map { bottom: .36rem; }
+  .inv-meta { grid-template-columns: minmax(0,1fr); }
+  .inv-item :is(.inv-large,button) { width: 4.3rem; height: 4.3rem; gap: .3rem; }
+  .inv-item { gap: .8rem; }
+}
+@media (width < 24rem) {
+  .inv-list { --inv-pad: .77rem; }
+  .inv-actions > * { font-size: .81rem; gap: .25rem; padding-inline: .15rem; }
+  .inv-results { gap: 0 .5rem; }
+  .inv-results a { font-size: .82rem; }
+  .inv-stepper { gap: .15rem; }
+  .inv-stepper button { width: 2.45rem; }
+  .inv-units button { font-size: .74rem; }
+}

@@ -1,16 +1,16 @@
-import { AssistLauncher } from "@/components/assist-launcher";
+import { AskSteward, StewardTools } from "@/components/ask-steward";
 import { pilotScope } from "@/lib/assist-pilot";
 import { inventoryScope } from "@/lib/inventory";
 import { verifiedInventory } from "@/lib/inventory-data";
 import "./workspace.css";
+import "./today.css";
 import { and, count, eq, isNull } from "drizzle-orm";
 import Link from "next/link";
 import { closeClient } from "@/app/actions/access";
 import { logout } from "@/app/actions/auth";
-import { AskDialog, InboxLink, Logo, Navigation, UserMenu } from "@/components/nav";
+import { InboxLink, Logo, Navigation, UserMenu } from "@/components/nav";
 import { getDb, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
-import { AskBox } from "@/components/ask-box";
 import { Icon } from "@/components/icon";
 import { aiConfigured } from "@/lib/nameplate";
 import { navFor } from "@/lib/nav";
@@ -38,61 +38,59 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     ...(siteAdmin ? [{ href: "/clients", label: "Clients" }] : []),
   ];
   return (
-    <div className="steward-shell min-h-screen">
-      <a href="#workspace" className="st-skip no-print">
-        Skip to content
-      </a>
-      <Navigation tabs={tabs} admin={admin} account={links} />
-      <header className="no-print st-top">
-        <Logo />
-        <div className="st-org">
-          {org.coverPhoto ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={`/files/${org.coverPhoto}`} alt="" className="size-9 shrink-0 rounded-lg object-cover" />
-          ) : (
-            <Icon name="buildings" />
-          )}
-          {siteAdmin ? (
-            <Link href="/clients" title="Manage clients" className="flex min-w-0 items-center gap-1 hover:text-brand">
+    <StewardTools key={org.id + user.id} access={{
+      org: org.name, ai: admin && aiConfigured(), inventory: !!inventory, equipment: !!equipment,
+      walkthroughs: !hidden.includes("walkthroughs"), work: !hidden.includes("work-orders"),
+    }}>
+      <div className="steward-shell min-h-screen">
+        <a href="#workspace" className="st-skip no-print">
+          Skip to content
+        </a>
+        <Navigation tabs={tabs} admin={admin} account={links} />
+        <header className="no-print st-top">
+          <Logo />
+          <div className="st-org">
+            {org.coverPhoto ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={`/files/${org.coverPhoto}`} alt="" className="size-9 shrink-0 rounded-lg object-cover" />
+            ) : (
+              <Icon name="buildings" />
+            )}
+            {siteAdmin ? (
+              <Link href="/clients" title="Manage clients" className="flex min-w-0 items-center gap-1 hover:text-brand">
+                <span className="truncate">{org.name}</span>
+                <Icon name="down" className="size-4" />
+              </Link>
+            ) : (
               <span className="truncate">{org.name}</span>
-              <Icon name="down" className="size-4" />
-            </Link>
-          ) : (
-            <span className="truncate">{org.name}</span>
-          )}
-        </div>
-        <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3">
-          {(inventory || equipment) && <AssistLauncher key={org.id + user.id}
-            inventory={!!inventory} equipment={!!equipment}
-            walkthroughs={!hidden.includes("walkthroughs")} />}
-          {admin && aiConfigured() && (
-            <AskDialog>
-              <AskBox key={org.id} />
-            </AskDialog>
-          )}
-          {admin && <InboxLink unread={unread} />}
-          <UserMenu
-            name={user.name}
-            role={siteAdmin ? "Site administrator" : admin ? "Admin" : "Staff"}
-            links={links}
-            logout={logout}
-          />
-        </div>
-      </header>
-      {home && (
-        <form
-          action={closeClient}
-          className="no-print flex flex-wrap items-center justify-between gap-2 bg-amber-100 px-4 py-2 text-sm text-amber-950 sm:px-6 lg:px-8"
-        >
-          <span>
-            You have <strong>{org.name}</strong> open as site administrator. Changes you make are made in this client.
-          </span>
-          <button className="font-semibold underline">Back to {home.name}</button>
-        </form>
-      )}
-      <main id="workspace" className="st-main">
-        {children}
-      </main>
-    </div>
+            )}
+          </div>
+          <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3">
+            <AskSteward />
+            {admin && <InboxLink unread={unread} />}
+            <UserMenu
+              name={user.name}
+              role={siteAdmin ? "Site administrator" : admin ? "Admin" : "Staff"}
+              links={links}
+              logout={logout}
+            />
+          </div>
+        </header>
+        {home && (
+          <form
+            action={closeClient}
+            className="no-print flex flex-wrap items-center justify-between gap-2 bg-amber-100 px-4 py-2 text-sm text-amber-950 sm:px-6 lg:px-8"
+          >
+            <span>
+              You have <strong>{org.name}</strong> open as site administrator. Changes you make are made in this client.
+            </span>
+            <button className="font-semibold underline">Back to {home.name}</button>
+          </form>
+        )}
+        <main id="workspace" className="st-main">
+          {children}
+        </main>
+      </div>
+    </StewardTools>
   );
 }

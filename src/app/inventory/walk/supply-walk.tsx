@@ -283,7 +283,7 @@ export default function SupplyWalk({initial,cacheKey,orgName,buildings,places,it
     {editor&&<WalkEditor value={editor.row} locationOnly={editor.locationOnly} buildings={buildings}
       places={places} close={()=>setEditor(null)} save={saveEdit}/>}
     <header className="sw-head"><div className="sw-inner sw-between">
-      <div className="sw-brand"><svg width="30" height="25" viewBox="0 0 34 26" aria-hidden="true"><path fill="#0c5343" d="M1 14 17 2v7L1 21z"/><path fill="#48bc92" d="M17 2 33 14v7L17 9z"/></svg>Steward <span>Assist</span></div>
+      <div className="sw-brand"><svg width="30" height="25" viewBox="0 0 34 26" aria-hidden="true"><path fill="#0c5343" d="M1 14 17 2v7L1 21z"/><path fill="#48bc92" d="M17 2 33 14v7L17 9z"/></svg>Steward <span>Inventory</span></div>
       <div className="sw-line">
         {view!=="find"&&voice.canSpeak&&<button aria-label={soundLabel} title={soundLabel} className="sw-icon" onClick={voice.toggleMute}><Glyph name={voice.muted?"mute":"sound"}/></button>}
         <Link className="sw-icon" title="Back to inventory" aria-label="Back to inventory" href="/inventory" onClick={e=>{
@@ -323,7 +323,7 @@ export default function SupplyWalk({initial,cacheKey,orgName,buildings,places,it
         </div>
         <section className="sw-panel">
           <div className="sw-between">
-            <div className="sw-kicker"><span className={voice.speaking||voice.listening?"sw-bars moving":"sw-bars"} aria-hidden="true"><i/><i/><i/><i/><i/></span>{voice.listening?"Listening":current?"Steward Assist":"Supply walk"}</div>
+            <div className="sw-kicker"><span className={voice.speaking||voice.listening?"sw-bars moving":"sw-bars"} aria-hidden="true"><i/><i/><i/><i/><i/></span>{voice.listening?"Listening":current?"Review item":"Supply walk"}</div>
             {current&&voice.canSpeak&&!voice.muted&&<button className="sw-link" disabled={locked} onClick={()=>voice.speak([summary(current),bName(current.buildingId),current.spot,question(current)].filter(Boolean).join(". "))}><Glyph name="sound"/>Replay</button>}
           </div>
           {!current?<><h1>{photo?"Check the photo":saved?"What’s next?":"What’s on this shelf?"}</h1>

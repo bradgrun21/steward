@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import "./inventory.css";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { archiveInventoryItem } from "@/app/actions/inventory";
@@ -108,24 +109,30 @@ export default function Directory({ at, building, initial, items, ...context }: 
       archive={reviewer ? () => void archive(item) : undefined} back={() => move()}/>
   </fieldset>;
 
-  return <fieldset className="mx-auto min-w-0 max-w-4xl space-y-3" disabled={busy}>
-    <div className="flex items-center justify-between gap-2">
-      <div className="flex items-center gap-2">
-        <h1 className="text-[1.7rem] font-bold tracking-tight">Inventory</h1>
-        <span className="rounded-full bg-slate-200/70 px-2.5 py-0.5 text-sm font-semibold text-slate-600">{results.filter(r => !r.draft).length}</span>
+  const drafts = results.filter(r => r.draft).length;
+  const saved = results.length - drafts;
+  return <fieldset className="inv-page inv-list" disabled={busy}>
+    <div className="inv-head">
+      <h1>Inventory</h1>
+      <div className="inv-actions">
+        <button className={secondary} onClick={() => move("teach")}><Icon name="plus" className="size-4"/>Add item</button>
+        <Link className={buttonClass} prefetch={false} href={"/inventory/walk"+(storage ? "?storage="+storage : location ? "?at="+location : "")}>
+          <Icon name="camera" className="size-5"/>{storage ? "Scan here" : "Scan supplies"}
+        </Link>
       </div>
-      <button className={buttonClass} onClick={() => move("teach")}><Icon name="plus" className="size-4"/>Add item</button>
+      <div className="inv-search">
+        <label>
+          <Icon name="search"/>
+          <input type="search" aria-label="Find supplies" placeholder="Find items or locations"
+            value={query} onChange={e => setQuery(e.target.value)}/>
+        </label>
+        <button className={secondary} aria-expanded={filter} aria-pressed={filter}
+          aria-label="Filters" onClick={() => setFilter(!filter)}>
+          <Icon name="settings"/><span>Filters</span>{filters > 0 && <strong>{filters}</strong>}
+        </button>
+      </div>
     </div>
-    <div className="flex gap-2">
-      <label className="relative min-w-0 flex-1">
-        <Icon name="search" className="absolute top-3 left-3 size-5 text-slate-500"/>
-        <input type="search" aria-label="Find supplies" placeholder="Search items or locations" className={inputClass+" !pl-10"}
-          value={query} onChange={e => setQuery(e.target.value)}/>
-      </label>
-      <button className={secondary+" !px-3 aria-pressed:bg-brand-soft"} aria-expanded={filter} aria-pressed={filter}
-        aria-label="Filters" onClick={() => setFilter(!filter)}><Icon name="settings"/>{filters > 0 ? filters : ""}</button>
-    </div>
-    {filter && <div className="grid gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-2">
+    {filter && <div className="st-panel grid gap-3 p-4 sm:grid-cols-2">
       <select aria-label="Campus or building" className={inputClass} value={site} onChange={e => { setSite(e.target.value); setStorage(""); }}>
         <option value="">All campuses</option>
         {campuses.map(c => <optgroup key={c} label={c}><option value={c}>All of {c}</option>
@@ -149,34 +156,38 @@ export default function Directory({ at, building, initial, items, ...context }: 
         status === "unknown" ? "Not counted" : status ? "Out of stock" : ""].filter(Boolean).join(" · ")}</span>
       <button className={action} onClick={clear}>Clear</button>
     </div>}
-    <div className="flex flex-wrap items-center gap-x-4">
-      <Link className={action} href={"/inventory/storage"+(location ? "?at="+location : "")}><Icon name="buildings" className="size-4"/>Storage</Link>
-      <Link className={action} prefetch={false} href={"/inventory/walk"+(storage ? "?storage="+storage : location ? "?at="+location : "")}>
-        <Icon name="camera" className="size-4"/>Supply walk</Link>
-    </div>
     {notice}
-    {!results.length && <div className="rounded-2xl border border-slate-200 bg-white px-4 py-10 text-center text-sm text-slate-600">
-      <p>{filters || query ? "No matches in this view." : "Add your first inventory item or start a supply walk."}</p>
-      {filters || query ? <button className={action} onClick={clear}>Clear filters</button> : null}
-    </div>}
-    {results.length > 0 && <div className="divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+    <section className="st-panel" aria-label="Inventory results">
+      <div className="inv-results">
+        <h2 aria-live="polite" aria-atomic="true">
+          {saved} {saved === 1 ? "item" : "items"}
+          {drafts > 0 && <span> · {drafts} {drafts === 1 ? "draft" : "drafts"}</span>}
+        </h2>
+        <Link className={action} href={"/inventory/storage"+(location ? "?at="+location : "")}>
+          <Icon name="buildings" className="size-4"/>Storage locations
+        </Link>
+      </div>
+      {!results.length && <div className="inv-empty">
+        <Icon name="inventory" className="mx-auto mb-3 size-8 text-brand"/>
+        <p>{filters || query ? "No items match your search." : "Add an item or scan your first shelf."}</p>
+        {filters || query ? <button className={action} onClick={clear}>Clear search and filters</button> : null}
+      </div>}
       {results.map(({i, draft, name, count, summary, map}) => (
-        <article className="flex items-center" key={i.id}>
-          <button className="flex min-w-0 flex-1 items-center gap-3 px-3 py-4 text-left hover:bg-slate-50 sm:px-5" onClick={() => move("", i.id)}>
+        <article className="inv-row" key={i.id}>
+          <button onClick={() => move("", i.id)}>
             <Thumbnail item={i}/>
-            <span className="min-w-0 flex-1">
-              <span className="block text-[15px] leading-5 font-semibold wrap-anywhere sm:text-base">{i.name}</span>
-              <span className="mt-1 block text-[13px] leading-[1.35] text-slate-600 wrap-anywhere">{name}{count>1 && " +"+(count-1)+" more"}</span>
-              {draft ? <span className="mt-1.5 inline-block rounded-md bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-900">Draft</span> :
-                <span className={"mt-1.5 block text-sm font-semibold tabular-nums "+(summary === "Not counted" ? "text-slate-500" :
-                  /^0( |$)/.test(summary) ? "text-amber-800" : "text-brand")}>{summary}</span>}
+            <span className="inv-desc">
+              <strong>{i.name}</strong>
+              <span>{name}{count > 1 && <span> · +{count - 1} more</span>}</span>
             </span>
+            <span className="inv-qty" data-state={draft ? "draft" : summary === "Not counted" ? "unknown" :
+              /^0( |$)/.test(summary) ? "empty" : undefined}>{draft ? "Draft" : summary}</span>
             <Icon name="down" className="size-4 -rotate-90 text-slate-400"/>
           </button>
-          {map && !draft && <Link className="mr-2 inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-semibold text-brand"
+          {map && !draft && <Link aria-label={"Map for "+i.name} className="inv-map"
             href={"/map?type=storage&place="+map}>Map</Link>}
         </article>
       ))}
-    </div>}
+    </section>
   </fieldset>;
 }

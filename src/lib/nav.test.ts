@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { navFor, onScreen, tabOf, quickActions, shortcuts } from "./nav";
+import { navFor, onScreen, tabOf, quickActions, shortcuts, mobileShortcuts } from "./nav";
 
 const labels = (hidden: string[], siteAdmin = false) =>
   navFor({ hidden, siteAdmin }).map((t) => `${t.label}: ${t.screens.map((s) => s.label).join(", ")}`);
@@ -61,11 +61,11 @@ test("shortcuts follow role and enabled screens", () => {
   const tabs = navFor({ hidden: ["assets", "capital"], siteAdmin: false });
   assert.deepEqual(
     quickActions(tabs, false).map((a) => a.href),
-    ["/work-orders/new"],
+    ["/work-orders/new", "/walkthroughs"],
   );
   assert.deepEqual(
     quickActions(tabs, true).map((a) => a.href),
-    ["/work-orders/new", "/invoices/upload"],
+    ["/work-orders/new", "/walkthroughs", "/invoices/upload"],
   );
   assert.equal(tabOf(tabs, "/cleaning")?.key, "upkeep");
 });
@@ -109,4 +109,14 @@ test("inventory shortcuts stay hidden without verified access, including for sit
     assert.ok(!quickActions(tabs, true).some((a) => a.href.startsWith("/inventory")));
     assert.ok(!shortcuts(tabs).some((g) => g.items.some((s) => s.href.startsWith("/inventory"))));
   }
+});
+
+test("mobile keeps Inventory one tap away and falls back to upkeep without access", () => {
+  const dock = (inventory: boolean, hidden: string[] = []) =>
+    mobileShortcuts(navFor({ inventory, hidden, siteAdmin: false })).map(s => s.href);
+  assert.deepEqual(dock(true), ["/dashboard", "/work-orders", "/inventory"]);
+  assert.deepEqual(dock(false), ["/dashboard", "/work-orders", "/upkeep"]);
+  assert.deepEqual(dock(true, ["assets", "work-orders"]), ["/dashboard", "/upkeep"]);
+  const hidden = navFor({ inventory: true, hidden: ["locations", "walkthroughs"], siteAdmin: true });
+  assert.ok(!quickActions(hidden, true).some(a => a.href.includes("walk")));
 });

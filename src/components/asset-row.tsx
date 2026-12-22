@@ -20,9 +20,10 @@ export function categoryIcon(category: string): IconName {
 type Equipment = {
   id: string; name: string; category: string; location: string;
   photo: string | null; code: string; description: string; retired: boolean; renaming: boolean; nested?: boolean;
+  renameAction?: typeof renameAsset;
 };
 
-export function AssetRow({ id, name, category, location, photo, code, description, retired, renaming, nested }: Equipment) {
+export function AssetRow({ id, name, category, location, photo, code, description, retired, renaming, nested, renameAction = renameAsset }: Equipment) {
   const [editing, setEditing] = useState(false);
   const [shown, setShown] = useState(name);
   const [draft, setDraft] = useState(name);
@@ -33,7 +34,7 @@ export function AssetRow({ id, name, category, location, photo, code, descriptio
     if (draft.trim() === shown) return setEditing(false);
     start(async () => {
       try {
-        const r = await renameAsset(id, draft);
+        const r = await renameAction(id, draft);
         if ("error" in r) return setError(r.error);
         setShown(r.name);
         setError(null);
@@ -76,7 +77,7 @@ export function AssetRow({ id, name, category, location, photo, code, descriptio
     );
   }
   return (
-    <div className="flex items-center hover:bg-slate-50">
+    <div className="eq-unit flex items-center hover:bg-slate-50">
       <Link href={`/assets/${id}`} data-equipment={shown}
         className={"flex min-w-0 flex-1 items-center gap-3 sm:gap-4 sm:px-5 " + (nested ? "px-4 py-3" : "p-3.5")}>
         {photo ? (
