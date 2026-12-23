@@ -353,6 +353,8 @@ export const workOrders = pgTable(
     pmTaskId: uuid("pm_task_id").references(() => pmTasks.id, { onDelete: "set null" }),
     assignedToId: uuid("assigned_to_id").references(() => users.id, { onDelete: "set null" }),
     createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    asanaItemId: uuid("asana_item_id").unique(),
+    reporterEmail: text("reporter_email"),
     reporterName: text("reporter_name"),
     reporterContact: text("reporter_contact"),
     // the person reporting ticked the box to get text updates about this request
@@ -1350,6 +1352,7 @@ export const eventPlans = pgTable("event_plans", {
 export type EventPlan = typeof eventPlans.$inferSelect;
 
 export const eventTasks = pgTable("event_tasks", {
+  category: text("category"),
   scheduleKey: text("schedule_key"),
   relativeMinutes: integer("relative_minutes"),
   copiedFrom: uuid("copied_from"),
@@ -1365,7 +1368,17 @@ export const eventTasks = pgTable("event_tasks", {
 }, t => [uniqueIndex("event_schedule_once").on(t.planId,t.scheduleKey),uniqueIndex("event_copy_once").on(t.planId,t.copiedFrom),index("event_tasks_org_plan").on(t.orgId,t.planId)]);
 export type EventTask = typeof eventTasks.$inferSelect;
 
+export type AsanaApproval = {
+  kind: "event" | "order" | "inspection" | "maintenance" | "walkthrough";
+  id: string;
+  notes: string;
+  title: string;
+  by: string;
+  at: string;
+};
 export type AsanaRules = {
+  collaborators?: string[];
+  assignees?: string[];
   project: string;
   assignee: string;
   following: boolean;
@@ -1401,6 +1414,7 @@ export const asanaItems = pgTable("asana_items", {
   orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
   workspace: text("workspace").notNull(),
   gid: text("gid").notNull(),
+  approval: jsonb("approval").$type<AsanaApproval>(),
   data: jsonb("data").$type<AsanaData>().notNull(),
   taskId: uuid("task_id").unique().references(() => eventTasks.id, { onDelete: "set null" }),
   dismissed: boolean("dismissed").notNull().default(false),
@@ -1425,7 +1439,7 @@ export type SeriesPayload =
   | {kind:"timeline"; steps:import("@/lib/event-timing").Step[]}
   | {kind:"layout"; layout:import("@/lib/room-layout").RoomLayout}
   | {kind:"equipment"; booking:Reservation}
-  | { kind: "task"; id: string; shared: boolean; title: string; teardown: boolean; owner: string | null; offset: number | null; minutes?:number|null }
+  | { kind: "task"; category?:string|null; id: string; shared: boolean; title: string; teardown: boolean; owner: string | null; offset: number | null; minutes?:number|null }
   | { kind: "note"; note: NonNullable<EventDetails["notes"]>[number] }
   | { kind: "file"; file: NonNullable<EventDetails["files"]>[number] }
   | { kind: "order"; id: string }

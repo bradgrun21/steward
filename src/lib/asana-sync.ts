@@ -4,7 +4,7 @@ import { getDb, schema, type DB } from "@/db";
 import type { AsanaConnection, AsanaData } from "@/db/schema";
 import { client, AsanaError } from "./asana-api";
 import { snapshot } from "./event-plans";
-import { suggest } from "./asana-match";
+import { peopleRules } from "./asana-routing";
 
 const { asanaConnections: connections, asanaItems: items, calendarEvents: events, eventPlans: plans, eventTasks: tasks } = schema;
 export function failure(e: unknown) {
@@ -33,7 +33,7 @@ export async function receive(db: DB, c: AsanaConnection, gid: string, data: Asa
       if (inserted) return inserted;
       return (await tx.select().from(items).where(and(source(c), eq(items.gid, gid))))[0];
     }
-    if (old.taskId) {
+    if (old.taskId && !old.approval) {
       // Only follow fields still in agreement with the last import. A staff edit wins.
       const [local] = await tx.select().from(tasks).where(and(eq(tasks.orgId, orgId), eq(tasks.id, old.taskId))).for("update");
       if (local) {
@@ -49,13 +49,10 @@ export async function receive(db: DB, c: AsanaConnection, gid: string, data: Asa
   });
 }
 
-export async function linkTask(db: DB, c: AsanaConnection, itemId: string, eventId: string, teardown: boolean, automatic = false, bulk?:{fd:FormData;zone:string}) {
-  return db.transaction(async tx => {
-    await check(tx, c);
-    const { orgId } = c;
-    const [item] = await tx.select().from(items).where(and(source(c), eq(items.id, itemId))).for("update");
-    if (!item) throw new AsanaError("Task unavailable.");
-    if (automatic && (item.taskId || item.dismissed || item.data.completed)) return;
+export async function linkTask(tx: DB, c: AsanaConnection, item: typeof items.$inferSelect,
+  eventId:string, teardown:boolean, category:string|null, bulk:{fd:FormData;zone:string},
+  draft?: {title:string;due:string|null;assignedToId:string|null}) {
+    const {orgId}=c;
     const [event] = await tx.select().from(events).where(and(eq(events.orgId, orgId), eq(events.id, eventId))).for("share");
     if (!event) throw new AsanaError("The event moved or was removed. Refresh and select again.");
     await tx.insert(plans).values({ orgId, ...snapshot(event) }).onConflictDoNothing();
@@ -63,10 +60,10 @@ export async function linkTask(db: DB, c: AsanaConnection, itemId: string, event
     const planId = plan.id;
     let taskId = item.taskId;
     if (taskId) {
-      await tx.update(tasks).set({ planId, teardown }).where(and(eq(tasks.orgId, orgId), eq(tasks.id, taskId)));
+      await tx.update(tasks).set({ planId, teardown, category }).where(and(eq(tasks.orgId, orgId), eq(tasks.id, taskId)));
     } else {
-      const { title, due, completed } = item.data;
-      const [created] = await tx.insert(tasks).values({ orgId, title, due, done: completed, planId, teardown }).returning();
+      if (!draft) throw new AsanaError("Review this task first.");
+      const [created] = await tx.insert(tasks).values({ orgId, ...draft, done: item.data.completed, planId, teardown, category }).returning();
       taskId = created.id;
     }
     if(bulk){
@@ -76,7 +73,6 @@ export async function linkTask(db: DB, c: AsanaConnection, itemId: string, event
     // If staff remove the linked checklist task later, do not silently recreate it.
     await tx.update(items).set({ taskId, dismissed: true }).where(and(source(c), eq(items.id, item.id)));
     return planId;
-  });
 }
 
 const active = new Set<string>();
@@ -88,7 +84,8 @@ export async function matchCalendar(db: DB, orgId: string) {
   return rows.map(({ event, details }) => ({ ...event, location: [details?.campus, event.location].filter(Boolean).join(" · ") }));
 }
 
-export async function syncAsana(db: DB, c: AsanaConnection, zone: string) {
+export async function syncAsana(db: DB, c: AsanaConnection, _zone: string) {
+  void _zone;
   if (active.has(c.orgId)) throw new AsanaError("A refresh is already running.");
   active.add(c.orgId);
   const started = new Date();
@@ -96,15 +93,16 @@ export async function syncAsana(db: DB, c: AsanaConnection, zone: string) {
   try {
     const service = client(c);
     const found = new Map<string, AsanaData>();
-    const projectTasks = new Set<string>();
-    for (const rule of ["project", "assignee", "following"] as const) {
-      if (!c.rules[rule]) continue;
+    const {assignees, collaborators} = peopleRules(c.rules,c.actor);
+    const filters = [
+      ...(c.rules.project ? [{rule:"project" as const, person:""}] : []),
+      ...assignees.map(person=>({rule:"assignee" as const,person})),
+      ...collaborators.map(person=>({rule:"following" as const,person}))
+    ];
+    for (const {rule, person} of filters) {
       try {
-        const { rows, more } = await service.discover(c, rule);
-        for (const [id, data] of rows) {
-          found.set(id, data);
-          if (rule === "project") projectTasks.add(id);
-        }
+        const { rows, more } = await service.discover(c, rule, person);
+        for (const [id, data] of rows) found.set(id, data);
         if (more) warnings.add("Only the first 500 matches per rule were checked. Narrow the source.");
       } catch (e) { warnings.add(failure(e)); }
     }
@@ -125,13 +123,9 @@ export async function syncAsana(db: DB, c: AsanaConnection, zone: string) {
       }
     }
     const existing = new Set(linked.map(row => row.gid));
-    const calendar = c.rules.automatic ? await matchCalendar(db, c.orgId) : [];
+    // Even legacy automatic rules only populate the owner's private inbox.
     for (const [id, data] of found) {
-      if (existing.has(id)) continue;
-      const row = await receive(db, c, id, data, started);
-      if (!row || row.dismissed || row.taskId || !projectTasks.has(id) || !calendar.length) continue;
-      const match = suggest(data, calendar, zone);
-      if (match?.strong) await linkTask(db, c, row.id, match.event.id, /tear\s*down|reset|clean\s*up/i.test(data.title), true);
+      if (!existing.has(id)) await receive(db, c, id, data, started);
     }
   } catch (e) { warnings.add(failure(e)); }
   finally { active.delete(c.orgId); }

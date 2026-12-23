@@ -30,7 +30,7 @@ export function option(e: Event, zone: string) {
 export function taskPayload(task: EventTask, event: Event, zone: string, fd: FormData): SeriesPayload {
   return {
     kind: "task", id: task.id, shared: fd.get("completion") === "shared", title: task.title, owner: task.assignedToId,
-    teardown: task.teardown, minutes:task.relativeMinutes, offset: task.due ? daysBetween(eventDay(event.startsAt, zone), task.due) : null
+    category:task.category, teardown: task.teardown, minutes:task.relativeMinutes, offset: task.due ? daysBetween(eventDay(event.startsAt, zone), task.due) : null
   };
 }
 
@@ -56,7 +56,7 @@ async function apply(tx: DB, e: Event, x: SeriesPayload, zone: string) {
       else {
         const owner = x.owner ? (await tx.select().from(u).where(and(eq(u.id, x.owner), eq(u.orgId, orgId), eq(u.active, true))))[0] : null;
         await tx.insert(t).values({
-          orgId, planId: plan.id, copiedFrom: x.id, relativeMinutes:x.minutes??null, title: x.title, teardown: x.teardown,
+          orgId, planId: plan.id, category:x.category, copiedFrom: x.id, relativeMinutes:x.minutes??null, title: x.title, teardown: x.teardown,
           assignedToId: owner && !(owner.role === "staff" && owner.hiddenTabs.includes("calendar")) ? owner.id : null,
           due: x.offset === null ? null : addDays(eventDay(e.startsAt, zone), x.offset)
         }).onConflictDoNothing();

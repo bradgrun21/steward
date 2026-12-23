@@ -1,3 +1,4 @@
+import { EventType } from "@/components/event-type";
 import {eventProgress,taskTime} from "@/lib/event-timing";
 import {Timeline} from "./timeline";
 import { materials } from "@/lib/room-layout";
@@ -56,7 +57,7 @@ export default async function EventPage({ params,searchParams }: { searchParams:
   const canOrder = !hidden.includes("work-orders");
   const db = await getDb();
   const a = schema.asanaItems;
-  const rawSources = jobs.length ? await db.select({ id:a.id, task:a.taskId, notes:sql<string>`${a.data}->>'notes'`, completed:sql<boolean>`(${a.data}->>'completed')::boolean` })
+  const rawSources = jobs.length ? await db.select({ id:a.id, task:a.taskId, notes:sql<string>`coalesce(${a.approval}->>'notes',${a.data}->>'notes')`, completed:sql<boolean>`(${a.data}->>'completed')::boolean` })
     .from(a).where(and(eq(a.orgId,org.id),inArray(a.taskId,jobs.map(j=>j.copiedFrom??j.id)))) : [];
   const sources=jobs.flatMap(j=>{
     const a=rawSources.find(r=>r.task===(j.copiedFrom??j.id));
@@ -135,7 +136,7 @@ export default async function EventPage({ params,searchParams }: { searchParams:
   const editor = (phase: string, task?: EventTask) => form(task ? "edit" : phase === "order" ? "order" : "task", <>
     <input className={inputClass} name="title" required maxLength={200} aria-label="Title" placeholder={phase === "order" ? "Repair needed" : "What needs doing?"} defaultValue={task?.title} />
     {phase === "order" ? <textarea className={inputClass} aria-label="Details" name="description" placeholder="Details" /> :
-      task ? <select className={inputClass} name="phase" aria-label="Phase" defaultValue={phase}><option value="setup">Setup</option><option value="teardown">Teardown</option></select> : <input type="hidden" name="phase" value={phase} />}
+      <EventType initial={task?.category} after={phase==="teardown"} fixed={!task}/>}
     <div className="grid gap-3 sm:grid-cols-2">
       <Field label="Assign to"><select name="owner" className={inputClass} defaultValue={task?.assignedToId ?? ""}><option value="">Unassigned</option>{team.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</select></Field>
       {task&&task.relativeMinutes!==null&&event&&!event.allDay?
@@ -154,7 +155,7 @@ export default async function EventPage({ params,searchParams }: { searchParams:
         const group=plans.filter(other=>other.details.sharedTasks?.includes(t.id)&&other.id!==t.planId).length;
         return <div key={t.id} className="border-b border-slate-100 pb-3">
           <div className="flex items-center gap-3">
-            <div className="min-w-0 flex-1 wrap-anywhere"><span className={t.done ? "line-through text-slate-500" : "font-semibold"}>{t.title}</span>
+            <div className="min-w-0 flex-1 wrap-anywhere"><span className={t.done ? "line-through text-slate-500" : "font-semibold"}>{t.title}</span>{t.category&&<small className="block text-teal-800">{t.category}</small>}
               <p className="text-xs text-slate-600">{team.find(m => m.id === t.assignedToId)?.name ?? "Unassigned"} · {scheduled(t)?when(scheduled(t)!):t.due ? formatDate(t.due) : "Event day"}</p>
             </div>
             {form("done", <Submit confirm={group?"Change completion on all "+(group+1)+" linked events?":undefined} variant="secondary" name="done" value={t.done ? "no" : "yes"}>{t.done ? "Reopen" : "Done"}</Submit>, t.id)}

@@ -1,3 +1,8 @@
+import {randomUUID} from "node:crypto";
+import {updateRequester} from "@/app/actions/requester";
+import {Requester,Compose} from "@/components/requester";
+import {senderName} from "@/lib/sms-templates";
+import {LEGAL} from "@/lib/legal";
 import { GroupSummary } from "@/components/nested-list";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -39,7 +44,7 @@ const { workOrders, workOrderEvents, users, assets, vendors, documents, pmTasks,
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export default async function WorkOrderPage({ params }: { params: Promise<{ id: string }> }) {
-  const { org, user, hidden } = await requireTab("work-orders");
+  const { org, user, hidden, home } = await requireTab("work-orders");
   const { id } = await params;
   if (!UUID.test(id)) notFound();
   const db = await getDb();
@@ -154,6 +159,22 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
           </span>
         }
       />
+      {wo.asanaItemId&&user.role==="admin"&&!home&&<details className="mb-4 rounded-xl bg-white p-4">
+        <summary className="cursor-pointer font-semibold">Requester updates · {wo.reporterName||wo.reporterContact||wo.reporterEmail||"Add contact"}</summary>
+        <Link className="st-link my-3 inline-block text-sm" href={"/events/asana?item="+wo.asanaItemId}>View Asana request ›</Link>
+        <details className="mb-3" open={!wo.reporterContact&&!wo.reporterEmail}>
+          <summary className="cursor-pointer text-sm">Edit contact</summary>
+          <ActionForm action={updateRequester.bind(null,id,"save")} className="space-y-2">
+            <Requester key={JSON.stringify([wo.reporterName,wo.reporterContact,wo.reporterEmail,wo.reporterSmsConsent])} name={wo.reporterName||""} phone={wo.reporterContact||""} email={wo.reporterEmail||""} consent={wo.reporterSmsConsent}/>
+            <Submit variant="secondary">Save contact</Submit>
+          </ActionForm>
+        </details>
+        {wo.reporterContact&&!wo.reporterSmsConsent&&<p className="text-sm">Text updates need permission from the requester.</p>}
+        {(wo.reporterContact&&wo.reporterSmsConsent&&smsConfigured())||(wo.reporterEmail&&emailConfigured())?
+          <ActionForm action={updateRequester.bind(null,id,"send")} className="space-y-3">
+            <Compose key={JSON.stringify([wo.reporterContact,wo.reporterEmail,wo.reporterSmsConsent])} attempt={randomUUID()} phone={wo.reporterSmsConsent&&smsConfigured()?wo.reporterContact||"":""} email={emailConfigured()?wo.reporterEmail||"":""} sender={senderName(org,LEGAL.brand)} number={wo.number}/>
+          </ActionForm>:<p className="text-sm">Add a contact with an enabled messaging channel to send an update.</p>}
+      </details>}
       {noticed.length > 0 && (
         <div className="mb-5">
           <SuggestionList items={noticed} linkJob={false} />

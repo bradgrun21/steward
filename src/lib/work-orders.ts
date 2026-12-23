@@ -20,6 +20,8 @@ type NewWorkOrder = {
   pmTaskId?: string | null;
   assignedToId?: string | null;
   createdById?: string | null;
+  asanaItemId?:string;
+  reporterEmail?:string|null;
   reporterName?: string | null;
   reporterContact?: string | null;
   reporterSmsConsent?: boolean;

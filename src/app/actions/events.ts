@@ -46,7 +46,7 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
     const rows=jobs.length ? await db.select().from(a).where(and(eq(a.orgId,orgId),inArray(a.taskId,jobs.map(t=>t.copiedFrom??t.id)))) : [];
     const sources=jobs.flatMap(j=>{
       const source=rows.find(r=>r.taskId===(j.copiedFrom??j.id));
-      return source?[{task:j.id,notes:source.data.notes}]:[];
+      return source?[{task:j.id,notes:source.approval?.notes??source.data.notes}]:[];
     });
     const input=briefInput(e,org.timezone,plan?.details??{},jobs,sources,plan?.id);
     if(input.hash!==str(fd,"hash")) return {error:stale};
@@ -96,7 +96,7 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
         return plan.id;
       }
       if (!event) throw new Invalid(stale);
-      const values = { title, assignedToId, due: due || null, teardown: str(fd, "phase") === "teardown" };
+      const values = { title, category: str(fd,"category",60)||null, assignedToId, due: due || null, teardown: str(fd, "phase") === "teardown" };
       const spread=(payload:import("@/db/schema").SeriesPayload)=>distribute(tx,event,org.timezone,fd,payload);
       switch (op) {
         case "timeline":{

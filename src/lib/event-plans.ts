@@ -37,7 +37,7 @@ export async function schedule(orgId: string, database?: DB) {
 
 export async function assignedEvents(orgId: string, userId: string, today: string, zone: string, database?: DB) {
   const db = database ?? await getDb();
-  const rows = await db.select({ task: t.title, due: t.due, id: p.id, event: c.title, start: c.startsAt, endsAt:c.endsAt,relativeMinutes:t.relativeMinutes, teardown: t.teardown })
+  const rows = await db.select({ category:t.category, task: t.title, due: t.due, id: p.id, event: c.title, start: c.startsAt, endsAt:c.endsAt,relativeMinutes:t.relativeMinutes, teardown: t.teardown })
     .from(t).innerJoin(p, and(eq(p.orgId, orgId), eq(p.id, t.planId)))
     .innerJoin(c, and(eq(c.orgId, orgId), eq(c.key, p.key)))
     .where(and(eq(t.orgId, orgId), eq(t.assignedToId, userId), eq(t.done, false))).orderBy(c.startsAt);

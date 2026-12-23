@@ -36,7 +36,7 @@ export function api(token: string) {
     }).catch(() => { throw new AsanaError("Asana did not respond. Refresh before retrying."); });
     if (!response.ok) throw new AsanaError(response.status === 401 ? "Reconnect with a valid Asana token."
       : response.status === 429 ? "Asana rate limit reached. Try again later."
-        : response.status === 403 && path.endsWith("/search") ? "Collaborator search needs Asana advanced search. Use project or assignee instead."
+        : [402,403].includes(response.status) && path.endsWith("/search") ? "Collaborator search needs Asana advanced search. Use project or assignee instead."
           : "Asana could not access this resource (" + response.status + "). Check the ID and permissions.");
     return await response.json() as { data: T; next_page?: { offset: string } | null };
   }
@@ -57,16 +57,16 @@ export function api(token: string) {
     const { data } = await request<Story[]>("tasks/" + id + "/stories", { limit: "100", opt_fields: "resource_subtype,text,created_by.name" });
     return data.filter(s => s.resource_subtype === "comment_added").slice(-10).map(s => ({ by: s.created_by?.name || "Asana", text: (s.text || "").slice(0, 3000) }));
   }
-  async function discover(c: AsanaConnection, source: "assignee" | "project" | "following") {
+  async function discover(c: AsanaConnection, source: "assignee" | "project" | "following", person?:string) {
     const { workspace, rules } = c;
     const search = source === "following";
     const path = search ? "workspaces/" + workspace + "/tasks/search" : "tasks";
     const query: Query = { limit: "100", opt_fields: fields };
-    if (search) Object.assign(query, { "followers.any": c.actor, completed: "false", sort_by: "created_at", sort_ascending: "false" });
+    if (search) Object.assign(query, { "followers.any": person ?? c.actor, completed: "false", sort_by: "created_at", sort_ascending: "false" });
     else {
       query.completed_since = "now";
       if (source === "project") query.project = rules.project;
-      else Object.assign(query, { workspace, assignee: rules.assignee });
+      else Object.assign(query, { workspace, assignee: person ?? rules.assignee });
     }
     const rows = new Map<string, AsanaData>();
     for (let page = 0; page < 5; page++) {
@@ -79,6 +79,18 @@ export function api(token: string) {
     return { rows, more: true };
   }
   return {
+    async directory(workspace: string) {
+      if (!gid(workspace)) throw new AsanaError("Check workspace.");
+      const people: Person[] = [];
+      const params: Query = {limit:"100",opt_fields:"gid,name"};
+      for(let n=0;n<10;n++){
+        const result=await request<Person[]>("workspaces/"+workspace+"/users",params);
+        people.push(...result.data.map(({gid,name})=>({gid,name})));
+        if(!result.next_page?.offset)break;
+        params.offset=result.next_page.offset;
+      }
+      return people.sort((a,b)=>a.name.localeCompare(b.name));
+    },
     me: async () => (await request<Person & { workspaces: Person[] }>("users/me", { opt_fields: "gid,name,workspaces.name" })).data,
     task, comments, discover,
     async send(id: string, action: "complete" | "reopen" | "comment", text: string) {

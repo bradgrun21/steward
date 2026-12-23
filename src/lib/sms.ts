@@ -137,6 +137,9 @@ export async function recordOptOut(phone: string): Promise<number> {
     await db.update(vendorContacts).set({ textOkAt: null }).where(eq(vendorContacts.id, c.id));
     changed++;
   }
+  const w=schema.workOrders;
+  const revoked=await db.update(w).set({reporterSmsConsent:false}).where(and(isNotNull(w.asanaItemId),eq(w.reporterContact,number),eq(w.reporterSmsConsent,true))).returning({id:w.id});
+  changed+=revoked.length;
   const gone = await db.delete(smsSignups).where(and(eq(smsSignups.phone, number.slice(1)))).returning({ id: smsSignups.id });
   return changed + gone.length;
 }

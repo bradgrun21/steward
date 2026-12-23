@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { and, asc, eq } from "drizzle-orm";
 import { WorkFilters, WorkHeader, VIEWS } from "@/components/work-views";
 import type { WorkView } from "@/lib/work-order-list";
@@ -27,7 +28,7 @@ export default async function WorkOrdersPage({
     pick?: string;
   }>;
 }) {
-  const { org, user } = await requireTab("work-orders");
+  const { org, user, home } = await requireTab("work-orders");
   await generateDueMaintenance(org, await baseUrl());
   const sp = await searchParams;
   const view = (Object.keys(VIEWS) as WorkView[]).find((key) => key === sp.view) ?? "active";
@@ -38,7 +39,8 @@ export default async function WorkOrdersPage({
   if (view !== "active") query.set("view", view);
   if (q) query.set("q", q);
   const listUrl = query.size ? `/work-orders?${query}` : "/work-orders";
-  const header = <WorkHeader board={board} listUrl={listUrl} />;
+  const header = <><WorkHeader board={board} listUrl={listUrl} />
+    {user.role==="admin"&&!home&&<Link className="st-link mb-3 inline-block text-sm" href="/events/asana">Asana inbox ›</Link>}</>;
   if (board) {
     return (
       <div className="st-board">
