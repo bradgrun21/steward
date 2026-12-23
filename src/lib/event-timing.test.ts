@@ -1,0 +1,67 @@
+import { roomConflict } from "./event-rules";
+import assert from "node:assert/strict";
+import test from "node:test";
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { migrate } from "drizzle-orm/pglite/migrator";
+import { eq } from "drizzle-orm";
+import { schema } from "@/db";
+import { addSteps } from "./event-automation";
+import { defaults, stepsInput, summary, taskTime } from "./event-timing";
+import { assignedEvents, schedule } from "./event-plans";
+import { saveManual } from "./manual-events";
+import { distribute } from "./event-series";
+
+test("Setup progress stays separate from open repairs, teardown and unreviewed events", () => {
+  const setup = { teardown: false, title: "Tables", done: true, assignedToId: null };
+  const jobs = [setup, { ...setup, teardown: true, done: false }];
+  assert.equal(summary([], [], false).percent, null);
+  assert.equal(summary(jobs, [], false).ready, true);
+  assert.equal(summary(jobs, ["Shortage"], false).ready, false);
+  assert.equal(summary(jobs, ["Open repair"], false).percent, 100);
+  assert.equal(summary(jobs, [], true).ready, false);
+  assert.equal(summary([...jobs, { ...setup, done: false }], [], false).percent, 50);
+  assert.ok(!stepsInput.safeParse([{ ...defaults[0], minutes: 1441, owner: null }]).success);
+});
+
+test("Ten dates follow local times, preserve existing work and move with rescheduling", async t => {
+  const pg = new PGlite();
+  t.after(() => pg.close());
+  const db = drizzle(pg, { schema });
+  await migrate(db, { migrationsFolder: "drizzle" });
+  const { organizations, users, eventTasks: tasks } = schema;
+  const [org, other] = await db.insert(organizations).values([{ name: "Demo", slug: "demo" }, { name: "Other", slug: "org2" }]).returning();
+  const orgId = org.id;
+  const [person, foreign] = await db.insert(users).values([{ orgId, name: "Staff", email: "one@example.org", passwordHash: "" }, { orgId: other.id, name: "Foreign", email: "two@example.org", passwordHash: "" }]).returning();
+  const input = { title: "Class", date: "2027-03-03", start: "01:00", end: "02:00", location: "Hall", campus: "Mission", description: "", allDay: false, overnight: false };
+  const { planId } = await saveManual(db, org, null, { ...input, count: 10 });
+  assert.ok(planId);
+  const data = await schedule(orgId, db);
+  const first = data.events[0], plan = data.byKey.get(first.key)!;
+  const simultaneous = { ...first, key: "second" };
+  assert.equal(roomConflict(first, simultaneous, "Mission", "Edinburg"), null);
+  assert.ok(roomConflict(first, simultaneous, "Mission", "Mission"));
+  const steps = defaults.map(s => ({ ...s, owner: s.key === "lock" ? foreign.id : person.id }));
+  const fd = new FormData();
+  fd.set("scope", "all");
+  for (const event of data.events.slice(1)) fd.append("also", event.id);
+  await db.insert(tasks).values({ planId, orgId, title: "Arrange tables and chairs", done: true });
+  for (let i = 0; i < 2; i++)await db.transaction(async tx => {
+    await addSteps(tx, plan, steps);
+    await distribute(tx, first, org.timezone, fd, { kind: "timeline", steps });
+  });
+  const result = await schedule(orgId, db);
+  assert.equal(result.tasks.length, 70);
+  assert.equal(result.tasks.filter(t => t.done).length, 1);
+  assert.ok(result.tasks.every(t => t.assignedToId !== foreign.id));
+  const yesterday = await assignedEvents(orgId, person.id, "2027-03-02", org.timezone, db);
+  assert.equal(yesterday.length, 1);
+  assert.equal(yesterday[0].time, "11:00 PM");
+  const air = result.tasksByPlan.get(planId)!.find(t => t.scheduleKey === "air")!;
+  await db.update(tasks).set({ done: true }).where(eq(tasks.id, air.id));
+  await saveManual(db, org, first.id, { ...input, start: "18:00", end: "20:00" });
+  const moved = await schedule(orgId, db);
+  assert.ok(moved.tasksByPlan.get(planId)?.find(t => t.id === air.id)?.done);
+  assert.equal(taskTime(moved.current.get(first.key)!, air)?.toISOString(), "2027-03-03T22:00:00.000Z");
+  assert.equal(taskTime(moved.events[2], air)?.toISOString(), "2027-03-17T04:00:00.000Z");
+});

@@ -1,5 +1,7 @@
 "use server";
 
+import { addSteps } from "@/lib/event-automation";
+import { stepsInput } from "@/lib/event-timing";
 import { drawing,fit,attachLayout } from "@/lib/room-layout";
 import { randomUUID, randomBytes } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
@@ -97,6 +99,21 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
       const values = { title, assignedToId, due: due || null, teardown: str(fd, "phase") === "teardown" };
       const spread=(payload:import("@/db/schema").SeriesPayload)=>distribute(tx,event,org.timezone,fd,payload);
       switch (op) {
+        case "timeline":{
+          if(event.allDay)throw new Invalid("Choose a timed event for a schedule.");
+          let input;
+          try{input=JSON.parse(str(fd,"steps",10000));}catch{throw new Invalid("Check the schedule.");}
+          const result=stepsInput.safeParse(input);
+          if(!result.success)throw new Invalid("Choose tasks with a title and 0–1440 minutes.");
+          for(const owner of new Set(result.data.map(s=>s.owner))){
+            if(!owner)continue;
+            const [person]=await tx.select().from(users).where(and(eq(users.orgId,orgId),eq(users.active,true),eq(users.id,owner)));
+            if(!person||person.role==="staff"&&person.hiddenTabs.includes("calendar"))throw new Invalid("Select an active calendar team member.");
+          }
+          await addSteps(tx,plan,result.data);
+          await spread({kind:"timeline",steps:result.data});
+          break;
+        }
         case "layout":{
           if((d.layout?.version??"")!==str(fd,"version"))throw new Invalid("Another person changed this layout. Reload before saving.");
           let raw;
@@ -214,7 +231,9 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
             if (user.role !== "admin") throw new Invalid("Only admins can remove tasks.");
             await tx.delete(t).where(ownTask);
           } else {
-            const updated = await tx.update(t).set(op === "done" ? { done: str(fd, "done") === "yes" } : values).where(ownTask).returning({ id: t.id });
+            const minutes=str(fd,"minutes")!==""?Number(str(fd,"minutes")):null;
+            if(minutes!==null&&(!Number.isInteger(minutes)||minutes<0||minutes>1440||event.allDay)) throw new Invalid("Enter 0–1440 minutes for a timed event.");
+            const updated = await tx.update(t).set(op === "done" ? { done: str(fd, "done") === "yes" } : {...values,relativeMinutes:minutes,due:minutes===null?values.due:null}).where(ownTask).returning({ id: t.id });
             if (!updated.length) throw new Invalid(stale);
           }
           break;
@@ -245,6 +264,7 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
   revalidatePath("/dashboard");
   if(["reserve","release","reconnect"].includes(op))revalidatePath("/inventory");
   if (op === "order") revalidatePath("/work-orders");
+  if(op==="timeline")redirect("/events/"+target+"#setup");
   if(op==="layout")redirect("/events/"+target+"?room=1#room");
   redirect("/events/" + target + (["reserve","release"].includes(op)?"?equipment=1#equipment":""));
 }

@@ -435,6 +435,13 @@
       "when": 1797960178416,
       "tag": "0061_event_series",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1797960178417,
+      "tag": "0062_event_timing",
+      "breakpoints": true
     }
   ]
 }

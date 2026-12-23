@@ -6,9 +6,9 @@ import { z } from "zod";
 import type { CalendarEventRow, EventDetails, EventTask } from "@/db/schema";
 import { readDocument } from "./uploads";
 import { formatDateTime } from "./dates";
-import { campusFor } from "./event-rules";
+import { roomConflict } from "./event-rules";
 
-export function warnings(e: CalendarEventRow, others: CalendarEventRow[], zone: string, details: EventDetails, jobs: EventTask[]) {
+export function warnings(e: CalendarEventRow, others: CalendarEventRow[], zone: string, details: EventDetails, jobs: EventTask[], plans?: ReadonlyMap<string, { details: EventDetails }>) {
   const list: string[] = [];
   if (!e.location && !e.roomIds.length) list.push("Confirm the room.");
   if (e.unsure.length) list.push("Check room matches for " + e.unsure.join(", "));
@@ -16,13 +16,9 @@ export function warnings(e: CalendarEventRow, others: CalendarEventRow[], zone: 
   if (!jobs.some(j => !j.teardown)) list.push("Confirm setup needs.");
   if (jobs.some(j => !j.done && !j.assignedToId)) list.push("Assign open tasks.");
   for (const o of others) {
-    if (o.key === e.key || o.orgId !== e.orgId) continue;
-    const gap = Math.max(+o.startsAt - +e.endsAt, +e.startsAt - +o.endsAt) / 60000;
-    if (gap >= 30) continue;
-    const same = e.roomIds.some(id => o.roomIds.includes(id));
-    const place = e.location.trim().toLowerCase();
-    if (!same && (e.roomIds.length && o.roomIds.length || !place || place !== o.location.trim().toLowerCase() ||
-      campusFor(details.campus, [], e.location, e.title) !== campusFor(undefined, [], o.location, o.title))) continue;
+    const conflict = roomConflict(e, o, details.campus, plans?.get(o.key)?.details.campus);
+    if (!conflict) continue;
+    const { gap, same } = conflict;
     list.push((same ? "" : "Possible ") + (gap < 0 ? "Room overlap" : Math.floor(gap) + " min turnaround") + " · " + o.title + " · " + formatDateTime(o.startsAt, zone));
   }
   return list;

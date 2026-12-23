@@ -1,3 +1,4 @@
+import {addSteps} from "./event-automation";
 import { attachLayout } from "./room-layout";
 import { setBooking,poolKey } from "./reservations";
 import { createHash } from "node:crypto";
@@ -29,7 +30,7 @@ export function option(e: Event, zone: string) {
 export function taskPayload(task: EventTask, event: Event, zone: string, fd: FormData): SeriesPayload {
   return {
     kind: "task", id: task.id, shared: fd.get("completion") === "shared", title: task.title, owner: task.assignedToId,
-    teardown: task.teardown, offset: task.due ? daysBetween(eventDay(event.startsAt, zone), task.due) : null
+    teardown: task.teardown, minutes:task.relativeMinutes, offset: task.due ? daysBetween(eventDay(event.startsAt, zone), task.due) : null
   };
 }
 
@@ -40,6 +41,7 @@ async function apply(tx: DB, e: Event, x: SeriesPayload, zone: string) {
   const [plan] = await tx.select().from(p).where(owned).for("update");
   const d = plan.details;
   switch (x.kind) {
+    case "timeline": if(!e.allDay)await addSteps(tx,plan,x.steps);return;
     case "layout":
       if(d.layout)return;
       attachLayout(d,x.layout);break;
@@ -54,7 +56,7 @@ async function apply(tx: DB, e: Event, x: SeriesPayload, zone: string) {
       else {
         const owner = x.owner ? (await tx.select().from(u).where(and(eq(u.id, x.owner), eq(u.orgId, orgId), eq(u.active, true))))[0] : null;
         await tx.insert(t).values({
-          orgId, planId: plan.id, copiedFrom: x.id, title: x.title, teardown: x.teardown,
+          orgId, planId: plan.id, copiedFrom: x.id, relativeMinutes:x.minutes??null, title: x.title, teardown: x.teardown,
           assignedToId: owner && !(owner.role === "staff" && owner.hiddenTabs.includes("calendar")) ? owner.id : null,
           due: x.offset === null ? null : addDays(eventDay(e.startsAt, zone), x.offset)
         }).onConflictDoNothing();
@@ -92,6 +94,10 @@ export async function distribute(tx: DB, anchor: Event, zone: string, fd: FormDa
   if (dates.length !== ids.length || dates.some(e => !ids.includes(e.id))) throw new SeriesError("The dates changed. Refresh before applying this assignment.");
   for (const date of dates) await apply(tx, date, payload, zone);
   if (!anchor.manual && !custom && fd.has("follow") && (payload.kind!=="equipment"||payload.booking.quantity>0)) {
+    if(payload.kind==="timeline"){
+      const rules=await tx.select().from(r).where(and(eq(r.orgId,orgId),eq(r.series,series))).for("update");
+      if(rules.some(row=>row.payload.kind==="timeline"))throw new SeriesError("A schedule already follows this series. Uncheck later dates or stop the old schedule first.");
+    }
     if(payload.kind==="layout"){
       const rules=await tx.select().from(r).where(and(eq(r.orgId,orgId),eq(r.series,series))).for("update");
       if(rules.some(row=>row.payload.kind==="layout"))throw new SeriesError("A layout already follows this series. Uncheck later dates or stop that series assignment first.");

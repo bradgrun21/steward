@@ -43,7 +43,7 @@ function Attention({ rows }: { rows: TodayAttention[] }) {
 }
 
 type TodayProps = {
-  eventJobs?: {id:string;task:string;event:string;due:string;teardown:boolean}[];
+  eventJobs?: {id:string;task:string;event:string;due:string;time?:string;teardown:boolean}[];
   name: string;
   hour: number;
   attention: TodayAttention[];
@@ -143,7 +143,7 @@ export function Today({
           {eventJobs.length > 0 && <details open className="st-tree st-branch">
             <GroupSummary icon="calendar" title="My event tasks" summary="Due today or earlier" count={eventJobs.length}/>
             <div className="st-contents">{eventJobs.map((job,i)=><Link key={job.id+i} className="st-leaf st-child" href={"/events/"+job.id+"#"+(job.teardown?"teardown":"setup")}>
-              <span>{job.task}<small className="block text-slate-600">{job.event} · {job.teardown?"Teardown":"Setup"} · {dueLabel(job.due,today)}</small></span>
+              <span>{job.task}<small className="block text-slate-600">{job.event} · {job.teardown?"Teardown":"Setup"} · {dueLabel(job.due,today)}{job.time&&" · "+job.time}</small></span>
             </Link>)}</div>
           </details>}
           {counts && (

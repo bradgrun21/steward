@@ -1,3 +1,5 @@
+import {eventProgress,taskTime} from "@/lib/event-timing";
+import {Timeline} from "./timeline";
 import { materials } from "@/lib/room-layout";
 import { Drawing } from "./room/drawing";
 import { equipment } from "@/lib/reservation-data";
@@ -18,7 +20,7 @@ import { getDb, schema } from "@/db";
 import type { EventTask } from "@/db/schema";
 import { requireTab } from "@/lib/auth";
 import { schedule } from "@/lib/event-plans";
-import { campusFor, eventDay, readiness } from "@/lib/event-rules";
+import { campusFor, eventDay } from "@/lib/event-rules";
 import { teamOptions, locationOptions } from "@/lib/queries";
 import { formatDateTime, formatDate } from "@/lib/dates";
 import { STATUS_LABEL } from "@/lib/constants";
@@ -74,7 +76,7 @@ export default async function EventPage({ params,searchParams }: { searchParams:
   const b=d.brief;
   const hash=event?briefInput(event,org.timezone,d,jobs,sources,plan?.id).hash:"";
   const stale=b&&hash!==b.hash;
-  const flags=event?warnings(event,events,org.timezone,d,jobs):[];
+  const flags=event?warnings(event,events,org.timezone,d,jobs,byKey):[];
   const repairs=orders.filter(o=>o.status!=="done"&&o.status!=="cancelled"&&(linked.includes(o)||event?.roomIds.includes(o.locationId??"")));
   const u=schema.users,m=schema.eventMessages;
   const recipients=admin&&event&&smsConfigured()?(await db.select({id:u.id,name:u.name,phone:u.phone,active:u.active,smsConsentAt:u.smsConsentAt}).from(u).where(and(eq(u.orgId,org.id),eq(u.active,true))))
@@ -92,6 +94,12 @@ export default async function EventPage({ params,searchParams }: { searchParams:
   const stockAlert=shortage?shortage.status+" "+shortage.pool?.name:issues.some(h=>h.transfer)?"Transfer needed":issues.length?"Check equipment":"";
   if(stockAlert)flags.push(stockAlert+" · see Equipment");
   const checks=flags.length+repairs.length;
+  const blockers=[stockAlert,repairs.length?"Open repair":"",flags.some(f=>/overlap|turnaround/i.test(f))?"Room conflict":"",!event?.roomIds.length&&!event?.location?"Check room":""].filter(Boolean);
+  const progress=event?eventProgress(event,jobs,blockers):null;
+  function scheduled(t:EventTask){
+    const e=t.planId===plan?.id?event:livePlans.get(t.planId);
+    return e?taskTime(e,t):null;
+  }
   const options=events.map(e=>option(e,org.timezone));
   const series=event?seriesId(event):"";
   const dates=series?options.filter(o=>o.series===series):[];
@@ -100,6 +108,7 @@ export default async function EventPage({ params,searchParams }: { searchParams:
   const activeRules=allRules.filter(rule=>rule.payload.kind!=="equipment"||stock);
   function ruleLabel(x:import("@/db/schema").SeriesPayload){
     switch(x.kind){
+      case "timeline":return "Schedule · "+x.steps.length+" tasks";
       case "layout":return "Layout · "+x.layout.name;
       case "equipment":return "Equipment · "+x.booking.quantity+" "+(stock?.catalog.find(pool=>pool.key===poolKey(x.booking))?.name??"items");
       case "task":return x.title;
@@ -129,12 +138,14 @@ export default async function EventPage({ params,searchParams }: { searchParams:
       task ? <select className={inputClass} name="phase" aria-label="Phase" defaultValue={phase}><option value="setup">Setup</option><option value="teardown">Teardown</option></select> : <input type="hidden" name="phase" value={phase} />}
     <div className="grid gap-3 sm:grid-cols-2">
       <Field label="Assign to"><select name="owner" className={inputClass} defaultValue={task?.assignedToId ?? ""}><option value="">Unassigned</option>{team.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</select></Field>
-      <Field label="Due" hint={phase !== "order" ? "Blank follows the event date." : undefined}><input name="due" type="date" className={inputClass} defaultValue={task?.due ?? ""} /></Field>
+      {task&&task.relativeMinutes!==null&&event&&!event.allDay?
+      <Field label="Minutes before start / after end" hint="Setup uses start. Teardown uses end."><input name="minutes" type="number" className={inputClass} required min={0} max={1440} defaultValue={task.relativeMinutes}/></Field>:
+      <Field label="Due" hint={phase !== "order" ? "Blank follows the event date." : undefined}><input name="due" type="date" className={inputClass} defaultValue={task?.due ?? ""} /></Field>}
     </div>{!task&&scope(phase!=="order",phase==="order"?"One work order is linked to each selected event.":undefined)}<Submit>{task ? "Save changes" : phase === "order" ? "Create work order" : "Add task"}</Submit>
   </>, task?.id);
   function checklist(teardown: boolean) {
     const phase = teardown ? "teardown" : "setup";
-    const list = jobs.filter(t => t.teardown === teardown);
+    const list = jobs.filter(t => t.teardown === teardown).sort((a,b)=>(scheduled(a)?.getTime()??Infinity)-(scheduled(b)?.getTime()??Infinity));
     const done = list.filter(t => t.done).length;
     return section(teardown ? "clock" : "check", teardown ? "Teardown" : "Setup", list.length ? done + " of " + list.length + " done" : "No tasks yet", <>
       {list.map(t => {
@@ -144,7 +155,7 @@ export default async function EventPage({ params,searchParams }: { searchParams:
         return <div key={t.id} className="border-b border-slate-100 pb-3">
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1 wrap-anywhere"><span className={t.done ? "line-through text-slate-500" : "font-semibold"}>{t.title}</span>
-              <p className="text-xs text-slate-600">{team.find(m => m.id === t.assignedToId)?.name ?? "Unassigned"} · {t.due ? formatDate(t.due) : "Event day"}</p>
+              <p className="text-xs text-slate-600">{team.find(m => m.id === t.assignedToId)?.name ?? "Unassigned"} · {scheduled(t)?when(scheduled(t)!):t.due ? formatDate(t.due) : "Event day"}</p>
             </div>
             {form("done", <Submit confirm={group?"Change completion on all "+(group+1)+" linked events?":undefined} variant="secondary" name="done" value={t.done ? "no" : "yes"}>{t.done ? "Reopen" : "Done"}</Submit>, t.id)}
           </div>
@@ -173,7 +184,8 @@ export default async function EventPage({ params,searchParams }: { searchParams:
     </div>
     <header className="st-group-header">
       <div className="flex flex-wrap items-center justify-between gap-2"><h1>{record.title}</h1>
-        <span className="rounded-xl bg-white px-3 py-2 text-sm font-semibold">{event ? stockAlert||readiness(jobs) : "Off calendar"}</span></div>
+        <span className="rounded-xl bg-white px-3 py-2 text-sm font-semibold">{progress?progress.status:"Off calendar"}</span></div>
+      {progress&&progress.total>0&&<p className="mt-2 text-sm">Setup · {progress.done}/{progress.total} complete ({progress.percent}%)</p>}
       <p className="mt-2 font-medium">{start}{end && " – " + end}</p>
       <p className="mt-1 text-sm wrap-anywhere">{[campus, places.join(", ") || record.location].filter((v, i, a) => v && a.indexOf(v) === i).join(" · ")}</p>
       {dates.length>1&&<details className="mt-2 text-sm"><summary className="cursor-pointer font-semibold">Series · {dates.findIndex(o=>o.id===event?.id)+1} of {dates.length} dates</summary>
@@ -187,6 +199,9 @@ export default async function EventPage({ params,searchParams }: { searchParams:
     </div>}
     {!event?.manual && org.cleaning?.syncError && <p className="mb-4 text-amber-900">Calendar refresh failed. Verify the time before setup.</p>}
     <div className="st-tree">
+      {event&&!event.allDay&&section("clock","Setup & teardown schedule","Build timed tasks for this event or series",
+        form("timeline",<Timeline start={+event.startsAt} end={+event.endsAt} zone={org.timezone} id={event.id} options={options} team={team}
+          existing={jobs.flatMap(t=>t.scheduleKey?[t.scheduleKey]:[])}/>),undefined,false,"schedule")}
       {(event||d.layout)&&section("calendar","Room layout",d.layout?.name??"Draw a setup or reuse a saved layout",<>
         {d.layout&&<>
           <Drawing pieces={d.layout.pieces} src={d.layout.floor?"/events/"+plan!.id+"/files/"+d.layout.floor.storedName:undefined} pdf={d.layout.floor?.storedName.endsWith(".pdf")}/>
