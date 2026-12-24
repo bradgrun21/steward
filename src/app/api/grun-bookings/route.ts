@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 
 // The private token lives exclusively in the marketing site's secret store.
-// This route accepts only authenticated walkthrough alerts for a single team inbox.
+// This route accepts only authenticated walkthrough and service alerts for a single team inbox.
 const tokenFingerprint = Buffer.from("b8c4fd0afd8f7004588ddd04e8b35719fb3de7a1aa1f08e7c4026ca37c4e21dd", "hex");
 const inbox = "facilities@grunsolutionstx.com";
 const bookings = "https://grun-solutions-facilities.workspace-336229.chatgpt.site/bookings";
@@ -23,6 +23,32 @@ export async function POST(request: Request) {
   let data;
   try { data = JSON.parse(raw); } catch { return response(false, 400); }
   if (data?.action === "check") return response(true, 200);
+  // A fixed link and a server-generated reference keep details and uploads in the owner dashboard.
+  if (data?.action === "service") {
+    const id = data.id;
+    if (typeof id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+      return response(false, 400);
+    }
+    const ref = "GS-" + id.slice(0,8).toUpperCase();
+    const dashboard = new URL("/requests", bookings);
+    dashboard.hash = ref;
+    const message = [
+      "A new one-time service request is ready for review.", "Reference " + ref, "",
+      "Sign in as the site owner to see the project, contact details and any photos.",
+      dashboard.href
+    ].join("\n");
+    try {
+      const result = await fetch("https://api.resend.com/emails", {
+        method: "POST", redirect: "error",
+        headers: { Authorization: "Bearer " + key, "Content-Type": "application/json",
+          "Idempotency-Key": "grun-service-" + id },
+        body: JSON.stringify({from, to:[inbox], subject:"Grun service request · " + ref, text:message}),
+        signal: AbortSignal.timeout(6000),
+      });
+      if (result.ok && (await result.json()).id) return response(true, 200);
+    } catch { /* The private inbox offers an alert retry. */ }
+    return response(false, 502);
+  }
   const b = data?.booking;
   if (data?.action !== "book" || !b ||
       ![b.id,b.email,b.company,b.person,b.slot,b.address].every(s => typeof s === "string" &&
