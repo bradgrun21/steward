@@ -14,7 +14,7 @@ import { isValidDate } from "./dates";
 
 export function version(d: AsanaData) {
   return createHash("sha256")
-    .update(JSON.stringify([d.title, d.notes, d.due, d.completed, d.projects, d.assignee]))
+    .update(JSON.stringify([d.title, d.notes, d.due, d.completed, d.projects, d.assignee, d.projectIds, d.assigneeId]))
     .digest("hex");
 }
 const { asanaConnections, asanaItems: items, users, locations, pmTasks, walkthroughs } = schema;

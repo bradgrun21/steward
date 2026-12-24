@@ -4,10 +4,11 @@ import type { option } from "@/lib/event-series";
 import { inputClass } from "@/components/ui";
 
 export type Option = ReturnType<typeof option>;
-export function Scope({ options, id, task = false, hint, existing = false }: { options: Option[]; id: string; task?: boolean; hint?: string; existing?: boolean }) {
+export function Scope({ options, id, task = false, asana = false, hint, existing = false }: { options: Option[]; id: string; task?: boolean; asana?: boolean; hint?: string; existing?: boolean }) {
   const [mode, set] = useState(existing ? "" : "one");
   const [term, search] = useState("");
   const [picked, choose] = useState<string[]>([]);
+  const [follow, setFollow] = useState(true);
   const [shared, share] = useState(false);
   const anchor = options.find(o => o.id === id);
   if (!anchor) return null;
@@ -22,7 +23,7 @@ export function Scope({ options, id, task = false, hint, existing = false }: { o
       <select className={inputClass + " mt-1"} name="scope" required value={mode} onChange={e => set(e.target.value)}>
         {existing && <option disabled value="">Choose additional events</option>}
         {!existing && <option value="one">This event only</option>}
-        {series.length > 1 && <><option value="future">This and future dates ({ahead.length})</option>
+        {(series.length > 1 || (asana && !anchor.manual && !!anchor.series)) && <><option value="future">This and future dates ({ahead.length})</option>
           <option value="all">Entire series ({series.length})</option></>}
         <option value="pick">Choose dates or other events</option>
       </select>
@@ -45,7 +46,7 @@ export function Scope({ options, id, task = false, hint, existing = false }: { o
       <details><summary className="cursor-pointer font-semibold">Review {targets.length + 1} {targets.length ? "events" : "event"} including this one</summary>
         <div className="max-h-48 overflow-auto">{[anchor, ...targets].map(o => <p key={o.id} className="py-1 wrap-anywhere">{o.label}</p>)}</div>
       </details>
-      {!anchor.manual && !custom && <label className="block"><input type="checkbox" name="follow" defaultChecked /> Include later dates synced with this series ID</label>}
+      {!anchor.manual && !custom && <label className="block"><input type="checkbox" name="follow" checked={follow} onChange={e=>setFollow(e.target.checked)} /> Include later dates synced with this series ID</label>}
       {task && <>
         <label className="block font-medium">Completion
           <select name="completion" className={inputClass + " mt-1"} value={shared ? "shared" : "independent"} onChange={e => share(e.target.value === "shared")}>
@@ -54,6 +55,11 @@ export function Scope({ options, id, task = false, hint, existing = false }: { o
         </label>
         <p>{shared ? "One task and due date. Changes affect every linked event." : "Each additional date gets an open task. Due dates shift with the event. Existing links and copies stay unchanged."}</p>
       </>}
+      {asana && !shared && follow && !custom && !anchor.manual && <div className="rounded-lg bg-white p-3">
+        <label className="flex items-start gap-2 font-medium"><input type="checkbox" className="mt-1" name="matchRepeats" defaultChecked />
+          Automatically link future Asana tasks to this series</label>
+        <p className="mt-1 text-xs text-slate-600">Matches the Asana title, project (or assignee without a project), campus and due date relative to the event. Uncertain matches stay in your inbox.</p>
+      </div>}
       {hint && <p>{hint}</p>}
     </>}
   </div>;

@@ -22,7 +22,7 @@ type Task = Person & {
   workspace: Person; projects: Person[]; created_at: string;
 };
 type Story = { resource_subtype: string; created_by: Person | null; text: string };
-const fields = "gid,name,notes,completed,due_on,assignee.name,workspace.gid,projects.name,created_at";
+const fields = "gid,name,notes,completed,due_on,assignee.gid,assignee.name,workspace.gid,projects.gid,projects.name,created_at";
 type Query = Record<string, string>;
 
 export function api(token: string) {
@@ -44,6 +44,7 @@ export function api(token: string) {
     if (!gid(t.gid) || t.workspace?.gid !== workspace || typeof t.completed !== "boolean") throw new AsanaError("Task is outside the selected workspace or inaccessible.");
     return {
       title: t.name?.slice(0, 200) || "Untitled task", due: t.due_on || null, notes: (t.notes || "").slice(0, 12000),
+      projectIds: (t.projects || []).map(p => p.gid).sort(), assigneeId: t.assignee?.gid || "",
       completed: t.completed, assignee: t.assignee?.name || "", projects: (t.projects || []).map(p => p.name)
     };
   }

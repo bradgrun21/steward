@@ -1375,6 +1375,7 @@ export const eventTasks = pgTable("event_tasks", {
 export type EventTask = typeof eventTasks.$inferSelect;
 
 export type AsanaApproval = {
+  autoLinked?: boolean;
   kind: "event" | "order" | "inspection" | "maintenance" | "walkthrough";
   id: string;
   notes: string;
@@ -1407,6 +1408,8 @@ export const asanaConnections = pgTable("asana_connections", {
 export type AsanaConnection = typeof asanaConnections.$inferSelect;
 
 export type AsanaData = {
+  projectIds?: string[];
+  assigneeId?: string;
   title: string;
   due: string | null;
   notes: string;
@@ -1445,7 +1448,7 @@ export type SeriesPayload =
   | {kind:"timeline"; steps:import("@/lib/event-timing").Step[]}
   | {kind:"layout"; layout:import("@/lib/room-layout").RoomLayout}
   | {kind:"equipment"; booking:Reservation}
-  | { kind: "task"; category?:string|null; id: string; shared: boolean; title: string; teardown: boolean; owner: string | null; offset: number | null; minutes?:number|null }
+  | { kind: "task"; asana?: { signature: string; legacy: boolean; anchor: string; firstDay: string; campus: string; offset: number }; category?:string|null; id: string; shared: boolean; title: string; teardown: boolean; owner: string | null; offset: number | null; minutes?:number|null }
   | { kind: "note"; note: NonNullable<EventDetails["notes"]>[number] }
   | { kind: "file"; file: NonNullable<EventDetails["files"]>[number] }
   | { kind: "order"; id: string }

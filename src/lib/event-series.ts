@@ -108,6 +108,19 @@ export async function distribute(tx: DB, anchor: Event, zone: string, fd: FormDa
       if(existing.some(row=>row.payload.kind==="equipment"&&poolKey(row.payload.booking)===poolKey(payload.booking)))
         throw new SeriesError("This item already follows the series. Uncheck later dates or stop the existing series assignment first.");
     }
+    if (payload.kind === "task" && payload.asana) {
+      // Upgrade the original assignment in place when the owner enables matching later.
+      const existing = await tx.select().from(r).where(and(eq(r.orgId,orgId),eq(r.series,series))).for("update");
+      const prior = existing.find(row => row.payload.kind === "task" && row.payload.id === payload.id);
+      if (prior) {
+        if (prior.payload.kind !== "task" || prior.payload.shared) throw new SeriesError("Stop the shared assignment before switching to independent dates.");
+        await tx.update(r).set({
+          payload, since: !since || !prior.since ? null : since < prior.since ? since : prior.since,
+          applied: [...new Set([...prior.applied, anchor.key, ...dates.map(d => d.key)])]
+        }).where(and(eq(r.orgId,orgId),eq(r.id,prior.id)));
+        return;
+      }
+    }
     await tx.insert(r).values({ orgId, series, since, payload, applied: [anchor.key, ...dates.map(d => d.key)] });
   }
 }

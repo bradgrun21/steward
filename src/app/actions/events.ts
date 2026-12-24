@@ -47,9 +47,9 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
     const e=data.current.get(key), plan=data.byKey.get(key);
     if(!e || (id!==e.id && id!==plan?.id)) return {error:stale};
     const jobs=data.tasksByPlan.get(plan?.id??"")??[], a=schema.asanaItems;
-    const rows=jobs.length ? await db.select().from(a).where(and(eq(a.orgId,orgId),inArray(a.taskId,jobs.map(t=>t.copiedFrom??t.id)))) : [];
+    const rows=jobs.length ? await db.select().from(a).where(and(eq(a.orgId,orgId),inArray(a.taskId,jobs.flatMap(t=>t.copiedFrom?[t.id,t.copiedFrom]:[t.id])))) : [];
     const sources=jobs.flatMap(j=>{
-      const source=rows.find(r=>r.taskId===(j.copiedFrom??j.id));
+      const source=rows.find(r=>r.taskId===j.id) ?? rows.find(r=>r.taskId===j.copiedFrom);
       return source?[{task:j.id,notes:source.approval?.notes??source.data.notes}]:[];
     });
     const input=briefInput(e,org.timezone,plan?.details??{},jobs,sources,plan?.id);

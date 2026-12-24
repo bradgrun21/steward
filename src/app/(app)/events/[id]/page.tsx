@@ -60,10 +60,10 @@ export default async function EventPage({ params,searchParams }: { searchParams:
   const db = await getDb();
   const a = schema.asanaItems;
   const rawSources = jobs.length ? await db.select({ id:a.id, task:a.taskId, notes:sql<string>`coalesce(${a.approval}->>'notes',${a.data}->>'notes')`, completed:sql<boolean>`(${a.data}->>'completed')::boolean` })
-    .from(a).where(and(eq(a.orgId,org.id),inArray(a.taskId,jobs.map(j=>j.copiedFrom??j.id)))) : [];
+    .from(a).where(and(eq(a.orgId,org.id),inArray(a.taskId,jobs.flatMap(j=>j.copiedFrom?[j.id,j.copiedFrom]:[j.id])))) : [];
   const sources=jobs.flatMap(j=>{
-    const a=rawSources.find(r=>r.task===(j.copiedFrom??j.id));
-    return a?[{...a,task:j.id}]:[];
+    const a=rawSources.find(r=>r.task===j.id) ?? rawSources.find(r=>r.task===j.copiedFrom);
+    return a?[{...a,task:j.id,planned:a.task!==j.id}]:[];
   });
   const w = schema.workOrders;
   const [rooms, team, orders] = await Promise.all([locationOptions(org.id), teamOptions(org.id),
@@ -115,7 +115,7 @@ export default async function EventPage({ params,searchParams }: { searchParams:
       case "timeline":return "Schedule · "+x.steps.length+" tasks";
       case "layout":return "Layout · "+x.layout.name;
       case "equipment":return "Equipment · "+x.booking.quantity+" "+(stock?.catalog.find(pool=>pool.key===poolKey(x.booking))?.name??"items");
-      case "task":return x.title;
+      case "task":return x.title+(x.asana?" · Auto-link Asana":"");
       case "note":return x.note.text.slice(0,90);
       case "file":return x.file.filename;
       case "order":return "Linked work order";
@@ -165,9 +165,9 @@ export default async function EventPage({ params,searchParams }: { searchParams:
           </div>
           {group>0&&<p className="text-xs text-teal-800">Shared · {group+1} events {shared&&<Link className="st-link" href={"/events/"+t.planId}>View original ›</Link>}</p>}
           {remote && <details className="mt-1 text-sm">
-            <summary className="st-link cursor-pointer">Asana · {remote.completed?"Complete":"Open"}</summary>
+            <summary className="st-link cursor-pointer">Asana · {remote.planned?"Planned":remote.completed?"Complete":"Open"}</summary>
             <p className="my-2 whitespace-pre-wrap wrap-anywhere">{remote.notes}</p>
-            {user.role==="admin"&&!home&&<Link className="st-link" href={"/events/asana?item="+remote.id}>Review link & comments ›</Link>}
+            {!remote.planned&&user.role==="admin"&&!home&&<Link className="st-link" href={"/events/asana?item="+remote.id}>Review link & comments ›</Link>}
           </details>}
           {shared ? form("unshare", null, t.id, "Unlink this shared task?") : event && <details className="mt-1 text-sm">
             <summary className="st-link cursor-pointer">Edit</summary>{editor(phase, t)}{again("spread",t.id)}

@@ -78,9 +78,10 @@ export function Picker({ options, initial, task }: { task?: boolean; options: Op
         id={selected}
         options={options}
         task={task}
+        asana={task}
         hint={
           task
-            ? "Only the original task can update Asana. Comments stay private."
+            ? "Each linked date uses its own Asana task. New notes and comments stay private."
             : "The edited note will appear on every selected date."
         }
       />

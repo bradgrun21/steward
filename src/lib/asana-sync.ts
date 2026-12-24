@@ -1,4 +1,5 @@
-import { distribute, taskPayload, SeriesError } from "./event-series";
+import { mappingFor, sameSource, reconcileSeries } from "./asana-series";
+import { distribute, taskPayload, SeriesError, seriesId } from "./event-series";
 import { and, eq, isNotNull, asc } from "drizzle-orm";
 import { getDb, schema, type DB } from "@/db";
 import type { AsanaConnection, AsanaData } from "@/db/schema";
@@ -58,8 +59,47 @@ export async function linkTask(tx: DB, c: AsanaConnection, item: typeof items.$i
     await tx.insert(plans).values({ orgId, ...snapshot(event) }).onConflictDoNothing();
     const [plan] = await tx.select().from(plans).where(and(eq(plans.orgId, orgId), eq(plans.key, event.key)));
     const planId = plan.id;
+    // Serialize mapping approvals per organization, including different anchor weeks.
+    await tx.select({id: schema.organizations.id}).from(schema.organizations)
+      .where(eq(schema.organizations.id,orgId)).for("update");
+    const {fd,zone}=bulk;
+    const automatic = fd.has("matchRepeats");
+    if (automatic && (event.manual || !fd.has("follow") || !["future","all"].includes(String(fd.get("scope"))) || fd.get("completion")==="shared"))
+      throw new SeriesError("Choose independent tasks and follow future calendar dates for automatic links.");
+    const mapping = automatic ? mappingFor(c,item.data,event,zone,plan.details.campus) : undefined;
+    // A second approval, or a manual review after an ambiguous import, must
+    // not start a parallel chain of copies for the same assignment.
+    const r=schema.eventRules;
+    const rules=await tx.select().from(r).where(eq(r.orgId,orgId));
+    if (item.taskId && rules.some(rule=>rule.payload.kind==="task" && rule.payload.asana &&
+        rule.payload.id===item.taskId && rule.payload.asana.anchor!==event.key))
+      throw new SeriesError("Stop following the original series before changing the anchor date.");
+    if (automatic && rules.some(rule=>rule.payload.kind==="task" && rule.payload.asana &&
+        rule.series!==seriesId(event) && sameSource(c,item.data,rule.payload.asana)))
+      throw new SeriesError("This Asana pattern already follows another series. Use a distinct task title or stop the old assignment.");
+    const matching=rules.flatMap(rule=>{
+      const x=rule.payload;
+      return rule.series===seriesId(event) && x.kind==="task" && x.asana && sameSource(c,item.data,x.asana) ? [x.id] : [];
+    });
+    if (matching.length && !matching.includes(item.taskId ?? "") && automatic)
+      throw new SeriesError("This assignment already follows the series. Link this date only or stop the existing rule first.");
+    if (!item.taskId && matching.length) {
+      const planned=(await tx.select().from(tasks).where(and(eq(tasks.orgId,orgId),eq(tasks.planId,planId))).for("update"))
+        .filter(t=>matching.includes(t.copiedFrom ?? t.id));
+      if (planned.length!==1 || await tx.$count(items,eq(items.taskId,planned[0].id)))
+        throw new SeriesError("This date has no unique available task. Check the series assignment and existing Asana links.");
+      if (fd.get("scope") && fd.get("scope")!=="one") throw new SeriesError("Choose this event only to use the existing planned task.");
+      await tx.update(items).set({taskId:planned[0].id,dismissed:true}).where(and(source(c),eq(items.id,item.id)));
+      return planId;
+    }
     let taskId = item.taskId;
     if (taskId) {
+      const [original]=await tx.select().from(tasks).where(and(eq(tasks.orgId,orgId),eq(tasks.id,taskId))).for("update");
+      if (!original) throw new SeriesError("This checklist task was removed. Refresh the inbox.");
+      if (original.copiedFrom && (original.planId !== planId || (fd.get("scope") && fd.get("scope") !== "one")))
+        throw new SeriesError("This task belongs to a planned date. Change the series from its original assignment.");
+      if (matching.includes(taskId) && original.planId !== planId)
+        throw new SeriesError("Stop following the original series before changing the anchor date.");
       await tx.update(tasks).set({ planId, teardown, category }).where(and(eq(tasks.orgId, orgId), eq(tasks.id, taskId)));
     } else {
       if (!draft) throw new AsanaError("Review this task first.");
@@ -68,7 +108,12 @@ export async function linkTask(tx: DB, c: AsanaConnection, item: typeof items.$i
     }
     if(bulk){
       const [linked]=await tx.select().from(tasks).where(and(eq(tasks.orgId,orgId),eq(tasks.id,taskId)));
-      await distribute(tx,event,bulk.zone,bulk.fd,taskPayload(linked,event,bulk.zone,bulk.fd));
+      const payload=taskPayload(linked,event,zone,fd);
+      if (mapping && payload.kind==="task") {
+        if (linked.copiedFrom) throw new SeriesError("Edit the original Asana assignment to change automatic links.");
+        payload.asana=mapping;
+      }
+      await distribute(tx,event,zone,fd,payload);
     }
     // If staff remove the linked checklist task later, do not silently recreate it.
     await tx.update(items).set({ taskId, dismissed: true }).where(and(source(c), eq(items.id, item.id)));
@@ -86,8 +131,7 @@ export async function matchCalendar(db: DB, orgId: string) {
   return rows.map(({ event, details }) => ({ ...event, location: [details?.campus, event.location].filter(Boolean).join(" · ") }));
 }
 
-export async function syncAsana(db: DB, c: AsanaConnection, _zone: string) {
-  void _zone;
+export async function syncAsana(db: DB, c: AsanaConnection, zone: string) {
   if (active.has(c.orgId)) throw new AsanaError("A refresh is already running.");
   active.add(c.orgId);
   const started = new Date();
@@ -96,6 +140,7 @@ export async function syncAsana(db: DB, c: AsanaConnection, _zone: string) {
     const service = client(c);
     const found = new Map<string, AsanaData>();
     const {assignees, collaborators} = peopleRules(c.rules,c.actor);
+    let complete=true;
     const filters = [
       ...(c.rules.project ? [{rule:"project" as const, person:""}] : []),
       ...assignees.map(person=>({rule:"assignee" as const,person})),
@@ -105,8 +150,8 @@ export async function syncAsana(db: DB, c: AsanaConnection, _zone: string) {
       try {
         const { rows, more } = await service.discover(c, rule, person);
         for (const [id, data] of rows) found.set(id, data);
-        if (more) warnings.add(TOO_MANY);
-      } catch (e) { warnings.add(failure(e)); }
+        if (more) { complete=false; warnings.add(TOO_MANY); }
+      } catch (e) { complete=false; warnings.add(failure(e)); }
     }
     // Rotate through linked items, including tasks removed from the active source lists.
     const linked = await db.select().from(items).where(and(source(c), isNotNull(items.taskId))).orderBy(asc(items.refreshed));
@@ -125,9 +170,13 @@ export async function syncAsana(db: DB, c: AsanaConnection, _zone: string) {
       }
     }
     const existing = new Set(linked.map(row => row.gid));
-    // Even legacy automatic rules only populate the owner's private inbox.
+    // Collect the entire batch before deciding if a match is unique.
     for (const [id, data] of found) {
       if (!existing.has(id)) await receive(db, c, id, data, started);
+    }
+    if (complete) {
+      const review = await reconcileSeries(db,c,zone,new Set(found.keys()));
+      if (review) warnings.add(`${review} recurring Asana ${review===1?"task needs":"tasks need"} review. Check dates, campuses and duplicate links in the inbox.`);
     }
   } catch (e) { warnings.add(failure(e)); }
   finally { active.delete(c.orgId); }

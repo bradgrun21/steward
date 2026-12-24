@@ -176,7 +176,7 @@ export default async function AsanaPage({
           ))}
           {item.plan && (
             <Link className="block st-link" href={"/events/" + item.plan}>
-              Linked to {active?.title ?? item.planTitle} ›
+              {item.approval?.autoLinked ? "Automatically linked to" : "Linked to"} {active?.title ?? item.planTitle} ›
             </Link>
           )}
         </Card>
@@ -297,7 +297,7 @@ export default async function AsanaPage({
                   <input name="project" defaultValue={c.rules.project} className={inputClass} />
                 </Field>
                 <People key={c.revision} {...peopleRules(c.rules, c.actor)} />
-                <p className="text-sm text-teal-800">Every new task requires your approval before sharing.</p>
+                <p className="text-sm text-teal-800">New tasks stay private unless they match a recurring assignment you approved.</p>
                 <label className="block text-sm">
                   <input name="write" type="checkbox" defaultChecked={c.rules.write} /> Allow me to confirm
                   individual status updates and comments back to Asana
