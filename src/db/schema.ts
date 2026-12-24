@@ -1327,6 +1327,7 @@ export const scheduledDeliveries = pgTable("scheduled_deliveries", {
 // Never cascade from the disposable calendar cache.
 export type Reservation = { item: string; building: string; quantity: number; before: number; after: number; unit: string };
 export type EventDetails = {
+  facilitiesHidden?: boolean;
   layout?: import("@/lib/room-layout").RoomLayout;
   equipment?: Reservation[];
   brief?: {

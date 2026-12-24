@@ -1,4 +1,5 @@
 "use client";
+import {EventVisibility} from "@/components/event-visibility";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
 import { useState,useEffect } from "react";
@@ -6,8 +7,8 @@ import { inputClass } from "@/components/ui";
 import { GroupSummary } from "@/components/nested-list";
 import { addDays,formatDate } from "@/lib/dates";
 
-type Row = { manual: boolean; id: string; title: string; campus: string; location: string; day: string; end: string; time: string; status: string; ready:boolean; percent:number|null; done:number; total:number;detail:string };
-export function Directory({ rows, today }: { rows: Row[]; today: string }) {
+type Row = { hidden:boolean;eventKey:string; manual: boolean; id: string; title: string; campus: string; location: string; day: string; end: string; time: string; status: string; ready:boolean; percent:number|null; done:number; total:number;detail:string };
+export function Directory({ rows, today, manage }: { manage:boolean; rows: Row[]; today: string }) {
   const [q, search] = useState("");
   const [site, choose] = useState("");
   const [day, pick] = useState("");
@@ -21,8 +22,9 @@ export function Directory({ rows, today }: { rows: Row[]; today: string }) {
   const counts={All:0,Ready:0,Review:0};
   const groups = new Map<string, Row[]>();
   for (const r of rows) {
+    if (r.hidden !== (view==="Hidden")) continue;
     if (site && r.campus !== site) continue;
-    if (day ? (r.day > day || r.end < day) : (view === "Past" ? r.end >= today : r.end < today)) continue;
+    if (view!=="Hidden" && (day ? (r.day > day || r.end < day) : (view === "Past" ? r.end >= today : r.end < today))) continue;
     if(view==="7 days"&&r.day>addDays(today,6))continue;
     if (![r.title, r.campus, r.location].join(" ").toLowerCase().includes(q.toLowerCase().trim())) continue;
     counts.All++;
@@ -40,27 +42,27 @@ export function Directory({ rows, today }: { rows: Row[]; today: string }) {
         <option value="">All campuses</option>{[...new Set(rows.map(r => r.campus))].sort().map(c => <option key={c}>{c}</option>)}</select>
       <input aria-label="Event date" type="date" className={inputClass + " min-w-0"} value={day} onChange={e => { pick(e.target.value); filter(e.target.value ? "By date" : "Upcoming") }} />
     </div>
-    <div className="mb-3 flex flex-wrap gap-1 text-sm">{["Upcoming", "7 days", "Past"].map(v =>
-      <button type="button" key={v} aria-pressed={v === view} onClick={() => { filter(v); pick("") }}
-        className={"rounded-xl px-3 py-2 font-medium " + (view === v ? "bg-brand text-white" : "bg-white text-slate-700")}>{v}</button>)}</div>
-    <div className="mb-4 grid grid-cols-3 gap-2" aria-label="Readiness">
+    <div className="mb-3 flex flex-wrap gap-1 text-sm">{["Upcoming", "7 days", "Past", "Hidden"].map(v =>
+      <button type="button" key={v} aria-pressed={v === view} onClick={() => { filter(v); pick("");focus("All") }}
+        className={"rounded-xl px-3 py-2 font-medium " + (view === v ? "bg-brand text-white" : "bg-white text-slate-700")}>{v}{v==="Hidden"?" · "+rows.filter(r=>r.hidden).length:""}</button>)}</div>
+    {view==="Hidden"?<p className="mb-4 text-sm text-slate-600">No facilities work needed. These dates remain on the calendar.</p>:<div className="mb-4 grid grid-cols-3 gap-2" aria-label="Readiness">
       {(["All","Ready","Review"] as const).map(k=><button type="button" key={k} aria-pressed={metric===k} onClick={()=>focus(k)}
         className={"rounded-xl border bg-white p-3 text-left "+(metric===k?"border-teal-700 ring-1 ring-teal-700":"border-slate-200")}>
         <b className={"block text-2xl "+(k==="Ready"?"text-teal-800":k==="Review"?"text-amber-800":"text-slate-900")}>{counts[k]}</b>
         <span className="text-xs font-medium">{k==="Review"?"Needs attention":k==="All"?"Events":k}</span>
       </button>)}
-    </div>
+    </div>}
     <div className="st-tree">{!days.length && <div className="p-5">No matching events. <button className="st-link" onClick={() => { pick(""); search(""); choose(""); filter("Upcoming");focus("All") }}>Reset filters</button></div>}
       {days.map((date, i) => {
         const items = groups.get(date)!;
         return <details key={date + view + site + q + metric} className="st-branch" open={i === 0 || !!q || !!day || metric==="Review"}>
           <GroupSummary icon="calendar" title={(date === today ? "Today · " : "") + formatDate(date)} count={items.length}
             summary={items.length === 1 ? items[0].title : [...new Set(items.map(r => r.campus))].join(" · ")} />
-          <div className="st-contents">{items.map(r => <Link key={r.id} href={"/events/" + r.id} className="st-leaf st-child">
+          <div className="st-contents">{items.map(r => <div className="flex flex-wrap items-center gap-1 pr-2" key={r.id}><Link href={"/events/" + r.id} className="st-leaf st-child min-w-0 flex-1">
             <span className="min-w-0 flex-1 space-y-1.5 py-1">
               <span className="flex flex-wrap items-center justify-between gap-2">
                 <b className="wrap-anywhere">{r.title}</b>
-                <span className={"rounded-lg px-2 py-1 text-xs font-semibold "+(r.ready?"bg-emerald-100 text-emerald-900":r.status==="Unreviewed"?"bg-slate-100":"bg-amber-100 text-amber-900")}>{r.status}</span>
+                <span className={"rounded-lg px-2 py-1 text-xs font-semibold "+(r.ready?"bg-emerald-100 text-emerald-900":r.status==="Unreviewed"?"bg-slate-100":"bg-amber-100 text-amber-900")}>{r.hidden?"Hidden":r.status}</span>
               </span>
               <small className="block font-normal text-slate-600">{[r.time,r.manual?"Manual":"",r.campus,r.location!==r.campus?r.location:""].filter(Boolean).join(" · ")}</small>
               {r.percent!==null&&<span className="flex items-center gap-3 text-xs font-medium">
@@ -71,7 +73,7 @@ export function Directory({ rows, today }: { rows: Row[]; today: string }) {
               </span>}
               {r.detail&&<small className="block truncate font-normal text-slate-600">{r.detail}</small>}
             </span>›
-          </Link>)}</div>
+          </Link>{manage&&<EventVisibility id={r.id} eventKey={r.eventKey} hidden={r.hidden} title={r.title+" · "+formatDate(r.day)+" "+r.time}/>}</div>)}</div>
         </details>;
       })}
     </div>

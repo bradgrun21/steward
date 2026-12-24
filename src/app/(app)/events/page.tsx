@@ -8,7 +8,7 @@ import { requireTab } from "@/lib/auth";
 import { formatDateTime, todayIn } from "@/lib/dates";
 import { locationOptions } from "@/lib/queries";
 import { schedule } from "@/lib/event-plans";
-import { eventDay, campusFor, roomConflict } from "@/lib/event-rules";
+import { eventDay, campusFor, facilitiesBlocker, roomConflict } from "@/lib/event-rules";
 import { Directory } from "./directory";
 
 export const metadata = { title: "Events" };
@@ -51,25 +51,27 @@ export default async function Events() {
       conflicts.has(e.key)?"Room conflict":"",!e.roomIds.length&&!e.location?"Check room":""].filter((s):s is string=>!!s);
     return {
       ...eventProgress(e,tasksByPlan.get(plan?.id??"")??[],issues),
+      eventKey:e.key,
+      hidden:!!plan?.details.facilitiesHidden&&!facilitiesBlocker(plan.details,tasksByPlan.get(plan.id)??[],openOrders),
       manual: e.manual, id: plan?.id || e.id, title: e.title, campus, location: places.join(", ") || e.location,
       day: eventDay(e.startsAt, org.timezone), end: eventDay(new Date(e.endsAt.getTime() - 1), org.timezone),
       time: e.allDay ? "All day" : fmt.format(e.startsAt)
     };
   });
-  const detached = plans.filter(p => !current.has(p.key));
+  const detached = plans.filter(p => !current.has(p.key)&&!(p.details.facilitiesHidden&&Object.keys(p.details).length===1&&!tasksByPlan.get(p.id)?.length));
   const sync = org.cleaning;
   return <>
     <header className="st-group-header">
       <div className="flex items-center justify-between gap-2"><h1>Events</h1>
         <Link href="/events/new" className={buttonClass}>+ Add event</Link>
       </div>
-      <p className="mt-2 text-sm text-slate-600">{rows.filter(r => r.end >= today).length} upcoming
+      <p className="mt-2 text-sm text-slate-600">{rows.filter(r => !r.hidden && r.end >= today).length} upcoming
       {sync?.syncedAt && " · Calendar last read " + formatDateTime(new Date(sync.syncedAt), org.timezone)}</p></header>
     {(!sync?.feed || sync.syncError) && <p className="mb-4 rounded-xl bg-amber-50 p-4 text-sm">
       {sync?.feed ? "Calendar refresh failed. Times may be out of date." : "You can add events here or connect a calendar to import them."} <Link className="st-link" href="/cleaning">Calendar settings</Link></p>}
     {detached.length > 0 && <details className="st-tree mb-4 p-4"><summary className="cursor-pointer font-semibold">Plans missing from calendar ({detached.length})</summary>
       {detached.map(p => <Link key={p.id} className="block py-2 st-link" href={"/events/" + p.id}>{p.title} · {formatDateTime(p.startsAt, org.timezone)}</Link>)}</details>}
     {user.role === "admin" && !home && <div className="flex gap-5 mb-3"><Link className="st-link" href="/events/asana">Asana inbox ›</Link><Link className="st-link" href="/events/inbox">Event inbox {waiting>0?"("+waiting+")":""} ›</Link></div>}
-    <Directory rows={rows} today={today} />
+    <Directory manage={user.role==="admin"&&!home} rows={rows} today={today} />
   </>;
 }

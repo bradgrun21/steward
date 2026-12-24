@@ -1,3 +1,5 @@
+import {EventVisibility} from "@/components/event-visibility";
+import {facilitiesBlocker} from "@/lib/event-rules";
 import { EventType } from "@/components/event-type";
 import {eventProgress,taskTime} from "@/lib/event-timing";
 import {Timeline} from "./timeline";
@@ -79,6 +81,7 @@ export default async function EventPage({ params,searchParams }: { searchParams:
   const stale=b&&hash!==b.hash;
   const flags=event?warnings(event,events,org.timezone,d,jobs,byKey):[];
   const repairs=orders.filter(o=>o.status!=="done"&&o.status!=="cancelled"&&(linked.includes(o)||event?.roomIds.includes(o.locationId??"")));
+  const excluded=!!d.facilitiesHidden&&!facilitiesBlocker(d,jobs,new Set(repairs.map(r=>r.id)));
   const u=schema.users,m=schema.eventMessages;
   const recipients=admin&&event&&smsConfigured()?(await db.select({id:u.id,name:u.name,phone:u.phone,active:u.active,smsConsentAt:u.smsConsentAt}).from(u).where(and(eq(u.orgId,org.id),eq(u.active,true),isStaff)))
     .filter(r=>r.smsConsentAt&&toE164(r.phone)).map(r=>({id:r.id,label:r.name+" · "+r.phone,version:alertVersion(event,r,org)})):[];
@@ -192,6 +195,7 @@ export default async function EventPage({ params,searchParams }: { searchParams:
       {dates.length>1&&<details className="mt-2 text-sm"><summary className="cursor-pointer font-semibold">Series · {dates.findIndex(o=>o.id===event?.id)+1} of {dates.length} dates</summary>
         <div className="mt-2 max-h-60 overflow-auto rounded-xl bg-white p-3">{dates.map(o=><Link key={o.id} className="block st-link py-2 wrap-anywhere" href={"/events/"+o.id}>{o.id===event?.id?"✓ ":""}{o.label}</Link>)}</div>
       </details>}
+      {event&&admin&&<div className="mt-3 flex items-center gap-2 text-sm"><EventVisibility id={plan?.id??event.id} eventKey={key} hidden={excluded} title={event.title+" · "+start}/>{excluded?"Hidden from facilities":"No facilities work needed?"}</div>}
       {d.contact && <p className="mt-2 text-sm">{d.contact} {d.phone && <a className="st-link" href={"tel:" + d.phone.replace(/[^0-9+]/g, "")}>{d.phone}</a>}</p>}
     </header>
     {!event && <div className="mb-4 space-y-3 rounded-xl bg-amber-50 p-4">

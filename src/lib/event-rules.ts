@@ -31,3 +31,17 @@ export function roomConflict(e: CalendarEventRow, o: CalendarEventRow, campus?: 
     campusFor(campus, [], e.location, e.title) !== campusFor(otherCampus, [], o.location, o.title))) return null;
   return { gap, same };
 }
+
+// A hidden occurrence still occupies its calendar room. New work takes
+// precedence over a previous decision to exclude it from the facilities queue.
+export function facilitiesBlocker(
+  details: import("@/db/schema").EventDetails,
+  jobs: Pick<EventTask,"done">[],
+  openOrders: Set<string>
+) {
+  if (jobs.some(j=>!j.done)) return "Finish or remove open event tasks first.";
+  if (details.orders?.some(id=>openOrders.has(id))) return "Close or unlink open work orders first.";
+  if (details.equipment?.some(r=>r.quantity>0)) return "Release equipment reservations first.";
+  if (details.alerts) return "Turn off event alerts first.";
+  return "";
+}

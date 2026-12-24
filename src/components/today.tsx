@@ -1,3 +1,5 @@
+import { MyDay } from "./my-day";
+import type {DayItem} from "@/lib/my-day";
 import { GroupSummary } from "@/components/nested-list";
 import Link from "next/link";
 import { describeInterval, dueLabel, formatDate } from "@/lib/dates";
@@ -43,7 +45,7 @@ function Attention({ rows }: { rows: TodayAttention[] }) {
 }
 
 type TodayProps = {
-  eventJobs?: {id:string;task:string;category?:string|null;event:string;due:string;time?:string;teardown:boolean}[];
+  assignments: DayItem[];
   name: string;
   hour: number;
   attention: TodayAttention[];
@@ -61,7 +63,7 @@ type TodayProps = {
 };
 
 export function Today({
-  eventJobs = [],
+  assignments,
   name, hour, attention,
   today,
   admin,
@@ -111,6 +113,7 @@ export function Today({
         </div>
       </section>
       <FieldShortcuts />
+      {(counts||due||screens.some(s=>s.href==="/events")||assignments.length>0)&&<MyDay jobs={assignments} today={today} work={!!counts}/>}
 
       {fresh && (
         <Card className="mb-5 p-5">
@@ -137,15 +140,11 @@ export function Today({
           </div>
         </Card>
       )}
+      <details open={admin} className="mb-4">
+      <summary className="cursor-pointer py-3 font-semibold">Team overview</summary>
       <div className={counts && due ? "st-today-grid" : ""}>
         <div className="st-focus">
           {focus && <Attention rows={attention} />}
-          {eventJobs.length > 0 && <details open className="st-tree st-branch">
-            <GroupSummary icon="calendar" title="My event tasks" summary="Due today or earlier" count={eventJobs.length}/>
-            <div className="st-contents">{eventJobs.map((job,i)=><Link key={job.id+i} className="st-leaf st-child" href={"/events/"+job.id+"#"+(job.teardown?"teardown":"setup")}>
-              <span>{job.task}<small className="block text-slate-600">{job.event} · {job.category || (job.teardown?"Teardown":"Setup")} · {dueLabel(job.due,today)}{job.time&&" · "+job.time}</small></span>
-            </Link>)}</div>
-          </details>}
           {counts && (
             <nav aria-label="Work order totals" className="st-totals">
               {stats.map(({ icon, label, view, value }) => (
@@ -253,6 +252,7 @@ export function Today({
           </section>
         )}
       </div>
+      </details>
       {!counts && !due && (
         <Card className="p-5">
           <h2 className="mb-2 font-semibold">Your tools</h2>

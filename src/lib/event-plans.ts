@@ -35,9 +35,9 @@ export async function schedule(orgId: string, database?: DB) {
   return { events, plans, tasks, byKey, current, tasksByPlan };
 }
 
-export async function assignedEvents(orgId: string, userId: string, today: string, zone: string, database?: DB) {
+export async function assignedEvents(orgId: string, userId: string, today: string, zone: string, database?: DB, through=today) {
   const db = database ?? await getDb();
-  const rows = await db.select({ category:t.category, task: t.title, due: t.due, id: p.id, event: c.title, start: c.startsAt, endsAt:c.endsAt,relativeMinutes:t.relativeMinutes, teardown: t.teardown })
+  const rows = await db.select({ ref:t.id,key:p.key,location:c.location,category:t.category, task: t.title, due: t.due, id: p.id, event: c.title, start: c.startsAt, endsAt:c.endsAt,relativeMinutes:t.relativeMinutes, teardown: t.teardown })
     .from(t).innerJoin(p, and(eq(p.orgId, orgId), eq(p.id, t.planId)))
     .innerJoin(c, and(eq(c.orgId, orgId), eq(c.key, p.key)))
     .where(and(eq(t.orgId, orgId), eq(t.assignedToId, userId), eq(t.done, false))).orderBy(c.startsAt);
@@ -46,5 +46,5 @@ export async function assignedEvents(orgId: string, userId: string, today: strin
   return rows.map(r=>{
     const time=taskTime({startsAt:r.start,endsAt:r.endsAt},r);
     return {...r,due:r.due||fmt.format(time??r.start),time:time?clock.format(time):"",at:+(time??r.start)};
-  }).filter(r=>r.due<=today).sort((a,b)=>a.due.localeCompare(b.due)||a.at-b.at);
+  }).filter(r=>r.due<=through).sort((a,b)=>a.due.localeCompare(b.due)||a.at-b.at);
 }

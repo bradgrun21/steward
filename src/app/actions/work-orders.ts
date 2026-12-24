@@ -1,7 +1,7 @@
 "use server";
 
 import { sendDoneText } from "@/lib/done-text";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb, schema } from "@/db";
@@ -78,10 +78,14 @@ export async function updateWorkOrder(id: string, _prev: ActionState, fd: FormDa
   if (!wo) return { error: "That work order no longer exists." };
   const db = await getDb();
 
+  const quick=fd.get("myDay")==="1";
+  if(quick && (wo.assignedToId!==user.id || !["open","in_progress"].includes(wo.status) ||
+    !["approved","not_required"].includes(wo.approvalStatus) || wo.vendorId || fd.get("status")!=="done"))
+    return {error:"Open this work order to review its current status."};
   const status = oneOf(fd, "status", STATUSES, wo.status);
-  const priority = oneOf(fd, "priority", PRIORITIES, wo.priority);
-  const assignedToId = await ownedId(users, org.id, str(fd, "assignedToId"));
-  const due = str(fd, "dueDate");
+  const priority = quick?wo.priority:oneOf(fd, "priority", PRIORITIES, wo.priority);
+  const assignedToId = quick?wo.assignedToId:await ownedId(users, org.id, str(fd, "assignedToId"));
+  const due = quick?wo.dueDate:str(fd, "dueDate");
   if (due && !isValidDate(due)) return { error: "The due date isn't a valid date." };
 
   // what the job is and where: sent only by the work order's own page
@@ -129,9 +133,9 @@ export async function updateWorkOrder(id: string, _prev: ActionState, fd: FormDa
     const blocker = await closeBlocker(wo);
     if (blocker) return { error: blocker };
   }
-  await db
+  const changed=await db
     .update(workOrders)
-    .set({
+    .set(quick?{status,completedAt:new Date()}:{
       ...about,
       status,
       priority,
@@ -147,7 +151,10 @@ export async function updateWorkOrder(id: string, _prev: ActionState, fd: FormDa
         : {}),
       completedAt: status === "done" ? (wo.completedAt ?? new Date()) : null,
     })
-    .where(eq(workOrders.id, wo.id));
+    .where(and(eq(workOrders.id, wo.id),eq(workOrders.orgId,org.id),
+      quick?and(eq(workOrders.assignedToId,user.id),eq(workOrders.status,wo.status),eq(workOrders.approvalStatus,wo.approvalStatus),isNull(workOrders.vendorId)):undefined))
+    .returning({id:workOrders.id});
+  if(!changed.length)return {error:"Assignment changed. Refresh My Day."};
   if (events.length) {
     await db
       .insert(workOrderEvents)
@@ -160,7 +167,7 @@ export async function updateWorkOrder(id: string, _prev: ActionState, fd: FormDa
     await requestClosed(wo.id, status);
   }
   let texted = "";
-  if (finishing && fd.get("textReporter") === "on") {
+  if (!quick && finishing && fd.get("textReporter") === "on") {
     const sent = await sendDoneText(org, { ...wo, ...about }, user.id);
     if (sent) {
       await db.insert(workOrderEvents).values({ orgId: org.id, workOrderId: wo.id, userId: user.id, type: "comment", body: sent.ok ? `Texted ${sent.to} that the work is done` : `Could not text ${sent.to} that the work is done: ${sent.reason}` });
@@ -175,6 +182,7 @@ export async function addComment(id: string, _prev: ActionState, fd: FormData): 
   const { user, org } = await requireTab("work-orders");
   const wo = await loadOwned(org.id, id);
   if (!wo) return { error: "That work order no longer exists." };
+  if(fd.has("myDay")&&wo.assignedToId!==user.id)return {error:"Assignment changed. Refresh My Day."};
   const body = str(fd, "body", 4000);
   let photos: string[];
   try {

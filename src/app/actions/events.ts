@@ -1,5 +1,8 @@
 "use server";
 
+import { facilitiesBlocker } from "@/lib/event-rules";
+import { or } from "drizzle-orm";
+import { ACTIVE_STATUSES } from "@/lib/constants";
 import { addSteps } from "@/lib/event-automation";
 import { stepsInput } from "@/lib/event-timing";
 import { drawing,fit,attachLayout } from "@/lib/room-layout";
@@ -99,7 +102,23 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
       if (!event) throw new Invalid(stale);
       const values = { title, category: str(fd,"category",60)||null, assignedToId, due: due || null, teardown: str(fd, "phase") === "teardown" };
       const spread=(payload:import("@/db/schema").SeriesPayload)=>distribute(tx,event,org.timezone,fd,payload);
+      if (fd.get("myDay")==="1") {
+        if(!valid(ref)||!["done","file","note","order"].includes(op))throw new Invalid(stale);
+        const [mine]=await tx.select({id:t.id}).from(t).where(and(eq(t.orgId,orgId),eq(t.planId,plan.id),eq(t.id,ref),eq(t.assignedToId,user.id),eq(t.done,false))).for("update");
+        if(!mine)throw new Invalid("This assignment changed. Refresh My Day.");
+      }
+      if (["task","order","link","share","timeline","reserve","alerts","note","file"].includes(op)||op==="done"&&str(fd,"done")!=="yes") delete d.facilitiesHidden;
       switch (op) {
+        case "hide": case "restore": {
+          if (user.role!=="admin" || home) throw new Invalid("Only an administrator here can change event visibility.");
+          if (op==="restore") {delete d.facilitiesHidden; break;}
+          const jobs=await tx.select({done:t.done}).from(t).where(and(eq(t.orgId,orgId),or(eq(t.planId,plan.id),inArray(t.id,d.sharedTasks??[]))));
+          const orders=await tx.select({id:w.id}).from(w).where(and(eq(w.orgId,orgId),inArray(w.status,ACTIVE_STATUSES),inArray(w.id,d.orders??[])));
+          const problem=facilitiesBlocker(d,jobs,new Set(orders.map(o=>o.id)));
+          if(problem) throw new Invalid(problem);
+          d.facilitiesHidden=true;
+          break;
+        }
         case "timeline":{
           if(event.allDay)throw new Invalid("Choose a timed event for a schedule.");
           let input;
@@ -265,6 +284,8 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
   revalidatePath("/dashboard");
   if(["reserve","release","reconnect"].includes(op))revalidatePath("/inventory");
   if (op === "order") revalidatePath("/work-orders");
+  if(op==="hide"||op==="restore")return {ok:op==="hide"?"Hidden from facilities.":"Restored."};
+  if(fd.get("myDay")==="1")return {ok:op==="order"?"Work order linked to the event.":"Saved."};
   if(op==="timeline")redirect("/events/"+target+"#setup");
   if(op==="layout")redirect("/events/"+target+"?room=1#room");
   redirect("/events/" + target + (["reserve","release"].includes(op)?"?equipment=1#equipment":""));
