@@ -5,9 +5,10 @@ import {useRouter} from "next/navigation";
 import { useState,useEffect } from "react";
 import { inputClass } from "@/components/ui";
 import { GroupSummary } from "@/components/nested-list";
-import { addDays,formatDate } from "@/lib/dates";
+import { directoryDays } from "@/lib/event-days";
+import { formatDate } from "@/lib/dates";
 
-type Row = { hidden:boolean;eventKey:string; manual: boolean; id: string; title: string; campus: string; location: string; day: string; end: string; time: string; status: string; ready:boolean; percent:number|null; done:number; total:number;detail:string };
+type Row = { allDay:boolean; hidden:boolean;eventKey:string; manual: boolean; id: string; title: string; campus: string; location: string; day: string; end: string; time: string; status: string; ready:boolean; percent:number|null; done:number; total:number;detail:string };
 export function Directory({ rows, today, manage }: { manage:boolean; rows: Row[]; today: string }) {
   const [q, search] = useState("");
   const [site, choose] = useState("");
@@ -24,16 +25,19 @@ export function Directory({ rows, today, manage }: { manage:boolean; rows: Row[]
   for (const r of rows) {
     if (r.hidden !== (view==="Hidden")) continue;
     if (site && r.campus !== site) continue;
-    if (view!=="Hidden" && (day ? (r.day > day || r.end < day) : (view === "Past" ? r.end >= today : r.end < today))) continue;
-    if(view==="7 days"&&r.day>addDays(today,6))continue;
+    const dates = directoryDays(r, today, view, day);
+    if (!dates.length) continue;
     if (![r.title, r.campus, r.location].join(" ").toLowerCase().includes(q.toLowerCase().trim())) continue;
     counts.All++;
     counts[r.ready?"Ready":"Review"]++;
     if((metric==="Ready"&&!r.ready)||(metric==="Review"&&r.ready))continue;
-    const group = groups.get(r.day) ?? [];
-    group.push(r); groups.set(r.day, group);
+    for (const date of dates) {
+      const group = groups.get(date) ?? [];
+      group.push(r);
+      groups.set(date, group);
+    }
   }
-  const days = [...groups.keys()];
+  const days = [...groups.keys()].sort();
   if (view === "Past") days.reverse();
   return <>
     <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-[1fr_13rem_12rem]">
@@ -73,7 +77,7 @@ export function Directory({ rows, today, manage }: { manage:boolean; rows: Row[]
               </span>}
               {r.detail&&<small className="block truncate font-normal text-slate-600">{r.detail}</small>}
             </span>›
-          </Link>{manage&&<EventVisibility id={r.id} eventKey={r.eventKey} hidden={r.hidden} title={r.title+" · "+formatDate(r.day)+" "+r.time}/>}</div>)}</div>
+          </Link>{manage&&<EventVisibility id={r.id} eventKey={r.eventKey} hidden={r.hidden} title={r.title+" · "+formatDate(r.day)+(r.allDay && r.end>r.day ? " – "+formatDate(r.end) : "")+" "+r.time}/>}</div>)}</div>
         </details>;
       })}
     </div>

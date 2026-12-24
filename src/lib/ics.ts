@@ -195,7 +195,11 @@ export function occurrences(events: IcsEvent[], from: string, to: string, zone: 
     const allDay = e.start.time === null;
     const startMs = moment(e.start, zone).getTime();
     const endMs = e.end ? moment(e.end, zone).getTime() : startMs + (allDay ? 86400000 : 3600000);
-    const length = Math.max(endMs - startMs, allDay ? 86400000 : 0);
+    // All-day spans end at local midnight, even across daylight saving changes.
+    const span = allDay && !e.end?.time
+      ? Math.max(1, e.end ? (dayNum(e.end.date) - dayNum(e.start.date)) / 86400000 : 1)
+      : null;
+    const length = Math.max(endMs - startMs, 0);
     const dates = e.rrule && !e.recurrenceId
       ? repeatDates(
           e.start.date,
@@ -208,10 +212,12 @@ export function occurrences(events: IcsEvent[], from: string, to: string, zone: 
     for (const date of dates) {
       const start = moment({ ...e.start, date }, zone);
       const s = start.getTime();
-      if (s >= hi || s + length <= lo) continue;
+      if (s >= hi) continue;
+      const end = span === null ? new Date(s + length) : moment({ ...e.start, date: plusDays(date, span) }, zone);
+      if (+end <= lo) continue;
       if (skip.has(s)) continue;
       if (!e.recurrenceId && e.rrule && changed.has(`${e.uid}|${s}`)) continue;
-      out.push({ key: `${e.uid}|${start.toISOString()}`.slice(0, 400), uid: e.uid, title: e.title || "Untitled event", location: e.location, description: e.description, start, end: new Date(s + length), allDay });
+      out.push({ key: `${e.uid}|${start.toISOString()}`.slice(0, 400), uid: e.uid, title: e.title || "Untitled event", location: e.location, description: e.description, start, end, allDay });
     }
   }
   return out.sort((a, b) => a.start.getTime() - b.start.getTime() || a.title.localeCompare(b.title));

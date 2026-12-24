@@ -1,5 +1,7 @@
 "use server";
 
+import { workLocations } from "@/lib/work-locations";
+
 import { sendDoneText } from "@/lib/done-text";
 import { and, eq, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -15,7 +17,7 @@ import { ownedId } from "@/lib/queries";
 import { parseReminder } from "@/lib/reminders";
 import { savePhotos } from "@/lib/uploads";
 import { requestClosed } from "@/lib/visit-requests";
-import { advanceSchedule, closeBlocker, createWorkOrder, rollFocusItems } from "@/lib/work-orders";
+import { advanceSchedule, closeBlocker, createWorkOrder, insertWorkOrders, routeWorkOrder, rollFocusItems } from "@/lib/work-orders";
 
 const { workOrders, workOrderEvents, assets, locations, users } = schema;
 
@@ -36,9 +38,11 @@ export async function createWorkOrderAction(_prev: ActionState, fd: FormData): P
   if (due && !isValidDate(due)) return { error: "The due date isn't a valid date." };
 
   const assetId = await ownedId(assets, org.id, str(fd, "assetId"));
-  let locationId = await ownedId(locations, org.id, str(fd, "locationId"));
+  const db = await getDb();
+  const selection = await workLocations(db, org.id, fd);
+  if (!selection.ids) return { error: selection.error };
+  let locationId: string | null = selection.ids[0] ?? null;
   if (assetId && !locationId) {
-    const db = await getDb();
     const [a] = await db.select({ locationId: assets.locationId }).from(assets).where(eq(assets.id, assetId));
     locationId = a?.locationId ?? null;
   }
@@ -48,12 +52,12 @@ export async function createWorkOrderAction(_prev: ActionState, fd: FormData): P
   } catch (e) {
     return { error: (e as Error).message };
   }
-  const wo = await createWorkOrder({
+  const input = {
     orgId: org.id,
     title,
     description: optional(fd, "description"),
     priority: oneOf(fd, "priority", PRIORITIES, "normal"),
-    source: "staff",
+    source: "staff" as const,
     assetId,
     locationId,
     assignedToId: await ownedId(users, org.id, str(fd, "assignedToId")),
@@ -61,11 +65,24 @@ export async function createWorkOrderAction(_prev: ActionState, fd: FormData): P
     dueDate: due || null,
     photos,
     category: optional(fd, "category", 60),
-    base: await baseUrl(),
-  });
+  };
+  const base = await baseUrl();
+  if (selection.ids.length > 1) {
+    const rows = selection.ids.map(target => ({ ...input, locationId: target }));
+    const orders = await db.transaction(tx => insertWorkOrders(tx, org, user.role === "admin", rows));
+    for (const order of orders) {
+      try {
+        await routeWorkOrder(org, order, base);
+      } catch (error) {
+        console.error("Work order routing failed", order.id, error);
+      }
+    }
+    revalidatePath("/", "layout");
+    redirect("/work-orders");
+  }
+  const wo = await createWorkOrder({ ...input, base });
   const pin = await parsePin(org.id, fd);
   if (pin?.pinMapId) {
-    const db = await getDb();
     await db.update(workOrders).set(pin).where(eq(workOrders.id, wo.id));
   }
   revalidatePath("/", "layout");

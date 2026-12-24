@@ -73,6 +73,7 @@ export async function eventOverview(session: Session) {
       location: places.join(", ") || e.location,
       day: eventDay(e.startsAt, org.timezone),
       end: eventDay(new Date(e.endsAt.getTime() - 1), org.timezone),
+      allDay: e.allDay,
       time: e.allDay ? "All day" : fmt.format(e.startsAt),
     };
   });

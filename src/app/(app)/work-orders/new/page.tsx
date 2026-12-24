@@ -8,7 +8,7 @@ import { requireTab } from "@/lib/auth";
 import { tradesFor, PRIORITIES, PRIORITY_LABEL } from "@/lib/constants";
 import { listMaps } from "@/lib/maps";
 import { assetOptions, locationOptions, teamOptions } from "@/lib/queries";
-import { LocationOptions } from "@/components/location-options";
+import { WorkLocations } from "@/components/work-locations";
 
 export const metadata = { title: "New work order" };
 
@@ -46,12 +46,7 @@ export default async function NewWorkOrder({
             <textarea id="wo-description" name="description" rows={2} className={inputClass} />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Location">
-              <select name="locationId" defaultValue={preset?.locationId ?? ""} className={inputClass}>
-                <option value="">Not set</option>
-                <LocationOptions locations={locs} />
-              </select>
-            </Field>
+            <WorkLocations locations={locs} initial={preset?.locationId ?? ""} />
             <Field label="Priority">
               <select name="priority" defaultValue="normal" className={inputClass}>
                 {PRIORITIES.map((p) => (

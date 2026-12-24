@@ -109,6 +109,11 @@ export async function createWorkOrder(
       return wo;
     }
   }
+  await routeWorkOrder(org, wo, base);
+  return wo;
+}
+
+export async function routeWorkOrder(org: Organization, wo: WorkOrder, base?: string) {
   if (wo.approvalStatus === "pending") {
     await notifyStaff(
       org.id,
@@ -119,7 +124,6 @@ export async function createWorkOrder(
   } else if (base) {
     await maybeAutoDispatch(org, wo, base);
   }
-  return wo;
 }
 
 /**

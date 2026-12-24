@@ -1,5 +1,7 @@
 "use server";
 
+import { workLocations } from "@/lib/work-locations";
+
 import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -19,7 +21,7 @@ import { requestClosed } from "@/lib/visit-requests";
 import { checkBill } from "@/lib/watchdog";
 import { advanceSchedule, closeBlocker, createWorkOrder, rollFocusItems } from "@/lib/work-orders";
 
-const { pmTasks, assets, locations, users, workOrders, vendors, documents, workOrderEvents } = schema;
+const { pmTasks, assets, users, workOrders, vendors, documents, workOrderEvents } = schema;
 
 export async function saveTask(id: string | null, _prev: ActionState, fd: FormData): Promise<ActionState> {
   const { org } = await requireTab("maintenance", "compliance");
@@ -31,8 +33,10 @@ export async function saveTask(id: string | null, _prev: ActionState, fd: FormDa
   if (!isValidDate(nextDueDate)) return { error: "Enter the next due date." };
 
   const assetId = await ownedId(assets, org.id, str(fd, "assetId"));
-  let locationId = await ownedId(locations, org.id, str(fd, "locationId"));
   const db = await getDb();
+  const selection = await workLocations(db, org.id, fd, !!id);
+  if (!selection.ids) return { error: selection.error };
+  let locationId: string | null = selection.ids[0] ?? null;
   if (assetId && !locationId) {
     const [a] = await db.select({ locationId: assets.locationId }).from(assets).where(eq(assets.id, assetId));
     locationId = a?.locationId ?? null;
@@ -73,7 +77,10 @@ export async function saveTask(id: string | null, _prev: ActionState, fd: FormDa
       .returning({ id: pmTasks.id });
     if (!updated.length) return { error: "That task no longer exists." };
   } else {
-    await db.insert(pmTasks).values({ ...values, ...photo, orgId: org.id });
+    const targets = selection.ids.length ? selection.ids : [locationId];
+    await db.insert(pmTasks).values(targets.map(target => ({
+      ...values, ...photo, orgId: org.id, locationId: target,
+    })));
   }
   revalidatePath("/", "layout");
   redirect(values.compliance ? "/upkeep?show=code" : "/upkeep");

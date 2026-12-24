@@ -1,3 +1,4 @@
+import { WorkLocations } from "./work-locations";
 import { GroupSummary } from "@/components/nested-list";
 import { saveTask } from "@/app/actions/maintenance";
 import type { PmTask } from "@/db/schema";
@@ -113,12 +114,14 @@ export function TaskForm({
             ))}
           </select>
         </Field>
+        {task || photo ? (
         <Field label="Location">
           <select name="locationId" defaultValue={task?.locationId ?? ""} className={inputClass}>
             <option value="">Not set</option>
             <LocationOptions locations={locations} />
           </select>
         </Field>
+        ) : <WorkLocations locations={locations} recurring />}
       </div>
       <fieldset className="space-y-3 rounded-lg border border-slate-200 p-4">
         <label className="flex items-center gap-2 text-sm font-medium text-slate-800">
