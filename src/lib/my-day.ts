@@ -7,6 +7,10 @@ import { onVisit } from "./work-order-list";
 import type { TabKey } from "./tabs";
 
 export type DayItem = {
+  owner: string | null;
+  approval?: boolean;
+  external?: boolean;
+  compliance?: boolean;
   id: string;
   title: string;
   detail: string;
@@ -21,9 +25,32 @@ export type DayItem = {
   event?: { key: string; plan: string; shared: boolean };
 };
 type Options = { orgId: string; userId: string; hidden: TabKey[]; today: string; zone: string; now: Date };
-export async function myDay(db: DB, { orgId, userId, hidden, today, zone, now }: Options) {
+export async function myDay(db: DB, options: Options) {
+  return assignments(db, options);
+}
+// Only the director route can request a team projection. Personal callers
+// must supply a user ID, even when a staff directory happens to be empty.
+export async function teamAssignments(db: DB, session: import("./auth").Session, today: string, now: Date) {
+  if (
+    session.user.orgId !== session.org.id ||
+    !(session.user.role === "admin" || (session.user.role === "staff" && session.user.canDirect))
+  )
+    throw new Error("Director access required");
+  return assignments(db, {
+    orgId: session.org.id,
+    zone: session.org.timezone,
+    hidden: session.hidden,
+    today,
+    now,
+    userId: null,
+  });
+}
+async function assignments(
+  db: DB,
+  { orgId, userId, hidden, today, zone, now }: Omit<Options, "userId"> & { userId: string | null },
+) {
   const { workOrders: w, pmTasks: p, locations: l, eventPlans: plans } = schema;
-  const through = addDays(today, 7);
+  const through = userId === null ? "9999-12-31" : addDays(today, 7);
   const result: DayItem[] = [];
   const work = !hidden.includes("work-orders"),
     routine = !hidden.includes("maintenance"),
@@ -31,6 +58,7 @@ export async function myDay(db: DB, { orgId, userId, hidden, today, zone, now }:
   if (work) {
     const orders = await db
       .select({
+        owner: w.assignedToId,
         id: w.id,
         title: w.title,
         number: w.number,
@@ -46,7 +74,13 @@ export async function myDay(db: DB, { orgId, userId, hidden, today, zone, now }:
       })
       .from(w)
       .leftJoin(l, and(eq(l.id, w.locationId), eq(l.orgId, orgId)))
-      .where(and(eq(w.orgId, orgId), eq(w.assignedToId, userId), inArray(w.status, ACTIVE_STATUSES)));
+      .where(
+        and(
+          eq(w.orgId, orgId),
+          userId === null ? undefined : eq(w.assignedToId, userId),
+          inArray(w.status, ACTIVE_STATUSES),
+        ),
+      );
     for (const o of orders) {
       const scheduled = o.scheduled?.slice(0, 10);
       const day = scheduled && (!o.due || scheduled < o.due) ? scheduled : o.due;
@@ -61,6 +95,9 @@ export async function myDay(db: DB, { orgId, userId, hidden, today, zone, now }:
               : STATUS_LABEL[o.status];
       const important = ["urgent", "high"].includes(o.priority);
       result.push({
+        owner: o.owner,
+        approval: o.approval === "pending",
+        external: !!o.vendor || !!o.visit,
         id: o.id,
         kind: "order",
         title: o.title,
@@ -74,6 +111,7 @@ export async function myDay(db: DB, { orgId, userId, hidden, today, zone, now }:
           (o.pm ? "Maintenance " : "") + "#" + o.number,
           important ? PRIORITY_LABEL[o.priority] : "",
           o.room,
+          o.vendor ? "Vendor" : "",
           state,
         ]
           .filter(Boolean)
@@ -84,7 +122,15 @@ export async function myDay(db: DB, { orgId, userId, hidden, today, zone, now }:
   if (routine || code) {
     // A generated order owns this occurrence, even after reassignment.
     const rows = await db
-      .select({ id: p.id, title: p.title, date: p.nextDueDate, code: p.compliance, room: l.name })
+      .select({
+        owner: p.assignedToId,
+        vendor: p.vendorId,
+        id: p.id,
+        title: p.title,
+        date: p.nextDueDate,
+        code: p.compliance,
+        room: l.name,
+      })
       .from(p)
       .leftJoin(l, and(eq(l.orgId, orgId), eq(l.id, p.locationId)))
       .leftJoin(w, and(eq(w.orgId, orgId), eq(w.pmTaskId, p.id), inArray(w.status, ACTIVE_STATUSES)))
@@ -92,14 +138,17 @@ export async function myDay(db: DB, { orgId, userId, hidden, today, zone, now }:
         and(
           eq(p.orgId, orgId),
           eq(p.active, true),
-          eq(p.assignedToId, userId),
+          userId === null ? undefined : eq(p.assignedToId, userId),
           lte(p.nextDueDate, through),
           routine && code ? undefined : eq(p.compliance, code),
-          work ? isNull(w.id) : undefined,
+          work || userId === null ? isNull(w.id) : undefined,
         ),
       );
     for (const r of rows)
       result.push({
+        owner: r.owner,
+        compliance: r.code,
+        external: !!r.vendor,
         kind: "schedule",
         id: r.id,
         title: r.title,
@@ -119,6 +168,7 @@ export async function myDay(db: DB, { orgId, userId, hidden, today, zone, now }:
     const references = new Set(shared.flatMap((r) => r.ids ?? []));
     for (const j of jobs)
       result.push({
+        owner: j.owner,
         kind: "event",
         id: j.ref,
         title: j.task,

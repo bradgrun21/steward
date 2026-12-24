@@ -115,8 +115,9 @@ export async function updateMember(id: string, _prev: ActionState, fd: FormData)
   }
   await db
     .update(users)
-    .set({ role, hiddenTabs: role === "staff" ? hiddenFromForm(fd) : [], canApprove: role === "client" && fd.get("canApprove") === "on" })
+    .set({ role, canDirect:role==="staff" && fd.get("canDirect")==="on", hiddenTabs: role === "staff" ? hiddenFromForm(fd) : [], canApprove: role === "client" && fd.get("canApprove") === "on" })
     .where(eq(users.id, member.id));
+  revalidatePath("/dashboard","layout");
   revalidatePath("/settings", "layout");
   return { ok: "Saved" };
 }

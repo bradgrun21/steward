@@ -35,12 +35,12 @@ export async function schedule(orgId: string, database?: DB) {
   return { events, plans, tasks, byKey, current, tasksByPlan };
 }
 
-export async function assignedEvents(orgId: string, userId: string, today: string, zone: string, database?: DB, through=today) {
+export async function assignedEvents(orgId: string, userId: string|null, today: string, zone: string, database?: DB, through=today) {
   const db = database ?? await getDb();
-  const rows = await db.select({ ref:t.id,key:p.key,location:c.location,category:t.category, task: t.title, due: t.due, id: p.id, event: c.title, start: c.startsAt, endsAt:c.endsAt,relativeMinutes:t.relativeMinutes, teardown: t.teardown })
+  const rows = await db.select({ owner:t.assignedToId,ref:t.id,key:p.key,location:c.location,category:t.category, task: t.title, due: t.due, id: p.id, event: c.title, start: c.startsAt, endsAt:c.endsAt,relativeMinutes:t.relativeMinutes, teardown: t.teardown })
     .from(t).innerJoin(p, and(eq(p.orgId, orgId), eq(p.id, t.planId)))
     .innerJoin(c, and(eq(c.orgId, orgId), eq(c.key, p.key)))
-    .where(and(eq(t.orgId, orgId), eq(t.assignedToId, userId), eq(t.done, false))).orderBy(c.startsAt);
+    .where(and(eq(t.orgId, orgId), userId===null?undefined:eq(t.assignedToId, userId), eq(t.done, false))).orderBy(c.startsAt);
   const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: zone });
   const clock=new Intl.DateTimeFormat("en-US",{timeZone:zone,hour:"numeric",minute:"2-digit"});
   return rows.map(r=>{

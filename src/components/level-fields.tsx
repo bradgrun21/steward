@@ -26,7 +26,7 @@ export function ApproveCheck({ checked = false }: { checked?: boolean }) {
 }
 
 /** A person's level, and the choices that go with it. */
-export function LevelFields({ level = "staff", hidden, canApprove, disabled }: { level?: Level; hidden?: string[]; canApprove?: boolean; disabled?: boolean }) {
+export function LevelFields({ level = "staff", hidden, canApprove, canDirect, disabled }: { level?: Level; hidden?: string[]; canApprove?: boolean; canDirect?:boolean; disabled?: boolean }) {
   const [value, setValue] = useState<Level>(level);
   return (
     <>
@@ -38,6 +38,10 @@ export function LevelFields({ level = "staff", hidden, canApprove, disabled }: {
         </select>
       </Field>
       {value === "staff" && <TabChecks hidden={hidden} />}
+      {value==="staff"&&canDirect!==undefined&&<label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" name="canDirect" defaultChecked={canDirect} className="mt-1"/>
+        <span>Director Dashboard<small className="block text-slate-600">View team workload and assign work on allowed screens. Approval rights stay unchanged.</small></span>
+      </label>}
       {value === "client" && <ApproveCheck checked={canApprove} />}
     </>
   );

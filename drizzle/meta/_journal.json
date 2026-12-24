@@ -456,6 +456,13 @@
       "when": 1798084998455,
       "tag": "0064_client_view_and_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1798129200000,
+      "tag": "0065_director_access",
+      "breakpoints": true
     }
   ]
 }

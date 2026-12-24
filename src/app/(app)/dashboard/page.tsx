@@ -114,6 +114,7 @@ export default async function Dashboard() {
       hour={hour}
       attention={attention}
       today={today}
+      director={admin||user.canDirect}
       admin={admin}
       approvals={org.requireApproval}
       routine={routine}

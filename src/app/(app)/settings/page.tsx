@@ -148,7 +148,7 @@ export default async function SettingsPage() {
                     <Tag>{m.canApprove ? "Client · can approve" : "Client"}</Tag>
                   ) : (
                     <span className="text-xs text-slate-500">
-                      Staff · {TABS.length - m.hiddenTabs.length} of {TABS.length} screens
+                      Staff {m.canDirect&&"· Director Dashboard "}· {TABS.length - m.hiddenTabs.length} of {TABS.length} screens
                     </span>
                   )}
                   {admin && m.id !== user.id && !m.siteAdmin && (

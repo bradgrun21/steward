@@ -50,6 +50,7 @@ type TodayProps = {
   hour: number;
   attention: TodayAttention[];
   today: string;
+  director:boolean;
   admin: boolean;
   approvals: boolean;
   routine: boolean;
@@ -66,7 +67,7 @@ export function Today({
   assignments,
   name, hour, attention,
   today,
-  admin,
+  director,admin,
   approvals,
   routine,
   screens,
@@ -113,6 +114,7 @@ export function Today({
         </div>
       </section>
       <FieldShortcuts />
+      {director&&<div className="mb-3 flex justify-end"><Link className="st-link text-sm" href="/dashboard/director">Director Dashboard ›</Link></div>}
       {(counts||due||screens.some(s=>s.href==="/events")||assignments.length>0)&&<MyDay jobs={assignments} today={today} work={!!counts}/>}
 
       {fresh && (

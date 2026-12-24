@@ -65,7 +65,8 @@ export const users = pgTable(
     passwordHash: text("password_hash").notNull(),
     // a client only ever sees the /client pages (see src/lib/auth.ts)
     role: text("role", { enum: ["admin", "staff", "client"] }).notNull().default("staff"),
-    // a client who may approve waiting work and set its spending limit
+    canDirect: boolean("can_direct").notNull().default(false),
+    // Team visibility and assignment are independent of spending approval.
     canApprove: boolean("can_approve").notNull().default(false),
     active: boolean("active").notNull().default(true),
     // the one person who runs the whole site and can open every client

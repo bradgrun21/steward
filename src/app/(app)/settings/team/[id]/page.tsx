@@ -37,7 +37,7 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
         <Card className="p-5">
           <h2 className="font-semibold text-slate-900">Access</h2>
           <ActionForm action={updateMember.bind(null, m.id)} className="mt-3 space-y-4">
-            <LevelFields level={m.role} hidden={m.hiddenTabs} canApprove={m.canApprove} disabled={self} />
+            <LevelFields level={m.role} hidden={m.hiddenTabs} canDirect={m.canDirect} canApprove={m.canApprove} disabled={self} />
             <Submit>Save</Submit>
           </ActionForm>
         </Card>
