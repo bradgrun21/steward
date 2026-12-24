@@ -6,7 +6,6 @@ export async function workLocations(
   db: DB,
   orgId: string,
   fd: FormData,
-  editing = false,
 ) {
   const parsed = z
     .array(z.uuid().toLowerCase())
@@ -16,7 +15,6 @@ export async function workLocations(
   if (!ids.length && fd.has("multipleLocations"))
     return { error: "Choose at least one location." } as const;
   if (ids.length > 1) {
-    if (editing) return { error: "Choose one location when editing." } as const;
     if (
       fd.get("assetId") ||
       fd.getAll("moreAssetIds").some(Boolean) ||

@@ -35,7 +35,7 @@ test("multi-location work validates every site, deduplicates and retains approva
   for (const id of [a.id, b.id, a.id]) fd.append("locationId", id);
   const selection = await check();
   assert.deepEqual(selection.ids, [a.id, b.id]);
-  assert.ok((await workLocations(db, org.id, fd, true)).error);
+  assert.deepEqual(selection.ids?.slice(1), [b.id]);
   for (const name of ["assetId", "moreAssetIds", "pinMapId", "stickerPhoto"]) {
     fd.set(name, "selected");
     assert.ok((await check()).error);

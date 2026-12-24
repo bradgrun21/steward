@@ -7,7 +7,7 @@ import type { LocationOption } from "@/lib/queries";
 import { REMINDER_OPTIONS } from "@/lib/reminder-options";
 import { ActionForm, Submit } from "./action-form";
 import { Field, inputClass } from "./ui";
-import { LocationOptions } from "./location-options";
+
 
 export function TaskForm({
   task,
@@ -114,14 +114,7 @@ export function TaskForm({
             ))}
           </select>
         </Field>
-        {task || photo ? (
-        <Field label="Location">
-          <select name="locationId" defaultValue={task?.locationId ?? ""} className={inputClass}>
-            <option value="">Not set</option>
-            <LocationOptions locations={locations} />
-          </select>
-        </Field>
-        ) : <WorkLocations locations={locations} recurring />}
+        <WorkLocations locations={locations} recurring initial={task?.locationId ?? ""} editing={!!task} />
       </div>
       <fieldset className="space-y-3 rounded-lg border border-slate-200 p-4">
         <label className="flex items-center gap-2 text-sm font-medium text-slate-800">

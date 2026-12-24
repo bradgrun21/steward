@@ -34,7 +34,7 @@ export async function saveTask(id: string | null, _prev: ActionState, fd: FormDa
 
   const assetId = await ownedId(assets, org.id, str(fd, "assetId"));
   const db = await getDb();
-  const selection = await workLocations(db, org.id, fd, !!id);
+  const selection = await workLocations(db, org.id, fd);
   if (!selection.ids) return { error: selection.error };
   let locationId: string | null = selection.ids[0] ?? null;
   if (assetId && !locationId) {
@@ -70,11 +70,17 @@ export async function saveTask(id: string | null, _prev: ActionState, fd: FormDa
   const sticker = str(fd, "stickerPhoto", 60);
   const photo = /^[0-9a-f-]{36}\.(jpg|png|webp)$/.test(sticker) && (await readPhoto(org.id, sticker)) ? { photo: sticker } : {};
   if (id) {
-    const updated = await db
-      .update(pmTasks)
-      .set(values)
-      .where(and(eq(pmTasks.id, id), eq(pmTasks.orgId, org.id)))
-      .returning({ id: pmTasks.id });
+    const updated = await db.transaction(async tx => {
+      const saved = await tx.update(pmTasks).set(values)
+        .where(and(eq(pmTasks.id, id), eq(pmTasks.orgId, org.id)))
+        .returning({ id: pmTasks.id });
+      if (saved.length && selection.ids.length > 1) {
+        await tx.insert(pmTasks).values(selection.ids.slice(1).map(target => ({
+          ...values, orgId: org.id, locationId: target,
+        })));
+      }
+      return saved;
+    });
     if (!updated.length) return { error: "That task no longer exists." };
   } else {
     const targets = selection.ids.length ? selection.ids : [locationId];

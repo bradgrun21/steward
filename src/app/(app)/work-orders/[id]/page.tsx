@@ -37,7 +37,7 @@ import { smsConfigured } from "@/lib/sms";
 import { priceHistory } from "@/lib/pricing";
 import { REMINDER_OPTIONS } from "@/lib/reminders";
 import { assetOptions, locationOptions, teamOptions } from "@/lib/queries";
-import { LocationOptions } from "@/components/location-options";
+import { WorkLocations } from "@/components/work-locations";
 
 const { workOrders, workOrderEvents, users, assets, vendors, documents, pmTasks, focusItems } = schema;
 
@@ -294,12 +294,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                         ))}
                       </select>
                     </Field>
-                    <Field label="Location" hint="Left blank, it takes the unit's location.">
-                      <select name="locationId" defaultValue={wo.locationId ?? ""} className={inputClass}>
-                        <option value="">Not set</option>
-                        <LocationOptions locations={locs} />
-                      </select>
-                    </Field>
+                    <WorkLocations locations={locs} initial={wo.locationId ?? ""} editing />
                   </div>
                 </div>
               </details>

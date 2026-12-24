@@ -113,9 +113,13 @@ export async function updateWorkOrder(id: string, _prev: ActionState, fd: FormDa
     about.title = title;
     about.description = optional(fd, "description", 5000);
   }
-  if (fd.has("assetId")) {
+  let extraLocations: string[] = [];
+  if (!quick && fd.has("assetId")) {
     about.assetId = await ownedId(assets, org.id, str(fd, "assetId"));
-    about.locationId = await ownedId(locations, org.id, str(fd, "locationId"));
+    const selection = await workLocations(db, org.id, fd);
+    if (!selection.ids) return { error: selection.error };
+    about.locationId = selection.ids[0] ?? null;
+    extraLocations = selection.ids.slice(1);
     // a unit chosen with no location takes the unit's own
     if (about.assetId && !about.locationId) {
       const [a] = await db.select({ locationId: assets.locationId }).from(assets).where(eq(assets.id, about.assetId));
@@ -150,32 +154,51 @@ export async function updateWorkOrder(id: string, _prev: ActionState, fd: FormDa
     const blocker = await closeBlocker(wo);
     if (blocker) return { error: blocker };
   }
-  const changed=await db
-    .update(workOrders)
-    .set(quick?{status,completedAt:new Date()}:{
-      ...about,
-      status,
-      priority,
-      assignedToId,
-      dueDate: due || null,
-      category: optional(fd, "category", 60),
-      ...(fd.has("reminderDays")
-        ? {
-            reminderDays: parseReminder(str(fd, "reminderDays")),
-            // changing the setting or the date arms the reminder again
-            ...(parseReminder(str(fd, "reminderDays")) !== wo.reminderDays || (due || null) !== wo.dueDate ? { reminderSentAt: null } : {}),
-          }
-        : {}),
-      completedAt: status === "done" ? (wo.completedAt ?? new Date()) : null,
-    })
-    .where(and(eq(workOrders.id, wo.id),eq(workOrders.orgId,org.id),
-      quick?and(eq(workOrders.assignedToId,user.id),eq(workOrders.status,wo.status),eq(workOrders.approvalStatus,wo.approvalStatus),isNull(workOrders.vendorId)):undefined))
-    .returning({id:workOrders.id});
-  if(!changed.length)return {error:"Assignment changed. Refresh My Day."};
-  if (events.length) {
-    await db
-      .insert(workOrderEvents)
-      .values(events.map((e) => ({ ...e, orgId: org.id, workOrderId: wo.id, userId: user.id })));
+  const copies = await db.transaction(async tx => {
+    const changed=await tx
+      .update(workOrders)
+      .set(quick?{status,completedAt:new Date()}:{
+        ...about,
+        status,
+        priority,
+        assignedToId,
+        dueDate: due || null,
+        category: optional(fd, "category", 60),
+        ...(fd.has("reminderDays")
+          ? {
+              reminderDays: parseReminder(str(fd, "reminderDays")),
+              // changing the setting or the date arms the reminder again
+              ...(parseReminder(str(fd, "reminderDays")) !== wo.reminderDays || (due || null) !== wo.dueDate ? { reminderSentAt: null } : {}),
+            }
+          : {}),
+        completedAt: status === "done" ? (wo.completedAt ?? new Date()) : null,
+      })
+      .where(and(eq(workOrders.id, wo.id),eq(workOrders.orgId,org.id),
+        quick?and(eq(workOrders.assignedToId,user.id),eq(workOrders.status,wo.status),eq(workOrders.approvalStatus,wo.approvalStatus),isNull(workOrders.vendorId)):undefined))
+      .returning();
+    if (!changed.length) return null;
+    if (events.length) {
+      await tx
+        .insert(workOrderEvents)
+        .values(events.map((e) => ({ ...e, orgId: org.id, workOrderId: wo.id, userId: user.id })));
+    }
+    const saved = changed[0];
+    return insertWorkOrders(tx, org, user.role === "admin", extraLocations.map(locationId => ({
+      title: saved.title, description: saved.description, priority: saved.priority,
+      assignedToId: saved.assignedToId, dueDate: saved.dueDate, category: saved.category,
+      reminderDays: saved.reminderDays, createdById: user.id, source: "staff", locationId,
+    })));
+  });
+  if (!copies) return { error: "Assignment changed. Refresh My Day." };
+  if (copies.length) {
+    const base = await baseUrl();
+    for (const order of copies) {
+      try {
+        await routeWorkOrder(org, order, base);
+      } catch (error) {
+        console.error("Work order routing failed", order.id, error);
+      }
+    }
   }
   if (finishing && wo.pmTaskId) await advanceSchedule(org, wo.pmTaskId);
   let moved = 0;
@@ -192,6 +215,7 @@ export async function updateWorkOrder(id: string, _prev: ActionState, fd: FormDa
     }
   }
   revalidatePath("/", "layout");
+  if (copies.length) redirect("/work-orders");
   return { ok: (moved ? `Saved. ${moved} unchecked focus item${moved === 1 ? "" : "s"} moved to the next visit.` : "Saved.") + texted };
 }
 
