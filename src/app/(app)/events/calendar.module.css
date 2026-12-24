@@ -1,0 +1,347 @@
+.calendar {
+  --edge: 1px solid #dce6e2;
+  --green: #087254;
+  color: #172e2a;
+  font-size: 0.9rem;
+  min-width: 0;
+}
+.calendar button:not(:disabled) {
+  cursor: pointer;
+}
+.nav,
+.daytitle {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+.nav {
+  margin: 1.25rem 0 0.85rem;
+}
+.nav h2,
+.daytitle h3 {
+  margin-right: auto;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+.nav h2 {
+  font-size: clamp(1rem, 2vw, 1.35rem);
+}
+.nav button {
+  background: white;
+  border: var(--edge);
+  border-radius: 10px;
+  min-height: 40px;
+  padding: 0 0.8rem;
+  font-weight: 600;
+}
+.nav button[aria-label] {
+  font-size: 1.5rem;
+  line-height: 1;
+  width: 40px;
+  padding: 0;
+}
+.grid,
+.strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border: var(--edge);
+  border-radius: 16px;
+  overflow: hidden;
+  background: white;
+}
+.weekday {
+  text-align: center;
+  background: #f1f6f4;
+  color: #465e56;
+  font-size: 0.78rem;
+  padding: 0.62rem 0;
+  font-weight: 600;
+}
+.cell {
+  position: relative;
+  min-height: 128px;
+  border-top: var(--edge);
+  padding: 0.25rem 0.35rem 0.5rem;
+}
+.cell:not(:nth-child(7n)) {
+  border-right: var(--edge);
+}
+.cell[data-out="true"] {
+  background: #f7f9fa;
+  color: #71827d;
+}
+.cell[data-selected="true"] {
+  background: #effbf6;
+  box-shadow: inset 0 0 0 2px var(--green);
+}
+.cell button:first-child {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+}
+.number {
+  display: grid;
+  place-items: center;
+  height: 28px;
+  width: 28px;
+  font-weight: 600;
+  border-radius: 50%;
+}
+.number[aria-current="date"],
+.strip button[aria-current="date"] b {
+  background: var(--green);
+  color: white;
+}
+.count {
+  display: none;
+}
+.chip {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 550;
+  font-size: 0.77rem;
+  margin-top: 3px;
+  padding: 0.22rem 0.38rem;
+  border-radius: 5px;
+  border-left: 3px solid #90a7b6;
+  background: #eff4f8;
+  color: #31475a;
+}
+.chip[data-tone="ready"] {
+  background: #def4e9;
+  color: #0a5941;
+  border-color: #249871;
+}
+.chip[data-tone="review"] {
+  background: #fff3dc;
+  color: #804512;
+  border-color: #dc983c;
+}
+.more {
+  color: var(--green);
+  font-size: 0.78rem;
+  padding: 0.25rem;
+  font-weight: 600;
+}
+.strip {
+  padding: 0.32rem;
+  gap: 0.15rem;
+}
+.strip button {
+  display: grid;
+  justify-items: center;
+  padding: 0.36rem 0;
+  border-radius: 10px;
+  gap: 3px;
+  font-size: 0.75rem;
+  font-weight: 550;
+}
+.strip button:disabled {
+  color: #7b8c85;
+}
+.strip b {
+  display: grid;
+  place-items: center;
+  font-size: 1rem;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+}
+.dot {
+  height: 5px;
+  width: 5px;
+  border-radius: 50%;
+}
+.dot[data-events="true"] {
+  background: var(--green);
+}
+.day {
+  margin-top: 1.45rem;
+  scroll-margin-top: 6rem;
+}
+.daytitle {
+  margin-bottom: 0.55rem;
+}
+.daytitle h3 {
+  font-size: 1rem;
+}
+.event,
+.empty {
+  background: white;
+  border: var(--edge);
+  border-radius: 14px;
+  margin-bottom: 0.65rem;
+  overflow: hidden;
+}
+.empty {
+  margin-top: 0.8rem;
+  padding: 1.2rem;
+  color: #526862;
+}
+.head {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.75rem;
+  padding: 1rem 1.15rem;
+}
+.time {
+  color: var(--green);
+  font-weight: 650;
+  padding-top: 2px;
+  font-size: 0.85rem;
+}
+.info {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.info strong {
+  font-size: 1rem;
+  font-weight: 650;
+}
+.info small,
+.task small,
+.progress {
+  font-size: 0.8rem;
+  color: #526862;
+}
+.progress {
+  white-space: nowrap;
+  font-weight: 550;
+}
+.progress span {
+  margin-left: 0.45rem;
+  font-size: 1rem;
+}
+.tasks {
+  margin: 0 1.15rem 0.4rem 7.9rem;
+}
+.task {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.6rem 0;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.6rem;
+  border-top: var(--edge);
+  text-align: left;
+}
+.box {
+  width: 19px;
+  height: 19px;
+  border: 1.5px solid #91aaa1;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  line-height: 1;
+  font-weight: 700;
+}
+.name,
+.task small {
+  overflow-wrap: anywhere;
+}
+.task[aria-pressed="true"] .box {
+  background: var(--green);
+  border-color: var(--green);
+  color: white;
+}
+.task[aria-pressed="true"] .name {
+  text-decoration: line-through;
+  color: #62756f;
+}
+@media (hover: hover) {
+  .strip button:enabled:hover,
+  .nav button:hover,
+  .head:hover,
+  .task:hover {
+    background: #f1faf6;
+  }
+  .chip:hover {
+    text-decoration: underline;
+  }
+}
+@media (max-width: 850px) {
+  .chip,
+  .more {
+    display: none;
+  }
+  .cell {
+    min-height: 0;
+    padding: 0;
+  }
+  .cell button:first-child {
+    min-height: 62px;
+    flex-direction: column;
+    justify-content: start;
+    padding: 0.26rem 0;
+  }
+  .count {
+    display: block;
+    font-size: 0.7rem;
+    border-radius: 12px;
+    min-width: 1.4rem;
+    background: #dff2ea;
+    color: #0b6149;
+    font-weight: 650;
+  }
+}
+@media (max-width: 640px) {
+  .nav {
+    gap: 0.26rem;
+  }
+  .nav button {
+    padding: 0 0.55rem;
+    font-size: 0.82rem;
+  }
+  .nav button[aria-label] {
+    width: 36px;
+  }
+  .nav h2 {
+    font-size: 0.98rem;
+  }
+  .head {
+    padding: 0.85rem;
+    grid-template-columns: 1fr auto;
+    gap: 0.25rem;
+  }
+  .info {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .tasks {
+    margin: 0 0.85rem 0.25rem;
+  }
+  .task {
+    grid-template-columns: 20px minmax(0, 1fr);
+    gap: 0.05rem 0.55rem;
+  }
+  .task small {
+    grid-column: 2;
+  }
+  .box {
+    grid-row: span 2;
+  }
+  .daytitle h3 {
+    font-size: 0.93rem;
+  }
+}
+
+.cell button:first-child::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.chip,
+.more {
+  position: relative;
+}
+.strip button[aria-pressed="true"] {
+  background: #edf7f2;
+}

@@ -286,6 +286,7 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
   if (op === "order") revalidatePath("/work-orders");
   if(op==="hide"||op==="restore")return {ok:op==="hide"?"Hidden from facilities.":"Restored."};
   if(fd.get("myDay")==="1")return {ok:op==="order"?"Work order linked to the event.":"Saved."};
+  if(op==="done" && fd.get("calendarView")==="1") return {};
   if(op==="timeline")redirect("/events/"+target+"#setup");
   if(op==="layout")redirect("/events/"+target+"?room=1#room");
   redirect("/events/" + target + (["reserve","release"].includes(op)?"?equipment=1#equipment":""));

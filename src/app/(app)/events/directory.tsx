@@ -1,15 +1,26 @@
 "use client";
 import {EventVisibility} from "@/components/event-visibility";
 import Link from "next/link";
-import {useRouter} from "next/navigation";
+import {useRouter,useSearchParams} from "next/navigation";
 import { useState,useEffect } from "react";
 import { inputClass } from "@/components/ui";
 import { GroupSummary } from "@/components/nested-list";
 import { directoryDays } from "@/lib/event-days";
-import { formatDate } from "@/lib/dates";
+import { Calendar } from "./calendar";
+import type { CalendarRow as Row, EventMode } from "@/lib/event-calendar";
+import { formatDate, isValidDate, addDays } from "@/lib/dates";
 
-type Row = { allDay:boolean; hidden:boolean;eventKey:string; manual: boolean; id: string; title: string; campus: string; location: string; day: string; end: string; time: string; status: string; ready:boolean; percent:number|null; done:number; total:number;detail:string };
 export function Directory({ rows, today, manage }: { manage:boolean; rows: Row[]; today: string }) {
+  const params=useSearchParams();
+  const mode:EventMode=params.get("view")==="month"?"Month":params.get("view")==="week"?"Week":"List";
+  const raw=params.get("date")??"";
+  const selected=isValidDate(raw)&&raw>="1001-01-01"&&raw<="9998-12-31"&&addDays(raw,0)===raw?raw:today;
+  function navigate(next:EventMode,date:string){
+    const url=new URL(window.location.href);
+    url.searchParams.set("view",next.toLowerCase());
+    url.searchParams.set("date",date);
+    window.history.replaceState(null,"",url);
+  }
   const [q, search] = useState("");
   const [site, choose] = useState("");
   const [day, pick] = useState("");
@@ -22,12 +33,14 @@ export function Directory({ rows, today, manage }: { manage:boolean; rows: Row[]
   const [metric,focus]=useState("All");
   const counts={All:0,Ready:0,Review:0};
   const groups = new Map<string, Row[]>();
-  for (const r of rows) {
+  const term=q.trim().toLowerCase();
+  const filtered=rows.filter(r=>(!site||site===r.campus)&&(!term||[r.title,r.campus,r.location,...r.jobs.map(job=>job.title)].join(" ").toLowerCase().includes(term)));
+  if(mode==="List") for (const r of filtered) {
     if (r.hidden !== (view==="Hidden")) continue;
-    if (site && r.campus !== site) continue;
+
     const dates = directoryDays(r, today, view, day);
     if (!dates.length) continue;
-    if (![r.title, r.campus, r.location].join(" ").toLowerCase().includes(q.toLowerCase().trim())) continue;
+
     counts.All++;
     counts[r.ready?"Ready":"Review"]++;
     if((metric==="Ready"&&!r.ready)||(metric==="Review"&&r.ready))continue;
@@ -40,12 +53,18 @@ export function Directory({ rows, today, manage }: { manage:boolean; rows: Row[]
   const days = [...groups.keys()].sort();
   if (view === "Past") days.reverse();
   return <>
+    <div role="group" aria-label="Event view" className="mb-4 grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 sm:max-w-sm">
+      {(["List","Month","Week"] as const).map(v=><button key={v} type="button" aria-pressed={mode===v}
+        onClick={()=>navigate(v,mode==="List"&&day?day:selected)}
+        className={"rounded-lg px-4 py-2 text-sm font-semibold "+(mode===v?"bg-white text-brand shadow-sm":"text-slate-600")}>{v}</button>)}
+    </div>
     <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-[1fr_13rem_12rem]">
-      <input type="search" className={inputClass + " col-span-2 sm:col-span-1"} aria-label="Search events" placeholder="Search events or rooms" value={q} onChange={e => search(e.target.value)} />
+      <input type="search" className={inputClass + " col-span-2 sm:col-span-1"} aria-label="Search events" placeholder="Search events, rooms or tasks" value={q} onChange={e => search(e.target.value)} />
       <select className={inputClass + " min-w-0"} aria-label="Campus" value={site} onChange={e => choose(e.target.value)}>
         <option value="">All campuses</option>{[...new Set(rows.map(r => r.campus))].sort().map(c => <option key={c}>{c}</option>)}</select>
-      <input aria-label="Event date" type="date" className={inputClass + " min-w-0"} value={day} onChange={e => { pick(e.target.value); filter(e.target.value ? "By date" : "Upcoming") }} />
+      <input aria-label="Event date" type="date" className={inputClass + " min-w-0"} value={mode==="List"?day:selected} onChange={e => { if(mode!=="List"){if(e.target.value)navigate(mode,e.target.value);return;} pick(e.target.value); filter(e.target.value ? "By date" : "Upcoming") }} />
     </div>
+    {mode!=="List"?<Calendar mode={mode} rows={filtered} selected={selected} today={today} navigate={navigate}/> : <>
     <div className="mb-3 flex flex-wrap gap-1 text-sm">{["Upcoming", "7 days", "Past", "Hidden"].map(v =>
       <button type="button" key={v} aria-pressed={v === view} onClick={() => { filter(v); pick("");focus("All") }}
         className={"rounded-xl px-3 py-2 font-medium " + (view === v ? "bg-brand text-white" : "bg-white text-slate-700")}>{v}{v==="Hidden"?" · "+rows.filter(r=>r.hidden).length:""}</button>)}</div>
@@ -81,5 +100,6 @@ export function Directory({ rows, today, manage }: { manage:boolean; rows: Row[]
         </details>;
       })}
     </div>
+    </>}
   </>;
 }
