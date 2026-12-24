@@ -1,6 +1,7 @@
 import { requester } from "./requester";
 import { createHash } from "node:crypto";
 import { and, eq } from "drizzle-orm";
+import { isStaff } from "./queries";
 import { z } from "zod";
 import { schema, type DB } from "@/db";
 import type { AsanaData, AsanaConnection, Organization } from "@/db/schema";
@@ -52,7 +53,7 @@ export async function approve(db: DB, c: AsanaConnection, org: Organization, fd:
       const [u] = await tx
         .select()
         .from(users)
-        .where(and(eq(users.id, assignedToId), eq(users.orgId, orgId), eq(users.active, true)));
+        .where(and(eq(users.id, assignedToId), eq(users.orgId, orgId), eq(users.active, true), isStaff));
       const tab =
         kind === "event"
           ? "calendar"

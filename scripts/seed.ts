@@ -27,6 +27,7 @@ async function main() {
     .values([
       { orgId: org.id, name: "Alex Rivera", email: "admin@example.com", passwordHash: hash, role: "admin", siteAdmin: true },
       { orgId: org.id, name: "Sam Lee", email: "sam@example.com", passwordHash: hash, role: "staff" },
+      { orgId: org.id, name: "Casey Morgan", email: "client@example.com", passwordHash: hash, role: "client", canApprove: true },
     ])
     .returning();
 

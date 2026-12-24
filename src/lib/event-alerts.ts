@@ -49,11 +49,17 @@ export async function deliverAlerts(db: DB, org: Organization, send = sendSmsDet
   }
 }
 
-export async function eventAlerts() {
-  if (!smsConfigured()) return;
+export async function eventAlerts(): Promise<string[]> {
+  if (!smsConfigured()) return [];
+  const problems: string[] = [];
   const db = await getDb();
   const orgs = await db.select().from(o).where(inArray(o.id, db.select({ id: p.orgId }).from(p).where(sql`${p.details}->'alerts' is not null`)));
-  for (const org of orgs) await deliverAlerts(db, org).catch(() => console.error("Event text check failed"));
+  for (const org of orgs)
+    await deliverAlerts(db, org).catch((e) => {
+      console.error(`Event text check failed for ${org.slug}:`, (e as Error).message);
+      problems.push(`${org.name}: event texts couldn't be checked (${(e as Error).message.slice(0, 120)})`);
+    });
+  return problems;
 }
 
 export async function receiveEventReply(db: DB, orgId: string, phone: string, body: string, sid: string) {

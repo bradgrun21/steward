@@ -2,6 +2,7 @@ import Link from "next/link";
 import { asc, count, desc, eq, inArray } from "drizzle-orm";
 import { createClient, openClient } from "@/app/actions/access";
 import { ActionForm, Submit } from "@/components/action-form";
+import { ApproveCheck } from "@/components/level-fields";
 import { TimezoneField } from "@/components/tz-field";
 import { Card, Field, PageHeader, Tag, inputClass, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
@@ -66,13 +67,20 @@ export default async function ClientsPage() {
             <input name="orgName" required maxLength={120} placeholder="e.g. Sunrise Bakery" className={inputClass} />
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Their admin's name" hint="Optional.">
+            <Field label="Contact's name" hint="Optional.">
               <input name="name" maxLength={120} className={inputClass} />
             </Field>
-            <Field label="Their admin's email" hint="Leave blank to set it up yourself first.">
+            <Field label="Contact's email" hint="Leave blank to set it up yourself first.">
               <input name="email" type="email" className={inputClass} />
             </Field>
           </div>
+          <Field label="What they can open" hint="Only used if you enter an email. You can change it later in the client's Settings.">
+            <select name="role" defaultValue="client" className={inputClass}>
+              <option value="client">Client page only: their work, spending and approvals</option>
+              <option value="admin">Everything, as the client&apos;s own admin</option>
+            </select>
+          </Field>
+          <ApproveCheck />
           <TimezoneField />
           <Submit>Add client</Submit>
         </ActionForm>

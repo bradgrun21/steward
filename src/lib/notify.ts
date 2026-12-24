@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 
 // Email goes out through Resend when RESEND_API_KEY and EMAIL_FROM are set.
@@ -35,16 +35,26 @@ export async function sendEmailStatus(msg: Mail): Promise<"sent" | "failed" | "u
   }
 }
 
+/**
+ * An organisation's admins. A client whose people only have client logins has
+ * none, so its news goes to whoever runs the site instead of to nobody.
+ */
+export async function orgAdmins(orgId: string): Promise<{ name: string; email: string }[]> {
+  const db = await getDb();
+  const { users } = schema;
+  const find = (where: SQL | undefined) =>
+    db.select({ name: users.name, email: users.email }).from(users).where(and(eq(users.active, true), where)).orderBy(asc(users.email), asc(users.id)).limit(10);
+  const own = await find(and(eq(users.orgId, orgId), eq(users.role, "admin")));
+  return own.length ? own : find(eq(users.siteAdmin, true));
+}
+
 /** Emails the person a work order is assigned to, or every admin if nobody is. */
 export async function notifyStaff(orgId: string, assignedToId: string | null, subject: string, text: string) {
   if (!emailConfigured()) return;
   const db = await getDb();
   const { users } = schema;
-  const rows = await db
-    .select({ email: users.email })
-    .from(users)
-    .where(
-      and(eq(users.orgId, orgId), eq(users.active, true), assignedToId ? eq(users.id, assignedToId) : eq(users.role, "admin")),
-    );
+  const rows = assignedToId
+    ? await db.select({ email: users.email }).from(users).where(and(eq(users.orgId, orgId), eq(users.active, true), eq(users.id, assignedToId)))
+    : await orgAdmins(orgId);
   await sendEmail({ to: rows.map((r) => r.email), subject, text });
 }

@@ -100,9 +100,9 @@ export const REMINDER_HOUR = 7;
 
 /**
  * Sends every reminder that has come due. Safe to call often: each work
- * order is reminded once.
+ * order is reminded once. Any that couldn't go are added to `problems`.
  */
-export async function sendDueReminders(base: string, orgId?: string): Promise<number> {
+export async function sendDueReminders(base: string, orgId?: string, problems: string[] = []): Promise<number> {
   const db = await getDb();
   const rows = await db
     .select({ wo: workOrders, vendor: vendors, org: organizations })
@@ -128,7 +128,13 @@ export async function sendDueReminders(base: string, orgId?: string): Promise<nu
     if (hour < REMINDER_HOUR || hour >= 21) continue;
     // not before the reminder day, and not for visits that are already well past
     if (addDays(visit, -wo.reminderDays!) > today || visit < addDays(today, -1)) continue;
-    if (await sendReminder(org, wo, vendor, base)) sent++;
+    try {
+      if (await sendReminder(org, wo, vendor, base)) sent++;
+      else problems.push(`${org.name}: the reminder to ${vendor.name} for #${wo.number} ${wo.title} couldn't be sent.`);
+    } catch (e) {
+      console.error(`Reminder failed for work order ${wo.id}:`, e);
+      problems.push(`${org.name}: the reminder to ${vendor.name} for #${wo.number} ${wo.title} failed.`);
+    }
   }
   return sent;
 }

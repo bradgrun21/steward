@@ -5,12 +5,12 @@ import { ActionForm, Submit } from "@/components/action-form";
 import { TimezoneField } from "@/components/tz-field";
 import { Card, Field, inputClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
-import { getSession } from "@/lib/auth";
+import { signedIn } from "@/lib/auth";
 
 export const metadata = { title: "Set up your organization" };
 
 export default async function SignupPage() {
-  if (await getSession()) redirect("/dashboard");
+  if (await signedIn()) redirect("/dashboard");
   const db = await getDb();
   if ((await db.select({ id: schema.users.id }).from(schema.users).limit(1)).length > 0) {
     return (

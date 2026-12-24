@@ -7,6 +7,8 @@ import { requireSession } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { buildBrief } from "@/lib/brief";
 import { localNow } from "@/lib/brief-rules";
+import { jobsToCheck } from "@/lib/jobs";
+import Link from "next/link";
 import { addDays } from "@/lib/dates";
 import { navFor } from "@/lib/nav";
 import { todayAttention } from "@/lib/today-attention";
@@ -97,7 +99,15 @@ export default async function Dashboard() {
     !schedule.length &&
     !(await db.$count(assets, eq(assets.orgId, org.id)));
 
+  const trouble = siteAdmin ? await jobsToCheck() : [];
+
   return (
+    <>
+    {trouble.length > 0 && (
+      <Link href="/settings#jobs" data-trouble className="mb-4 block rounded-xl bg-red-50 px-4 py-3 text-sm text-red-900 hover:bg-red-100">
+        <strong>{trouble.length === 1 ? "An automatic job needs" : `${trouble.length} automatic jobs need`} a look:</strong> {trouble.join(", ")}
+      </Link>
+    )}
     <Today
       eventJobs={hidden.includes("calendar") ? [] : await assignedEvents(org.id,user.id,today,org.timezone)}
       name={user.name}
@@ -115,5 +125,6 @@ export default async function Dashboard() {
       suggestions={notes.length}
       fresh={fresh}
     />
+    </>
   );
 }

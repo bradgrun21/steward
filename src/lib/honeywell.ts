@@ -231,8 +231,9 @@ export async function syncOrg(org: Organization, base?: string): Promise<{ count
 }
 
 /** Background job: every connected organisation. Errors are recorded per organisation. */
-export async function syncAll() {
-  if (!honeywellConfigured()) return;
+export async function syncAll(): Promise<string[]> {
+  if (!honeywellConfigured()) return [];
+  const problems: string[] = [];
   const db = await getDb();
   const rows = await db
     .select({ org: organizations })
@@ -245,6 +246,8 @@ export async function syncAll() {
       await syncOrg(org, base);
     } catch (e) {
       console.error(`Thermostat sync failed for ${org.slug}:`, (e as Error).message);
+      problems.push(`${org.name}: ${(e as Error).message}`);
     }
   }
+  return problems;
 }

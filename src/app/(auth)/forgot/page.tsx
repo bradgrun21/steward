@@ -5,6 +5,8 @@ import { Card, Field, inputClass } from "@/components/ui";
 import { emailConfigured } from "@/lib/notify";
 
 export const metadata = { title: "Forgot password" };
+// whether email is set up is asked when the page opens, not when the site is built
+export const dynamic = "force-dynamic";
 
 export default function ForgotPage() {
   return (

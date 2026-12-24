@@ -167,9 +167,10 @@ export async function sendBrief(org: Organization, base: string, now = new Date(
   return out;
 }
 
-/** Sends the brief for every organisation whose time has come today. Safe to call often. */
-export async function briefsIfDue(base: string): Promise<void> {
+/** Sends the brief for every organisation whose time has come today. Safe to call often. Returns what went wrong. */
+export async function briefsIfDue(base: string): Promise<string[]> {
   const db = await getDb();
+  const problems: string[] = [];
   const orgs = await db.select().from(organizations);
   for (const org of orgs) {
     try {
@@ -180,8 +181,11 @@ export async function briefsIfDue(base: string): Promise<void> {
       await db.update(organizations).set({ briefSentOn: now.date }).where(eq(organizations.id, org.id));
       const r = await sendBrief(org, base, clock, now.date);
       if (r.problems.length) console.error(`Morning brief for ${org.slug}:`, r.problems.join(" | "));
+      problems.push(...r.problems.map((p) => `${org.name}: ${p}`));
     } catch (e) {
       console.error(`Morning brief failed for ${org.slug}:`, e);
+      problems.push(`${org.name}: ${(e as Error).message}`);
     }
   }
+  return problems;
 }

@@ -12,14 +12,14 @@ import type { Dot } from "./areas";
 import { localNow } from "./brief-rules";
 import { addDays, todayIn } from "./dates";
 import { localParts, occurrences, parseIcs, zonedToUtc } from "./ics";
-import { sendEmail } from "./notify";
+import { orgAdmins, sendEmail } from "./notify";
 import { matchRooms, plain } from "./room-match";
 import { decrypt, encrypt } from "./secrets";
 import { sendSmsDetailed } from "./sms";
 import { FOOTER, senderName } from "./sms-templates";
 import { LEGAL } from "./legal";
 
-const { organizations, locations, calendarEvents, cleaningDays, siteMaps, vendors, roomGroups, users } = schema;
+const { organizations, locations, calendarEvents, cleaningDays, siteMaps, vendors, roomGroups } = schema;
 
 export const DAYS_BACK = 1;
 export const DAYS_AHEAD = 84; // twelve weeks, so future weeks can be planned
@@ -438,10 +438,7 @@ async function approvedAll(orgId: string, days: string[]): Promise<boolean> {
 
 /** Use the same ordered set for preview, override identity and delivery. */
 export async function reviewRecipients(orgId: string): Promise<{ name: string; email: string }[]> {
-  const db = await getDb();
-  return db.select({ name: users.name, email: users.email }).from(users)
-    .where(and(eq(users.orgId, orgId), eq(users.role, "admin"), eq(users.active, true)))
-    .orderBy(asc(users.email), asc(users.id)).limit(10);
+  return orgAdmins(orgId);
 }
 
 /** Unscheduled notices about a cleaning list that was held for approval. */
@@ -468,14 +465,19 @@ export async function sendReview(org: Organization, monday: string, base: string
   return { emailed: result.emailed > 0, problem: result.problems.join(" ") || null };
 }
 
-/** Run every ten minutes: re-reads calendars hourly, asks admins to look over next week, and sends the day's list and the week-ahead when due. */
-export async function cleaningIfDue(base: string): Promise<void> {
+/** Run every ten minutes: re-reads calendars hourly, asks admins to look over next week, and sends the day's list and the week-ahead when due. Returns what went wrong. */
+export async function cleaningIfDue(base: string): Promise<{ calendar: string[]; sending: string[] }> {
   const db = await getDb();
+  const calendar: string[] = [];
+  const sending: string[] = [];
   for (const org of await db.select().from(organizations)) {
     const s = org.cleaning ?? {};
     if (!s.feed) continue;
     try {
-      if (!s.syncedAt || Date.now() - new Date(s.syncedAt).getTime() > 55 * 60 * 1000) await syncCalendar(org);
+      if (!s.syncedAt || Date.now() - new Date(s.syncedAt).getTime() > 55 * 60 * 1000) {
+        const read = await syncCalendar(org);
+        if (!read.ok) calendar.push(`${org.name}: ${read.error}`);
+      }
       const now = localNow(org.timezone);
       const weekday = new Date(`${now.date}T12:00:00Z`).getUTCDay();
       const review = reviewOn(s);
@@ -487,7 +489,8 @@ export async function cleaningIfDue(base: string): Promise<void> {
       // next week is ready to look over
       if (review && base && s.vendorId && (s.auto || s.weekly) && askDue && s.weekAskedFor !== monday && !(await approvedAll(org.id, Array.from({ length: 7 }, (_, i) => addDays(monday, i))))) {
         await saveSettings(org.id, (c) => ({ ...c, weekAskedFor: monday }));
-        await sendReview(org, monday, base);
+        const { problem } = await sendReview(org, monday, base);
+        if (problem) sending.push(`${org.name}: asking for approval of next week's cleaning: ${problem}`);
       }
       if (s.auto && s.vendorId && base && s.daySentOn !== now.date && now.hour >= (s.hour ?? 7) && now.hour < 22) {
         if (review && !(await approvedAll(org.id, [now.date]))) {
@@ -499,7 +502,9 @@ export async function cleaningIfDue(base: string): Promise<void> {
         } else {
           await saveSettings(org.id, (c) => ({ ...c, daySentOn: now.date }));
           const [fresh] = await db.select().from(organizations).where(eq(organizations.id, org.id));
-          await sendDay(fresh, now.date, base, true);
+          const out = await sendDay(fresh, now.date, base, true);
+          // one way of reaching the vendor is enough; no way at all is a problem
+          if (!out.texted && !out.emailed && out.problems.length) sending.push(`${org.name}: today's cleaning list: ${out.problems.join(" ")}`);
         }
       }
       if (s.weekly && s.vendorId && base && weekday === tm.weekDay && now.hour >= tm.weekHour && now.hour < 22 && s.weekSentOn !== now.date && s.weekSentFor !== monday) {
@@ -510,11 +515,14 @@ export async function cleaningIfDue(base: string): Promise<void> {
           }
         } else {
           await saveSettings(org.id, (c) => ({ ...c, weekSentOn: now.date, weekSentFor: monday }));
-          await sendWeek(org, base, monday, true);
+          const { problem } = await sendWeek(org, base, monday, true);
+          if (problem) sending.push(`${org.name}: next week's cleaning list: ${problem}`);
         }
       }
     } catch (e) {
       console.error("Cleaning schedule failed for", org.id, e);
+      sending.push(`${org.name}: ${(e as Error).message}`);
     }
   }
+  return { calendar, sending };
 }

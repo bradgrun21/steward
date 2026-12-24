@@ -25,7 +25,7 @@ export async function invite(_prev: ActionState, fd: FormData): Promise<ActionSt
   const { org, user, siteAdmin } = await requireAdmin();
   const name = str(fd, "name", 120) || null;
   const email = str(fd, "email", 200).toLowerCase();
-  const role = oneOf(fd, "role", ["admin", "staff"] as const, "staff");
+  const role = oneOf(fd, "role", ["admin", "staff", "client"] as const, "staff");
   if (!EMAIL_RE.test(email)) return { error: "Enter a valid email address." };
   if (await emailTaken(email)) return { error: "Someone already has an account with that email." };
   // the address named as the site's administrator can't be handed out by a client
@@ -37,6 +37,7 @@ export async function invite(_prev: ActionState, fd: FormData): Promise<ActionSt
     name,
     role,
     hiddenTabs: hiddenFromForm(fd),
+    canApprove: fd.get("canApprove") === "on",
     invitedById: user.id,
   });
   revalidatePath("/settings");
@@ -81,6 +82,7 @@ export async function acceptInvite(token: string, _prev: ActionState, fd: FormDa
         passwordHash,
         role: found.invite.role,
         hiddenTabs: found.invite.hiddenTabs,
+        canApprove: found.invite.canApprove,
         phone,
         smsConsentAt: smsConsent ? new Date() : null,
       })
@@ -102,9 +104,9 @@ export async function updateMember(id: string, _prev: ActionState, fd: FormData)
   const [member] = await db.select().from(users).where(and(eq(users.id, id), eq(users.orgId, org.id))).limit(1);
   if (!member) return { error: "That person isn't on this team." };
   if (member.siteAdmin) return { error: "The site administrator's access can't be changed here." };
-  const role = oneOf(fd, "role", ["admin", "staff"] as const, member.role);
+  const role = oneOf(fd, "role", ["admin", "staff", "client"] as const, member.role);
   if (member.id === user.id && role !== "admin") return { error: "You can't lower your own access. Ask another admin." };
-  if (member.role === "admin" && role === "staff" && member.active) {
+  if (member.role === "admin" && role !== "admin" && member.active) {
     const [{ n }] = await db
       .select({ n: count() })
       .from(users)
@@ -113,7 +115,7 @@ export async function updateMember(id: string, _prev: ActionState, fd: FormData)
   }
   await db
     .update(users)
-    .set({ role, hiddenTabs: role === "staff" ? hiddenFromForm(fd) : [] })
+    .set({ role, hiddenTabs: role === "staff" ? hiddenFromForm(fd) : [], canApprove: role === "client" && fd.get("canApprove") === "on" })
     .where(eq(users.id, member.id));
   revalidatePath("/settings", "layout");
   return { ok: "Saved" };
@@ -189,6 +191,7 @@ export async function createClient(_prev: ActionState, fd: FormData): Promise<Ac
   const timezone = str(fd, "timezone", 60) || "America/Chicago";
   const name = str(fd, "name", 120) || null;
   const email = str(fd, "email", 200).toLowerCase();
+  const role = oneOf(fd, "role", ["client", "admin"] as const, "client");
   if (!orgName) return { error: "Enter the client's name." };
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: timezone });
@@ -208,20 +211,21 @@ export async function createClient(_prev: ActionState, fd: FormData): Promise<Ac
   }
   const [org] = await db.insert(organizations).values({ name: orgName, slug, timezone }).returning();
   revalidatePath("/clients");
-  if (!email) return { ok: `Added ${orgName}. Open it to set it up, and invite its admin from Settings when you're ready.` };
+  if (!email) return { ok: `Added ${orgName}. Open it to set it up, and invite their people from Settings when you're ready.` };
   const { link, emailed } = await createInvite({
     orgId: org.id,
     orgName,
     email,
     name,
-    role: "admin",
+    role,
     hiddenTabs: [],
+    canApprove: fd.get("canApprove") === "on",
     invitedById: user.id,
   });
   return {
     ok: emailed
       ? `Added ${orgName} and emailed an invitation to ${email}. You can also send this link yourself:`
-      : `Added ${orgName}. Send this link to ${email} so they can sign in as its admin (works for 7 days, shown once):`,
+      : `Added ${orgName}. Send this link to ${email} so they can sign in (works for 7 days, shown once):`,
     link,
   };
 }

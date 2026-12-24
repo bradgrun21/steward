@@ -75,6 +75,8 @@ export async function linkTask(tx: DB, c: AsanaConnection, item: typeof items.$i
     return planId;
 }
 
+// worth knowing on the Asana screen, but nothing has failed
+const TOO_MANY = "Only the first 500 matches per rule were checked. Narrow the source.";
 const active = new Set<string>();
 // Use the same campus overrides as the Events directory when choosing between sites.
 export async function matchCalendar(db: DB, orgId: string) {
@@ -103,7 +105,7 @@ export async function syncAsana(db: DB, c: AsanaConnection, _zone: string) {
       try {
         const { rows, more } = await service.discover(c, rule, person);
         for (const [id, data] of rows) found.set(id, data);
-        if (more) warnings.add("Only the first 500 matches per rule were checked. Narrow the source.");
+        if (more) warnings.add(TOO_MANY);
       } catch (e) { warnings.add(failure(e)); }
     }
     // Rotate through linked items, including tasks removed from the active source lists.
@@ -134,7 +136,8 @@ export async function syncAsana(db: DB, c: AsanaConnection, _zone: string) {
   return warning;
 }
 
-export async function refreshAsana() {
+/** Refreshes every connected organisation. Returns what is currently wrong with any of them. */
+export async function refreshAsana(): Promise<string[]> {
   const db = await getDb();
   const { organizations, users } = schema;
   const all = await db.select({ c: connections, zone: organizations.timezone }).from(connections)
@@ -143,4 +146,11 @@ export async function refreshAsana() {
   for (const { c, zone } of all) {
     if (!c.lastSync || Date.now() - c.lastSync.getTime() >= 9 * 60000) await syncAsana(db, c, zone);
   }
+  // syncAsana keeps its trouble on the connection; read it back so a round with nothing due still reports it
+  const now = await db.select({ name: organizations.name, warning: connections.warning }).from(connections)
+    .innerJoin(organizations, eq(organizations.id, connections.orgId)).where(isNotNull(connections.warning));
+  return now.flatMap(({ name, warning }) => {
+    const trouble = warning!.replace(TOO_MANY, "").trim();
+    return trouble ? [`${name}: ${trouble}`] : [];
+  });
 }

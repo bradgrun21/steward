@@ -34,7 +34,8 @@ export async function createInvite(v: {
   orgName: string;
   email: string;
   name: string | null;
-  role: "admin" | "staff";
+  role: "admin" | "staff" | "client";
+  canApprove?: boolean;
   hiddenTabs: TabKey[];
   invitedById: string;
 }): Promise<{ link: string; emailed: boolean }> {
@@ -47,6 +48,7 @@ export async function createInvite(v: {
     name: v.name,
     role: v.role,
     hiddenTabs: v.role === "staff" ? v.hiddenTabs : [],
+    canApprove: v.role === "client" && !!v.canApprove,
     tokenHash: hash,
     invitedById: v.invitedById,
     expiresAt: new Date(Date.now() + INVITE_DAYS * 86_400_000),

@@ -57,7 +57,7 @@ export async function insertWorkOrders(
   orders.sort((a, b) => a.number - b.number);
   await tx.insert(workOrderEvents).values(orders.map(wo => ({
     orgId: org.id, workOrderId: wo.id, userId: wo.createdById, type: "created" as const,
-    body: wo.source === "public" ? `Reported by ${wo.reporterName || "a visitor"} using the public form`
+    body: wo.source === "public" ? `Reported by ${wo.reporterName || "a visitor"} ${wo.createdById ? "from their client page" : "using the public form"}`
       : wo.source === "pm" ? "Opened automatically from the maintenance schedule"
       : wo.source === "monitor" ? "Opened automatically from a thermostat reading"
       : wo.source === "text" ? "Sent in by text message" : null,

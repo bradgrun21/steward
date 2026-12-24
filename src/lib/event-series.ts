@@ -3,6 +3,7 @@ import { attachLayout } from "./room-layout";
 import { setBooking,poolKey } from "./reservations";
 import { createHash } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
+import { isStaff } from "./queries";
 import { z } from "zod";
 import { schema, type DB } from "@/db";
 import type { CalendarEventRow as Event, EventTask, SeriesPayload } from "@/db/schema";
@@ -54,7 +55,7 @@ async function apply(tx: DB, e: Event, x: SeriesPayload, zone: string) {
       if (await tx.$count(t, and(eq(t.orgId, orgId), eq(t.planId, plan.id), eq(t.copiedFrom, x.id)))) return;
       if (x.shared) d.sharedTasks = [...d.sharedTasks ?? [], x.id];
       else {
-        const owner = x.owner ? (await tx.select().from(u).where(and(eq(u.id, x.owner), eq(u.orgId, orgId), eq(u.active, true))))[0] : null;
+        const owner = x.owner ? (await tx.select().from(u).where(and(eq(u.id, x.owner), eq(u.orgId, orgId), eq(u.active, true), isStaff)))[0] : null;
         await tx.insert(t).values({
           orgId, planId: plan.id, category:x.category, copiedFrom: x.id, relativeMinutes:x.minutes??null, title: x.title, teardown: x.teardown,
           assignedToId: owner && !(owner.role === "staff" && owner.hiddenTabs.includes("calendar")) ? owner.id : null,

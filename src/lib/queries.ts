@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, ne } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Location } from "@/db/schema";
 
@@ -24,12 +24,15 @@ export async function locationOptions(orgId: string): Promise<LocationOption[]> 
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
+/** Leaves out client logins: work, texts and events are only ever given to staff. */
+export const isStaff = ne(users.role, "client");
+
 export async function teamOptions(orgId: string) {
   const db = await getDb();
   return db
     .select({ id: users.id, name: users.name })
     .from(users)
-    .where(and(eq(users.orgId, orgId), eq(users.active, true)))
+    .where(and(eq(users.orgId, orgId), eq(users.active, true), isStaff))
     .orderBy(asc(users.name));
 }
 
@@ -53,7 +56,7 @@ export async function ownedId(
   const rows = await db
     .select({ id: table.id })
     .from(table)
-    .where(and(eq(table.id, id), eq(table.orgId, orgId)))
+    .where(and(eq(table.id, id), eq(table.orgId, orgId), table === users ? isStaff : undefined))
     .limit(1);
   return rows[0]?.id ?? null;
 }

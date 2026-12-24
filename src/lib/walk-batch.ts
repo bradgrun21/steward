@@ -1,4 +1,5 @@
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { isStaff } from "./queries";
 import { z } from "zod";
 import { schema, type DB } from "@/db";
 import type { Walkthrough } from "@/db/schema";
@@ -57,7 +58,7 @@ export async function validateWalkRefs(tx: DB, s: Scope, walk: Walkthrough, rows
   const maps = ids(rows.map(r => r.pinMapId));
   if (maps.length && s.hidden.includes("map")) return "You don’t have access to the map.";
   const team = owners.length ? await tx.select({ id: users.id }).from(users)
-    .where(and(eq(users.orgId, orgId), eq(users.active, true), inArray(users.id, owners))).for("share") : [];
+    .where(and(eq(users.orgId, orgId), eq(users.active, true), isStaff, inArray(users.id, owners))).for("share") : [];
   if (team.length !== owners.length) return "Choose an active teammate for each assignment.";
   const places = rooms.length ? await tx.select({ id: locations.id, parentId: locations.parentId }).from(locations)
     .where(and(eq(locations.orgId, orgId), inArray(locations.id, rooms))).for("share") : [];

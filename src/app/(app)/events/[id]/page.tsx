@@ -22,7 +22,7 @@ import type { EventTask } from "@/db/schema";
 import { requireTab } from "@/lib/auth";
 import { schedule } from "@/lib/event-plans";
 import { campusFor, eventDay } from "@/lib/event-rules";
-import { teamOptions, locationOptions } from "@/lib/queries";
+import { isStaff, teamOptions, locationOptions } from "@/lib/queries";
 import { formatDateTime, formatDate } from "@/lib/dates";
 import { STATUS_LABEL } from "@/lib/constants";
 import { GroupSummary } from "@/components/nested-list";
@@ -80,7 +80,7 @@ export default async function EventPage({ params,searchParams }: { searchParams:
   const flags=event?warnings(event,events,org.timezone,d,jobs,byKey):[];
   const repairs=orders.filter(o=>o.status!=="done"&&o.status!=="cancelled"&&(linked.includes(o)||event?.roomIds.includes(o.locationId??"")));
   const u=schema.users,m=schema.eventMessages;
-  const recipients=admin&&event&&smsConfigured()?(await db.select({id:u.id,name:u.name,phone:u.phone,active:u.active,smsConsentAt:u.smsConsentAt}).from(u).where(and(eq(u.orgId,org.id),eq(u.active,true))))
+  const recipients=admin&&event&&smsConfigured()?(await db.select({id:u.id,name:u.name,phone:u.phone,active:u.active,smsConsentAt:u.smsConsentAt}).from(u).where(and(eq(u.orgId,org.id),eq(u.active,true),isStaff)))
     .filter(r=>r.smsConsentAt&&toE164(r.phone)).map(r=>({id:r.id,label:r.name+" · "+r.phone,version:alertVersion(event,r,org)})):[];
   const history=admin&&plan?await db.select({kind:m.kind,state:m.state}).from(m).where(and(eq(m.orgId,org.id),eq(m.planId,plan.id))):[];
   const sent=history.filter(h=>h.kind==="ready"||h.kind==="missing");

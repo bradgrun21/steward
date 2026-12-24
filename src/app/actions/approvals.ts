@@ -3,12 +3,13 @@
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
+import { approveOrder, rejectOrder } from "@/lib/approval";
 import { requireAdmin } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { dispatchWorkOrder, maybeAutoDispatch } from "@/lib/dispatch";
 import { int, str, type ActionState } from "@/lib/form";
 
-const { workOrders, workOrderEvents, vendors } = schema;
+const { workOrders, vendors } = schema;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -40,18 +41,8 @@ export async function approveWorkOrder(id: string, _prev: ActionState, fd: FormD
     if (!vendor) return { error: "That vendor is no longer available." };
   }
 
-  const [approved] = await db
-    .update(workOrders)
-    .set({ approvalStatus: "approved", approvedById: user.id, approvedAt: new Date(), nte })
-    .where(eq(workOrders.id, wo.id))
-    .returning();
-  await db.insert(workOrderEvents).values({
-    orgId: org.id,
-    workOrderId: wo.id,
-    userId: user.id,
-    type: "approval",
-    body: `Approved${nte !== null ? ` with a limit of $${nte.toLocaleString("en-US")}` : ""}`,
-  });
+  const approved = await approveOrder(org, wo.id, user.id, nte);
+  if (!approved) return { error: "Someone else has just answered this one." };
 
   const base = await baseUrl();
   let message = "Approved.";
@@ -70,15 +61,7 @@ export async function rejectWorkOrder(id: string, _prev: ActionState, fd: FormDa
   const wo = await pending(org.id, id);
   if (!wo) return { error: "This work order isn't waiting for approval." };
   const reason = str(fd, "reason", 500);
-  const db = await getDb();
-  await db.update(workOrders).set({ approvalStatus: "rejected", status: "cancelled" }).where(eq(workOrders.id, wo.id));
-  await db.insert(workOrderEvents).values({
-    orgId: org.id,
-    workOrderId: wo.id,
-    userId: user.id,
-    type: "approval",
-    body: `Not approved${reason ? `: ${reason}` : ""}`,
-  });
+  if (!(await rejectOrder(org, wo.id, user.id, reason))) return { error: "Someone else has just answered this one." };
   revalidatePath("/", "layout");
   return { ok: "Marked as not approved." };
 }

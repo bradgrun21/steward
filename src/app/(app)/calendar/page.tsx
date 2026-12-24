@@ -8,6 +8,7 @@ import { EVENT_LABEL, EVENT_STYLE, EVENT_TYPES, applyFilter, calendarEvents, typ
 import { tradesFor } from "@/lib/constants";
 import { addDays, formatDate, todayIn } from "@/lib/dates";
 import { locationOptions } from "@/lib/queries";
+import { recordJob } from "@/lib/jobs";
 import { sendDueReminders } from "@/lib/reminders";
 import { generateDueMaintenance } from "@/lib/work-orders";
 
@@ -56,7 +57,9 @@ export default async function CalendarPage({
   const sp = await searchParams;
   const base = await baseUrl();
   await generateDueMaintenance(org, base);
-  await sendDueReminders(base, org.id);
+  const unsent: string[] = [];
+  await sendDueReminders(base, org.id, unsent);
+  if (unsent.length) await recordJob("reminders", unsent);
   const today = todayIn(org.timezone);
   const ym = /^\d{4}-(0[1-9]|1[0-2])$/.test(sp.m ?? "") ? sp.m! : today.slice(0, 7);
   const [year, month] = ym.split("-").map(Number);

@@ -63,7 +63,10 @@ export const users = pgTable(
     name: text("name").notNull(),
     email: text("email").notNull().unique(),
     passwordHash: text("password_hash").notNull(),
-    role: text("role", { enum: ["admin", "staff"] }).notNull().default("staff"),
+    // a client only ever sees the /client pages (see src/lib/auth.ts)
+    role: text("role", { enum: ["admin", "staff", "client"] }).notNull().default("staff"),
+    // a client who may approve waiting work and set its spending limit
+    canApprove: boolean("can_approve").notNull().default(false),
     active: boolean("active").notNull().default(true),
     // the one person who runs the whole site and can open every client
     siteAdmin: boolean("site_admin").notNull().default(false),
@@ -90,7 +93,8 @@ export const invites = pgTable(
       .references(() => organizations.id, { onDelete: "cascade" }),
     email: text("email").notNull(),
     name: text("name"),
-    role: text("role", { enum: ["admin", "staff"] }).notNull().default("staff"),
+    role: text("role", { enum: ["admin", "staff", "client"] }).notNull().default("staff"),
+    canApprove: boolean("can_approve").notNull().default(false),
     hiddenTabs: jsonb("hidden_tabs").$type<string[]>().notNull().default([]),
     tokenHash: text("token_hash").notNull(),
     invitedById: uuid("invited_by_id").references(() => users.id, { onDelete: "set null" }),
@@ -1453,3 +1457,16 @@ export const eventRules = pgTable("event_rules", {
   payload: jsonb("payload").$type<SeriesPayload>().notNull(),
   applied: jsonb("applied").$type<string[]>().notNull(),
 }, t=>[index("event_rules_series").on(t.orgId,t.series)]);
+
+// How each automatic job is doing, for the whole site. One row per job in src/lib/jobs.ts.
+export const jobRuns = pgTable("job_runs", {
+  job: text("job").primaryKey(),
+  lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+  lastOkAt: timestamp("last_ok_at", { withTimezone: true }),
+  // set at the first failure in a row, cleared when it works again
+  failingSince: timestamp("failing_since", { withTimezone: true }),
+  lastError: text("last_error"),
+  lastErrorAt: timestamp("last_error_at", { withTimezone: true }),
+  alertedAt: timestamp("alerted_at", { withTimezone: true }),
+});
+export type JobRun = typeof jobRuns.$inferSelect;

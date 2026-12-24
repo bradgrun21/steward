@@ -33,7 +33,7 @@ test("Recurring reservations, transfers, live counts, release and access boundar
   const orgId = org.id;
   const [user] = await db.insert(users).values({ orgId, name: "Staff", email: "staff@example.org", passwordHash: "" }).returning();
   const [north, east] = await db.insert(locations).values([{ orgId, name: "North" }, { orgId, name: "East" }]).returning();
-  const session = { org, user, hidden: [], home: null, siteAdmin: false };
+  const session = { org, user: { ...user, role: "staff" as const }, hidden: [], home: null, siteAdmin: false };
   const env = { STEWARD_INVENTORY_ENABLED: "true", STEWARD_ASSIST_ORG_ID: orgId, STEWARD_ASSIST_USER_IDS: user.id, STEWARD_MISSION_NORTH_ID: north.id, STEWARD_EDINBURG_ID: east.id, STEWARD_MISSION_SOUTH_ID: "", STEWARD_MISSION_WEST_ID: "" };
   for (const [key, value] of Object.entries(env)) {
     const old = process.env[key]; process.env[key] = value;

@@ -3,8 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { memberResetLink, updateMember } from "@/app/actions/access";
 import { ActionForm, Submit } from "@/components/action-form";
-import { TabChecks } from "@/components/tab-checks";
-import { Card, Field, PageHeader, inputClass } from "@/components/ui";
+import { LevelFields } from "@/components/level-fields";
+import { Card, PageHeader } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { requireAdmin } from "@/lib/auth";
 
@@ -37,13 +37,7 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
         <Card className="p-5">
           <h2 className="font-semibold text-slate-900">Access</h2>
           <ActionForm action={updateMember.bind(null, m.id)} className="mt-3 space-y-4">
-            <Field label="Level" hint="Admins can do everything in this organization, including inviting people.">
-              <select name="role" defaultValue={m.role} disabled={self} className={inputClass}>
-                <option value="staff">Staff</option>
-                <option value="admin">Admin</option>
-              </select>
-            </Field>
-            <TabChecks hidden={m.hiddenTabs} />
+            <LevelFields level={m.role} hidden={m.hiddenTabs} canApprove={m.canApprove} disabled={self} />
             <Submit>Save</Submit>
           </ActionForm>
         </Card>

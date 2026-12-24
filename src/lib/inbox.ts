@@ -335,7 +335,7 @@ async function reply(sender: Sender, phone: string, key: TemplateKey, values: Re
 
 // ---- reading conversations ----
 
-export type Contact = { name: string; kind: "Vendor" | "Staff" | "Signed up" | "Contact" | "Unknown number"; canText: boolean; vendorId?: string };
+export type Contact = { name: string; kind: "Vendor" | "Staff" | "Client" | "Signed up" | "Contact" | "Unknown number"; canText: boolean; vendorId?: string };
 
 /** Everyone in this organisation with a phone number, by number (digits). */
 export async function contacts(orgId: string): Promise<Map<string, Contact>> {
@@ -348,7 +348,7 @@ export async function contacts(orgId: string): Promise<Map<string, Contact>> {
   for (const v of await db.select().from(vendors).where(and(eq(vendors.orgId, orgId), isNotNull(vendors.phone))))
     add(v.phone, { name: v.name, kind: "Vendor", canText: Boolean(v.smsConsentAt), vendorId: v.id });
   for (const u of await db.select().from(users).where(and(eq(users.orgId, orgId), isNotNull(users.phone))))
-    add(u.phone, { name: u.name, kind: "Staff", canText: Boolean(u.smsConsentAt) });
+    add(u.phone, { name: u.name, kind: u.role === "client" ? "Client" : "Staff", canText: Boolean(u.smsConsentAt) });
   for (const s of await db.select().from(smsSignups).where(eq(smsSignups.orgId, orgId)))
     add(s.phone, { name: s.company ? `${s.name} (${s.company})` : s.name, kind: "Signed up", canText: true });
   // names given to numbers that texted in; they can be answered but aren't texted first

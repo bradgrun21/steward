@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // finished files from other projects, served as they are
+    "public/**",
     // plain Node test helpers
     "scripts/dev/**",
   ]),

@@ -17,7 +17,7 @@ Facilities management for churches. Version 1 covers:
 - **Thermostats** (Honeywell Home, read-only): an admin connects the account, each thermostat is matched to its
   AC unit, and readings are pulled every 5 minutes. A thermostat offline for 30 minutes, or a room 4°F or more
   from its set point for 60 minutes, opens a high-priority HVAC work order against that unit.
-- **Locations** (buildings and rooms), **team members** with admin and staff roles
+- **Locations** (buildings and rooms), **team members** with admin, staff and client levels
 - **Multiple organizations**: every record belongs to one organization and is invisible to the others
 
 "Steward" is a working name. Change it in `src/lib/constants.ts`.
@@ -49,6 +49,9 @@ Postgres database, uploaded photos and the session secret). Back that folder up.
 | `LEGAL_BRAND_NAME`, `LEGAL_CONTACT_EMAIL`, `LEGAL_CONTACT_PHONE` | Optional. The company name and contact details shown on the public `/privacy` and `/terms` pages. The name must match the brand registered for business texting. |
 | `ANTHROPIC_API_KEY` | Turns on nameplate reading (optional) |
 | `DATA_DIR` | Where to keep the embedded database and photos. Default `./data`. |
+| `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | Turn on the hourly copy to storage away from the server (Cloudflare R2, Backblaze B2, Amazon S3 or anything else that speaks S3). The endpoint is the address only, `https://…` without the bucket name. Use a private bucket and a key limited to it. |
+| `BACKUP_S3_REGION` | Optional, default `auto`, which suits Cloudflare R2. Other providers need their own region, e.g. `us-west-004`. |
+
 ## Layout
 
 - `src/db/schema.ts`: the tables. After changing it run `npm run db:generate`.
@@ -120,12 +123,16 @@ Text-message alerts, password reset by email, vendor contracts and insurance tra
 replacement forecast, AI photo intake, calendar integration and the 3D campus model.
 The Honeywell connection has been tested only against a stand-in service written from the published API shape,
 not against Honeywell itself. It reads thermostats and never changes a set point or schedule.
-Photos are stored on local disk, so hosting needs a persistent disk until storage is moved to the cloud.
+Photos are stored on local disk, so hosting needs a persistent disk. The off-server copy is a backup, not where the site reads from.
 
 ## Access levels
 
 - **Site administrator**: one person. Sees the Clients screen, can add a client and open any client as if they were its admin.
 - **Admin**: everything inside their own organization, including inviting people, changing levels and downloading a backup.
+- **Client**: only the pages under `/client`: their open and finished work, spending, upcoming inspections, and a form to report
+  a problem. "Can approve work" is a separate tick for each person. Every other screen, action and file refuses them, because
+  `getSession()` in `src/lib/auth.ts` returns nobody for a client; only `clientSession()` answers. An admin can open `/client`
+  to see what a client sees. A client login sees every building in its organization.
 - **Staff**: the screens an admin leaves switched on for them (Settings → Team → Edit). Hiding a screen hides that screen
   and blocks its address; figures that also appear elsewhere (a bill's amount on a work order) are still visible there.
 
@@ -133,7 +140,19 @@ New accounts are by invitation only. Invitation and password-reset links are ema
 admin copies the link and sends it. Changing or resetting a password signs out that person's other devices.
 
 **Backup**: Settings → Download backup gives a zip with `data.json` (every record of the organization, without password
-hashes or thermostat tokens) and a `files/` folder with every photo and document. There is no restore screen yet.
+hashes or thermostat tokens) and a `files/` folder with every photo and document.
+
+**Off-server copy**: with the `BACKUP_S3_` settings filled in, each organization's records and every new photo and
+document are copied to the storage hourly. It keeps one records file per day, and nothing is ever deleted there.
+
+**Restore**: on a new, empty site with the same `BACKUP_S3_` settings, and with the site stopped, run `npm run restore` to list
+the copies, then `npm run restore -- all` (or `-- <organization id> [date]` for one). It refuses if the organization is already
+there. Passwords, invitations and connections to thermostats and Asana aren't in a copy: people use Forgot password (so
+email must be set up on the new site), and the connections are made again in Settings.
+
+**Automatic jobs**: `src/instrumentation.ts` runs each one through `runJob` (`src/lib/jobs.ts`), which records when it last ran and
+emails the site administrator when one fails, stops running, or works again. Settings → Automatic jobs lists them, and Today shows
+a warning. If the whole server is down it can't send that email, so use the host's own alerts for that.
 
 ## Price book
 

@@ -39,9 +39,12 @@ export async function destroySession() {
   (await cookies()).delete(COOKIE);
 }
 
+/** Someone who works in Steward. A client's login is never one of these. */
+export type StaffUser = User & { role: "admin" | "staff" };
+
 export type Session = {
   /** The signed-in person. While the site administrator has a client open, orgId and role describe that client. */
-  user: User;
+  user: StaffUser;
   /** The organisation being worked in. */
   org: Organization;
   siteAdmin: boolean;
@@ -56,7 +59,10 @@ function isSiteAdmin(user: User): boolean {
   return user.siteAdmin || (!!named && user.email === named);
 }
 
-export const getSession = cache(async (): Promise<Session | null> => {
+type SignedIn = Omit<Session, "user"> & { user: User };
+
+/** Whoever is signed in, clients included. Only for the sign-in pages and the client pages below. */
+export const signedIn = cache(async (): Promise<SignedIn | null> => {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
   let userId: string | undefined;
@@ -83,7 +89,7 @@ export const getSession = cache(async (): Promise<Session | null> => {
 
   const siteAdmin = isSiteAdmin(row.user);
   if (siteAdmin) {
-    const user: User = { ...row.user, role: "admin" };
+    const user: StaffUser = { ...row.user, role: "admin" };
     if (acting && acting !== row.org.id) {
       const [client] = await db.select().from(schema.organizations).where(eq(schema.organizations.id, acting)).limit(1);
       if (client) return { user: { ...user, orgId: client.id }, org: client, siteAdmin, home: row.org, hidden: extrasOff(client) };
@@ -94,9 +100,34 @@ export const getSession = cache(async (): Promise<Session | null> => {
   return { user: row.user, org: row.org, siteAdmin: false, home: null, hidden };
 });
 
+/**
+ * The session for every working screen, action and download. A client's login
+ * gets nothing here, so anything new is closed to clients unless it goes
+ * through requireClient.
+ */
+export async function getSession(): Promise<Session | null> {
+  const s = await signedIn();
+  return s && s.user.role !== "client" ? (s as Session) : null;
+}
+
 export async function requireSession(): Promise<Session> {
   const s = await getSession();
-  if (!s) redirect("/login");
+  if (!s) redirect((await signedIn()) ? "/client" : "/login");
+  return s;
+}
+
+export type ClientSession = { user: User; org: Organization; /** an admin looking at what their client sees */ preview: boolean };
+
+/** For the client pages: a client, or an admin of the organisation looking at what they see. */
+export async function clientSession(): Promise<ClientSession | null> {
+  const s = await signedIn();
+  if (!s || s.user.role === "staff") return null;
+  return { user: s.user, org: s.org, preview: s.user.role === "admin" };
+}
+
+export async function requireClient(): Promise<ClientSession> {
+  const s = await clientSession();
+  if (!s) redirect((await signedIn()) ? "/dashboard" : "/login");
   return s;
 }
 

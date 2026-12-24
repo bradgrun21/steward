@@ -6,7 +6,8 @@ import { sendSms, toE164, WELCOME_SMS } from "@/lib/sms";
 import { and, count, eq, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
-import { createSession, requireAdmin, requireSession, requireTab } from "@/lib/auth";
+import { redirect } from "next/navigation";
+import { createSession, requireAdmin, requireSession, requireTab, signedIn } from "@/lib/auth";
 import { tradesFor } from "@/lib/constants";
 import { int, rateLimited, str, type ActionState } from "@/lib/form";
 import { baseUrl } from "@/lib/base-url";
@@ -14,6 +15,8 @@ import { sendBrief } from "@/lib/brief";
 import { BRIEF_HOURS, MAX_PEOPLE, parseEmails, parsePhones } from "@/lib/brief-rules";
 import { ownedId } from "@/lib/queries";
 import { backupOrg } from "@/lib/auto-backup";
+import { runJob } from "@/lib/jobs";
+import { offsiteAll, offsiteStarted } from "@/lib/offsite";
 
 const { locations, users, organizations, assets } = schema;
 
@@ -106,7 +109,10 @@ export async function setMemberActive(id: string, active: boolean, _prev: Action
 }
 
 export async function changePassword(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const { user, org, home } = await requireSession();
+  // clients change theirs from their own page
+  const session = await signedIn();
+  if (!session) redirect("/login");
+  const { user, org, home } = session;
   const current = String(fd.get("current") ?? "");
   const next = String(fd.get("next") ?? "");
   if (!(await bcrypt.compare(current, user.passwordHash))) return { error: "Your current password isn't right." };
@@ -172,7 +178,10 @@ export async function backupNow(_prev: ActionState): Promise<ActionState> {
     return { error: "The backup couldn't be made. Try again, and tell support if it keeps failing." };
   }
   revalidatePath("/settings");
-  return { ok: "Backed up just now" };
+  if (!offsiteStarted()) return { ok: "Backed up just now" };
+  // runs on its own: a first copy of every photo can take a long while
+  void runJob("offsite", offsiteAll);
+  return { ok: "Backed up just now. The off-server copy is updating too." };
 }
 
 /** Saves who gets the morning brief and when. With `send`, also sends one right now as a test. */

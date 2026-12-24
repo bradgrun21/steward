@@ -7,12 +7,13 @@ import QRCode from "qrcode";
 import { invite, revokeInvite } from "@/app/actions/access";
 import { addTrade, backupNow, changePassword, removeTrade, saveBrief, saveMyPhone, setMemberActive, updateOrg } from "@/app/actions/settings";
 import { ActionForm, Submit } from "@/components/action-form";
-import { TabChecks } from "@/components/tab-checks";
+import { LevelFields } from "@/components/level-fields";
 import Link from "next/link";
 import { Card, Field, PageHeader, Tag, inputClass, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
+import { isRecent, jobStatuses } from "@/lib/jobs";
 import { listBackups } from "@/lib/auto-backup";
 import { KEEP_DAYS } from "@/lib/backup-keep";
 import { formatDate, formatDateTime } from "@/lib/dates";
@@ -28,11 +29,13 @@ import { ASSET_CATEGORIES } from "@/lib/constants";
 export const metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
-  const { org, user, hidden } = await requireSession();
+  const { org, user, hidden, siteAdmin } = await requireSession();
   const admin = user.role === "admin";
   const textsOn = smsConfigured();
   const emailOn = emailConfigured();
   const backups = admin ? await listBackups(org.id) : [];
+  const jobs = admin ? await jobStatuses() : [];
+  const offsite = jobs.find((j) => j.job === "offsite");
   const db = await getDb();
   const team = await db.select().from(schema.users).where(eq(schema.users.orgId, org.id)).orderBy(asc(schema.users.name));
   const pending = admin
@@ -141,6 +144,8 @@ export default async function SettingsPage() {
                     <Tag>Site administrator</Tag>
                   ) : m.role === "admin" ? (
                     <Tag>Admin</Tag>
+                  ) : m.role === "client" ? (
+                    <Tag>{m.canApprove ? "Client · can approve" : "Client"}</Tag>
                   ) : (
                     <span className="text-xs text-slate-500">
                       Staff · {TABS.length - m.hiddenTabs.length} of {TABS.length} screens
@@ -168,7 +173,7 @@ export default async function SettingsPage() {
                   <li key={i.id} className="flex items-center justify-between gap-3 py-2">
                     <div className="min-w-0">
                       <p className="truncate text-sm text-slate-800">{i.email}</p>
-                      <p className="text-xs text-slate-500">{i.role === "admin" ? "Admin" : "Staff"}</p>
+                      <p className="text-xs text-slate-500">{i.role === "admin" ? "Admin" : i.role === "client" ? "Client" : "Staff"}</p>
                     </div>
                     <ActionForm action={revokeInvite.bind(null, i.id)}>
                       <Submit variant="link-danger">Cancel invite</Submit>
@@ -177,6 +182,11 @@ export default async function SettingsPage() {
                 ))}
               </ul>
             </div>
+          )}
+          {admin && (
+            <p className="mt-3 text-sm text-slate-600">
+              <Link href="/client" className="font-medium text-brand hover:underline">See what a client sees</Link>
+            </p>
           )}
           {admin && (
             <ActionForm action={invite} className="mt-4 space-y-3 border-t border-slate-100 pt-4">
@@ -192,14 +202,8 @@ export default async function SettingsPage() {
                 <Field label="Email">
                   <input name="email" type="email" required className={inputClass} />
                 </Field>
-                <Field label="Level" hint="Admins can do everything here, including inviting people.">
-                  <select name="role" defaultValue="staff" className={inputClass}>
-                    <option value="staff">Staff</option>
-                    <option value="admin">Admin</option>
-                  </select>
-                </Field>
               </div>
-              <TabChecks />
+              <LevelFields />
               <Submit variant="secondary">Create invitation</Submit>
             </ActionForm>
           )}
@@ -279,13 +283,58 @@ export default async function SettingsPage() {
               )}
               <div className="mt-4 border-t border-slate-100 pt-4">
                 <h3 className="text-sm font-semibold text-slate-900">A copy that leaves the server</h3>
-                <p className="mt-1 text-sm text-slate-600">
-                  The nightly copies sit on the same server as the site, and they hold records only. This download has everything, photos, invoices and floor plans included. Keep one somewhere else, monthly.
+                <p className="mt-1 text-sm text-slate-600" data-offsite>
+                  {!offsite ? (
+                    <>Not set up yet, so everything is on one server. Until it is, download a full copy each month and keep it somewhere else.</>
+                  ) : offsite.failingSince ? (
+                    <span className="font-medium text-red-700">
+                      Not working since {formatDateTime(offsite.failingSince, org.timezone)}.{offsite.lastOkAt ? ` Last good copy: ${formatDateTime(offsite.lastOkAt, org.timezone)}.` : ""}
+                    </span>
+                  ) : offsite.lastOkAt ? (
+                    <>On. Records, photos, invoices and floor plans are copied to separate storage every hour. Last copy: {formatDateTime(offsite.lastOkAt, org.timezone)}.</>
+                  ) : (
+                    <>Set up. The first copy starts within a few minutes and can take a while.</>
+                  )}
                 </p>
                 <a href="/settings/backup" className={`${secondaryButtonClass} mt-3 inline-flex`}>
                   Download everything
                 </a>
               </div>
+            </div>
+          </Card>
+        )}
+
+        {siteAdmin && (
+          <Card className="h-fit p-5">
+            <div id="jobs" data-jobs>
+              <h2 className="font-semibold text-slate-900">Automatic jobs</h2>
+              <p className="mt-1 text-sm text-slate-600">
+                What Steward does by itself, for every client. {emailOn ? "You get an email when one fails." : "Email isn't set up, so failures only show here and on Today."} Only you see this.
+              </p>
+              <ul className="mt-3 divide-y divide-slate-100 border-y border-slate-100 text-sm">
+                {jobs.map((j) => (
+                  <li key={j.job} data-job={j.job} className="py-2.5">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="font-medium text-slate-900">{j.label}</span>
+                      <span className={`shrink-0 text-right ${j.failingSince ? "font-semibold text-red-700" : "text-slate-500"}`}>
+                        {j.failingSince ? "Needs a look" : j.lastOkAt ? `Ran ${formatDateTime(j.lastOkAt, org.timezone)}` : "Hasn't run yet"}
+                      </span>
+                    </div>
+                    {j.lastError && j.lastErrorAt && (j.failingSince || isRecent(j.lastErrorAt)) && (
+                      <p className="mt-1 whitespace-pre-line text-slate-600">
+                        {j.failingSince ? "" : `Last problem, ${formatDateTime(j.lastErrorAt, org.timezone)}: `}
+                        {j.lastError}
+                      </p>
+                    )}
+                  </li>
+                ))}
+                {!offsite && (
+                  <li className="flex items-baseline justify-between gap-3 py-2.5">
+                    <span className="font-medium text-slate-900">Copy to off-server storage</span>
+                    <span className="shrink-0 font-semibold text-amber-800">Not set up</span>
+                  </li>
+                )}
+              </ul>
             </div>
           </Card>
         )}

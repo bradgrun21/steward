@@ -5,6 +5,7 @@ import { stepsInput } from "@/lib/event-timing";
 import { drawing,fit,attachLayout } from "@/lib/room-layout";
 import { randomUUID, randomBytes } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
+import { isStaff } from "@/lib/queries";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -64,7 +65,7 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
     if (due && !isValidDate(due)) return { error: "Choose a valid date." };
     if (assignedToId) {
       if (!valid(assignedToId)) return { error: "Choose a team member." };
-      const [owner] = await db.select().from(users).where(and(eq(users.id, assignedToId), eq(users.orgId, orgId), eq(users.active, true)));
+      const [owner] = await db.select().from(users).where(and(eq(users.id, assignedToId), eq(users.orgId, orgId), eq(users.active, true), isStaff));
       if (!owner || owner.role === "staff" && owner.hiddenTabs.includes(op === "order" ? "work-orders" : "calendar")) return { error: "Choose someone with access to this screen." };
     }
   }
@@ -107,7 +108,7 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
           if(!result.success)throw new Invalid("Choose tasks with a title and 0–1440 minutes.");
           for(const owner of new Set(result.data.map(s=>s.owner))){
             if(!owner)continue;
-            const [person]=await tx.select().from(users).where(and(eq(users.orgId,orgId),eq(users.active,true),eq(users.id,owner)));
+            const [person]=await tx.select().from(users).where(and(eq(users.orgId,orgId),eq(users.active,true),eq(users.id,owner),isStaff));
             if(!person||person.role==="staff"&&person.hiddenTabs.includes("calendar"))throw new Invalid("Select an active calendar team member.");
           }
           await addSteps(tx,plan,result.data);
@@ -194,7 +195,7 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
           if(!ready && !question){ delete d.alerts; break; }
           const staff=str(fd,"staff");
           if(!smsConfigured() || !valid(staff)) throw new Invalid("Select a staff member who agreed to texts.");
-          const [person]=await tx.select().from(users).where(and(eq(users.orgId,orgId),eq(users.id,staff),eq(users.active,true)));
+          const [person]=await tx.select().from(users).where(and(eq(users.orgId,orgId),eq(users.id,staff),eq(users.active,true),isStaff));
           if(!person?.smsConsentAt || !toE164(person.phone) || str(fd,"version")!==alertVersion(event,person,org)) throw new Invalid("Contact or event changed. Refresh before approving.");
           d.contact=person.name;
           d.phone=person.phone!;

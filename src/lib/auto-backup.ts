@@ -11,8 +11,8 @@ import { storedFiles } from "./uploads";
 // Every night each organisation's records are written to one compressed file
 // on the server's disk, and older copies are thinned out. This covers a bad
 // delete, a bad import or a lost database. Photos and documents already live
-// on that disk, so the nightly file lists them rather than copying them; the
-// download in Settings is the copy that leaves the server.
+// on that disk, so the nightly file lists them rather than copying them.
+// src/lib/offsite.ts sends both to storage away from the server.
 
 const DIR = path.join(DATA_DIR, "backups");
 const ID = /^[0-9a-f-]{36}$/;
@@ -62,17 +62,25 @@ export async function backupOrg(org: Organization): Promise<BackupFile> {
   return { date, size: packed.length, madeAt: new Date() };
 }
 
-/** Makes today's copy for every organisation that doesn't have one yet. */
-export async function backupsIfDue(): Promise<void> {
+/**
+ * Makes today's copy for every organisation that doesn't have one yet, or, with
+ * `hourly`, whose copy is nearly an hour old: the off-server storage then never
+ * lags by more than that. Earlier days aren't touched. Returns what went wrong.
+ */
+export async function backupsIfDue(hourly = false): Promise<string[]> {
   const db = await getDb();
+  const problems: string[] = [];
   const orgs = await db.select().from(schema.organizations);
   const date = today();
   for (const org of orgs) {
     try {
-      if ((await listBackups(org.id)).some((b) => b.date === date)) continue;
+      const made = (await listBackups(org.id)).find((b) => b.date === date)?.madeAt;
+      if (made && !(hourly && Date.now() - made.getTime() > 50 * 60_000)) continue;
       await backupOrg(org);
     } catch (e) {
       console.error(`Automatic backup failed for ${org.slug}:`, e);
+      problems.push(`${org.name}: ${(e as Error).message}`);
     }
   }
+  return problems;
 }

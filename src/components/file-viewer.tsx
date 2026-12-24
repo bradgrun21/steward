@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 // of taking the whole screen. On a phone with the app on the home screen there
 // is no browser bar, so a file that takes the screen leaves no way back.
 
-const FILE = /^\/(files|docs)\/|^\/(v|t|visit|c)\/[^/]+\/(photo|map)\//;
+const FILE = /^\/(files|docs)\/|^\/(v|t|visit|c)\/[^/]+\/(photo|map)\/|^\/client\/photo\//;
 
 const standalone = () => window.matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
 const phone = () => standalone() || window.matchMedia("(pointer: coarse)").matches;

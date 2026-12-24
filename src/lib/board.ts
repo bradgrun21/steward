@@ -1,7 +1,7 @@
 import { and, eq, gte, inArray, or } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { ACTIVE_STATUSES } from "./constants";
-import { locationOptions } from "./queries";
+import { isStaff, locationOptions } from "./queries";
 
 const { workOrders, users, vendors, assets } = schema;
 
@@ -67,7 +67,7 @@ export async function boardData(orgId: string): Promise<BoardData> {
   const team = await db
     .select({ id: users.id, name: users.name })
     .from(users)
-    .where(and(eq(users.orgId, orgId), eq(users.active, true)));
+    .where(and(eq(users.orgId, orgId), eq(users.active, true), isStaff));
   return {
     cards,
     buildings: names(locs.filter((l) => !l.parentId).map((l) => ({ id: l.id, name: l.name }))),

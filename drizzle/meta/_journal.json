@@ -449,6 +449,13 @@
       "when": 1798057491000,
       "tag": "0063_asana_review",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1798084998455,
+      "tag": "0064_client_view_and_jobs",
+      "breakpoints": true
     }
   ]
 }

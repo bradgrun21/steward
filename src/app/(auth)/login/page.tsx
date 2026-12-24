@@ -4,12 +4,12 @@ import { login } from "@/app/actions/auth";
 import { ActionForm, Submit } from "@/components/action-form";
 import { Card, Field, inputClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
-import { getSession } from "@/lib/auth";
+import { signedIn } from "@/lib/auth";
 
 export const metadata = { title: "Sign in" };
 
 export default async function LoginPage() {
-  if (await getSession()) redirect("/dashboard");
+  if (await signedIn()) redirect("/dashboard");
   const db = await getDb();
   const fresh = (await db.select({ id: schema.users.id }).from(schema.users).limit(1)).length === 0;
   return (
