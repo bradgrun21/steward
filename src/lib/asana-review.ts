@@ -14,27 +14,71 @@ import { isValidDate } from "./dates";
 
 export function version(d: AsanaData) {
   return createHash("sha256")
-    .update(JSON.stringify([d.title, d.notes, d.due, d.completed, d.projects, d.assignee, d.projectIds, d.assigneeId]))
+    .update(
+      JSON.stringify([
+        d.title,
+        d.notes,
+        d.due,
+        d.completed,
+        d.projects,
+        d.assignee,
+        d.projectIds,
+        d.assigneeId,
+        d.recurringReview,
+      ]),
+    )
     .digest("hex");
 }
-const { asanaConnections, asanaItems: items, users, locations, pmTasks, walkthroughs } = schema;
-const kinds = z.enum(["order", "event", "inspection", "maintenance", "walkthrough"]);
-export async function approve(db: DB, c: AsanaConnection, org: Organization, fd: FormData) {
+const {
+  asanaConnections,
+  asanaItems: items,
+  users,
+  locations,
+  pmTasks,
+  walkthroughs,
+} = schema;
+const kinds = z.enum([
+  "order",
+  "event",
+  "inspection",
+  "maintenance",
+  "walkthrough",
+]);
+export async function approve(
+  db: DB,
+  c: AsanaConnection,
+  org: Organization,
+  fd: FormData,
+) {
   const orgId = c.orgId;
   const kind = kinds.safeParse(str(fd, "kind")).data;
   if (orgId !== org.id || !kind || fd.get("approved") !== "yes")
-    throw new AsanaError("Confirm the classification and details before saving.");
+    throw new AsanaError(
+      "Confirm the classification and details before saving.",
+    );
   return db.transaction(async (tx) => {
     const [connection] = await tx
       .select()
       .from(asanaConnections)
       .where(and(current(c), eq(asanaConnections.owner, c.owner)))
       .for("share");
-    if (!connection) throw new AsanaError("Connection changed. Refresh and review again.");
+    if (!connection)
+      throw new AsanaError("Connection changed. Refresh and review again.");
     const where = and(source(c), eq(items.id, str(fd, "item")));
     const [row] = await tx.select().from(items).where(where).for("update");
     if (!row || version(row.data) !== fd.get("version"))
-      throw new AsanaError("Source changed. Refresh and review the latest task.");
+      throw new AsanaError(
+        "Source changed. Refresh and review the latest task.",
+      );
+    if (
+      fd.has("resolveRecurring") &&
+      (kind !== "event" ||
+        !row.data.recurringReview ||
+        row.refreshed.getTime() !== connection.lastSync?.getTime() ||
+        row.taskId ||
+        fd.has("relink"))
+    )
+      throw new AsanaError("Refresh the inbox and review the latest match.");
     const relink = fd.get("relink") === "yes";
     if (
       relink
@@ -53,7 +97,14 @@ export async function approve(db: DB, c: AsanaConnection, org: Organization, fd:
       const [u] = await tx
         .select()
         .from(users)
-        .where(and(eq(users.id, assignedToId), eq(users.orgId, orgId), eq(users.active, true), isStaff));
+        .where(
+          and(
+            eq(users.id, assignedToId),
+            eq(users.orgId, orgId),
+            eq(users.active, true),
+            isStaff,
+          ),
+        );
       const tab =
         kind === "event"
           ? "calendar"
@@ -70,12 +121,21 @@ export async function approve(db: DB, c: AsanaConnection, org: Organization, fd:
         .select()
         .from(locations)
         .where(and(eq(locations.id, locationId), eq(locations.orgId, orgId)));
-      if (!loc || (kind === "walkthrough" && loc.parentId)) throw new AsanaError("Choose a valid location.");
+      if (!loc || (kind === "walkthrough" && loc.parentId))
+        throw new AsanaError("Choose a valid location.");
     }
     let id: string;
     if (kind === "event") {
-      const event = str(fd, "event");
-      if (!z.uuid().safeParse(event).success) throw new AsanaError("Select an event from the search results.");
+      const [event, planned] = fd.has("resolveRecurring")
+        ? str(fd, "choice").split("/")
+        : [str(fd, "event"), ""];
+      if (fd.has("resolveRecurring")) {
+        if (!z.uuid().safeParse(planned).success)
+          throw new AsanaError("Choose a checklist date.");
+        fd.set("planned", planned);
+      }
+      if (!z.uuid().safeParse(event).success)
+        throw new AsanaError("Select an event from the search results.");
       id = await linkTask(
         tx,
         c,
@@ -87,9 +147,14 @@ export async function approve(db: DB, c: AsanaConnection, org: Organization, fd:
         { title, due, assignedToId },
       );
     } else if (kind === "order") {
-      const priority = z.enum(["low", "normal", "high", "urgent"]).parse(str(fd, "priority"));
+      const priority = z
+        .enum(["low", "normal", "high", "urgent"])
+        .parse(str(fd, "priority"));
       const contact = requester(fd);
-      if (!contact) throw new AsanaError("Check the email and US mobile number. Text consent requires a number.");
+      if (!contact)
+        throw new AsanaError(
+          "Check the email and US mobile number. Text consent requires a number.",
+        );
       const [order] = await insertWorkOrders(tx, org, true, [
         {
           ...contact,
@@ -108,13 +173,26 @@ export async function approve(db: DB, c: AsanaConnection, org: Organization, fd:
     } else if (kind === "walkthrough") {
       const [walk] = await tx
         .insert(walkthroughs)
-        .values({ orgId, name: title, siteId: locationId, createdById: c.owner })
+        .values({
+          orgId,
+          name: title,
+          siteId: locationId,
+          createdById: c.owner,
+        })
         .returning();
       id = walk.id;
     } else {
       const intervalValue = Number(fd.get("interval"));
-      const intervalUnit = z.enum(["day", "week", "month", "year"]).safeParse(fd.get("unit")).data;
-      if (!due || !intervalUnit || !Number.isInteger(intervalValue) || intervalValue < 1 || intervalValue > 1000)
+      const intervalUnit = z
+        .enum(["day", "week", "month", "year"])
+        .safeParse(fd.get("unit")).data;
+      if (
+        !due ||
+        !intervalUnit ||
+        !Number.isInteger(intervalValue) ||
+        intervalValue < 1 ||
+        intervalValue > 1000
+      )
         throw new AsanaError("Set a due date and repeat interval.");
       const [pm] = await tx
         .insert(pmTasks)
@@ -144,5 +222,36 @@ export async function approve(db: DB, c: AsanaConnection, org: Organization, fd:
     };
     await tx.update(items).set({ approval, dismissed: true }).where(where);
     return destination(kind, id);
+  });
+}
+
+export async function deferReview(
+  db: DB,
+  c: AsanaConnection,
+  id: string,
+  stamp: string,
+  dismissed: boolean,
+) {
+  await db.transaction(async (tx) => {
+    const [connection] = await tx
+      .select()
+      .from(asanaConnections)
+      .where(and(current(c), eq(asanaConnections.owner, c.owner)))
+      .for("share");
+    const where = and(source(c), eq(items.id, id));
+    const [row] = await tx.select().from(items).where(where).for("update");
+    if (
+      !connection ||
+      !row?.data.recurringReview ||
+      row.dismissed ||
+      row.taskId ||
+      row.approval ||
+      version(row.data) !== stamp ||
+      row.refreshed.getTime() !== connection.lastSync?.getTime()
+    )
+      throw new AsanaError("Refresh the inbox and review the latest match.");
+    const data = { ...row.data };
+    delete data.recurringReview;
+    await tx.update(items).set({ data, dismissed }).where(where);
   });
 }

@@ -6,10 +6,10 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { eq } from "drizzle-orm";
 import { schema } from "@/db";
 import { encrypt } from "./secrets";
-import { approve, version } from "./asana-review";
+import { approve, version, deferReview } from "./asana-review";
 import { syncAsana } from "./asana-sync";
 import { extendSeries } from "./event-series";
-import { mappingFor, sameSource } from "./asana-series";
+import { mappingFor, sameSource, reviewChoices } from "./asana-series";
 
 test("weekly Asana copies bind once to planned work, including later feed dates and DST", async (t) => {
   const pg = new PGlite();
@@ -171,18 +171,60 @@ test("weekly Asana copies bind once to planned work, including later feed dates 
   feed.push(task("102", "2027-03-16"));
   assert.match((await sync()) ?? "", /review/);
   assert.equal((await get("102")).taskId, null);
+  const taken = (await get("102")).data.recurringReview!;
+  assert.equal(taken.linkedItem, linked.id);
+  assert.equal(taken.eventId, second.id);
+  assert.match(taken.reason, /already linked/);
+  assert.equal(taken.expected[0].day, "2027-03-17");
+  assert.equal(taken.expected[0].title, "Youth Service");
   feed[2].completed = true;
   feed.push(task("103", "2027-03-23"), task("104", "2027-03-23"));
   assert.match((await sync()) ?? "", /review/);
+  assert.match((await get("103")).data.recurringReview!.reason, /No event/);
   await db.insert(calendarEvents).values(date("2027-03-25T00:00Z"));
   await extendSeries(db, orgId, org.timezone);
   await extendSeries(db, orgId, org.timezone);
   assert.match((await sync()) ?? "", /review/);
   for (const id of ["103", "104"]) assert.equal((await get(id)).taskId, null);
-  await db
-    .update(asanaItems)
-    .set({ dismissed: true })
-    .where(eq(asanaItems.gid, "104"));
+  const conflict = await get("103");
+  assert.match(conflict.data.recurringReview!.reason, /2 incoming/);
+  const [choice] = await reviewChoices(db, orgId, [source]);
+  assert.ok(choice);
+  assert.deepEqual(await reviewChoices(db, owner.id, [source]), []);
+  await assert.rejects(
+    deferReview(db, c, conflict.id, "stale", true),
+    /Refresh/,
+  );
+  await deferReview(db, c, conflict.id, version(conflict.data), false);
+  assert.equal((await get("103")).data.recurringReview, undefined);
+  assert.equal((await get("103")).dismissed, false);
+  await sync();
+  const inline = async (gid: string) => {
+    const candidate = await get(gid);
+    const form = new FormData();
+    for (const [k, v] of Object.entries({
+      item: candidate.id,
+      version: version(candidate.data),
+      approved: "yes",
+      kind: "event",
+      scope: "one",
+      resolveRecurring: "1",
+      choice: choice.event + "/" + choice.task,
+      title: candidate.data.title,
+    }))
+      form.set(k, v);
+    return form;
+  };
+  const stale = await inline("104");
+  const select = await inline("103");
+  await approve(db, c, org, select);
+  assert.equal((await get("103")).taskId, choice.task);
+  assert.equal((await get("103")).approval!.notes, "");
+  assert.deepEqual(await reviewChoices(db, orgId, [source]), []);
+  await assert.rejects(approve(db, c, org, stale), /available task/);
+  const other = await get("104");
+  await deferReview(db, c, other.id, version(other.data), true);
+  assert.ok((await get("104")).dismissed);
   assert.equal(await sync(), null);
   assert.ok((await get("103")).taskId);
   assert.equal((await get("104")).taskId, null);
@@ -210,9 +252,17 @@ test("weekly Asana copies bind once to planned work, including later feed dates 
   feed.push(task("106", "2027-03-30"));
   assert.match((await sync()) ?? "", /review/);
   assert.equal((await get("106")).taskId, null);
+  assert.match(
+    (await get("106")).data.recurringReview!.reason,
+    /Several events/,
+  );
   await db.delete(calendarEvents).where(eq(calendarEvents.id, collision.id));
   assert.match((await sync()) ?? "", /review/);
   assert.equal((await get("106")).taskId, null);
+  assert.match(
+    (await get("106")).data.recurringReview!.reason,
+    /Edinburg.*Mission/,
+  );
   await db.delete(calendarEvents).where(eq(calendarEvents.id, next.id));
   assert.match((await sync()) ?? "", /review/);
   assert.equal((await get("106")).taskId, null);

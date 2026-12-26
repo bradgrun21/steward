@@ -1407,7 +1407,14 @@ export const asanaConnections = pgTable("asana_connections", {
 });
 export type AsanaConnection = typeof asanaConnections.$inferSelect;
 
+export type RecurringReview = {
+  reason: string;
+  expected: { title: string; campus: string; day: string | null; source: string; series: string }[];
+  eventId?: string;
+  linkedItem?: string;
+};
 export type AsanaData = {
+  recurringReview?: RecurringReview;
   projectIds?: string[];
   assigneeId?: string;
   title: string;

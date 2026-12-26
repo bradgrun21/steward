@@ -83,11 +83,15 @@ export async function linkTask(tx: DB, c: AsanaConnection, item: typeof items.$i
     });
     if (matching.length && !matching.includes(item.taskId ?? "") && automatic)
       throw new SeriesError("This assignment already follows the series. Link this date only or stop the existing rule first.");
+    if(fd.has("resolveRecurring") && (!matching.length || !item.data.recurringReview || plan.details.facilitiesHidden))
+      throw new SeriesError("This assignment changed. Sync again and choose an available date.");
     if (!item.taskId && matching.length) {
       const planned=(await tx.select().from(tasks).where(and(eq(tasks.orgId,orgId),eq(tasks.planId,planId))).for("update"))
         .filter(t=>matching.includes(t.copiedFrom ?? t.id));
       if (planned.length!==1 || await tx.$count(items,eq(items.taskId,planned[0].id)))
         throw new SeriesError("This date has no unique available task. Check the series assignment and existing Asana links.");
+      if(fd.has("resolveRecurring") && (planned[0].id!==fd.get("planned") || !item.data.recurringReview?.expected.some(e=>e.source===planned[0].copiedFrom && e.series===seriesId(event))))
+        throw new SeriesError("This checklist changed. Refresh and review it again.");
       if (fd.get("scope") && fd.get("scope")!=="one") throw new SeriesError("Choose this event only to use the existing planned task.");
       await tx.update(items).set({taskId:planned[0].id,dismissed:true}).where(and(source(c),eq(items.id,item.id)));
       return planId;
@@ -136,6 +140,7 @@ export async function syncAsana(db: DB, c: AsanaConnection, zone: string) {
   active.add(c.orgId);
   const started = new Date();
   const warnings = new Set<string>();
+  let review=0;
   try {
     const service = client(c);
     const found = new Map<string, AsanaData>();
@@ -175,14 +180,14 @@ export async function syncAsana(db: DB, c: AsanaConnection, zone: string) {
       if (!existing.has(id)) await receive(db, c, id, data, started);
     }
     if (complete) {
-      const review = await reconcileSeries(db,c,zone,new Set(found.keys()));
-      if (review) warnings.add(`${review} recurring Asana ${review===1?"task needs":"tasks need"} review. Check dates, campuses and duplicate links in the inbox.`);
+      review = await reconcileSeries(db,c,zone,new Set(found.keys()));
     }
   } catch (e) { warnings.add(failure(e)); }
   finally { active.delete(c.orgId); }
   const warning = [...warnings].join(" ") || null;
   await db.update(connections).set({ lastSync: started, warning }).where(current(c));
-  return warning;
+  // Review counts are an inbox state, not a scheduled job failure.
+  return warning ?? (review ? "Open the recurring task review below." : null);
 }
 
 /** Refreshes every connected organisation. Returns what is currently wrong with any of them. */

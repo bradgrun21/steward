@@ -1,3 +1,5 @@
+import { RecurringReviews } from "./recurring";
+import { reviewChoices } from "@/lib/asana-series";
 import { option } from "@/lib/event-series";
 import { updateEvent } from "@/app/actions/events";
 import Link from "next/link";
@@ -89,6 +91,7 @@ export default async function AsanaPage({
   const records = await db
     .select({
       approval: items.approval,
+      refreshed: items.refreshed,
       category: tasks.category,
       id: items.id,
       taskId: items.taskId,
@@ -251,6 +254,10 @@ export default async function AsanaPage({
       </div>
     );
   }
+  const reviews=pending.filter(r=>r.data.recurringReview&&r.refreshed.getTime()===c.lastSync?.getTime());
+  const available=await reviewChoices(db,org.id,reviews.flatMap(r=>r.data.recurringReview!.expected.map(e=>e.source)));
+  const legacy=/[0-9]+ recurring Asana tasks? needs? review\. Check dates, campuses and duplicate links in the inbox\./;
+  const warning=c.warning?.replace(legacy,"").trim();
   const choices = sp.event ? await matchCalendar(db, org.id) : [];
   const intended = choices.find((e) => e.id === sp.event);
   const view = sp.view === "linked" ? "linked" : sp.view === "dismissed" ? "dismissed" : "incoming";
@@ -277,9 +284,14 @@ export default async function AsanaPage({
             : "Choose import rules or paste a task link below."}
         </p>
       </header>
-      {c.warning && (
+      <RecurringReviews rows={reviews} choices={available} workspace={c.workspace} revision={c.revision} zone={org.timezone}/>
+      {c.warning&&legacy.test(c.warning)&&!reviews.length&&<div className="mb-4 rounded-xl bg-amber-50 p-4">
+        <p className="mb-2">The last sync counted recurring tasks without saving their details.</p>
+        {form("sync",<Submit variant="secondary">Sync to identify tasks</Submit>)}
+      </div>}
+      {warning && (
         <p role="alert" className="mb-3 rounded-xl bg-amber-50 p-3">
-          {c.warning}
+          {warning}
         </p>
       )}
       <div className="st-tree mb-4">

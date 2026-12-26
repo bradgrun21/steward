@@ -2,7 +2,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
-import { approve, version } from "@/lib/asana-review";
+import { approve, version, deferReview } from "@/lib/asana-review";
 import { randomUUID } from "node:crypto";
 import { and, eq, isNull, isNotNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -137,6 +137,10 @@ export async function asanaAction(op: string, _: ActionState, fd: FormData): Pro
         if (!row) return { error: "Task no longer available." };
         if (op === "approve") {
           destination = await approve(db, c, org, fd);
+          if(fd.has("resolveRecurring")){destination="";message="Linked to the existing checklist.";}
+        } else if(op==="skipReview" || op==="dismissReview") {
+          await deferReview(db, c, itemId, str(fd,"version"), op==="dismissReview");
+          message=op==="dismissReview"?"Moved to Dismissed.":"Skipped until the next sync.";
         } else if (op === "dismiss" || op === "restore") {
           await db
             .update(items)
