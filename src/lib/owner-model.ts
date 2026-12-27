@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const cities = ["McAllen", "Edinburg", "Mission", "Palmview", "Pharr", "Weslaco"] as const;
 export const stages = ["New", "Contacted", "Walkthrough", "Quoted", "Won", "Pass"] as const;
-export const signals = ["Bid", "Subcontract", "Vendor intake", "Project", "Referral"] as const;
+export const signals = ["Bid", "Subcontract", "Vendor intake", "Project", "Referral", "Permit"] as const;
 
 const text = (limit: number) => z.string().trim().max(limit);
 const email = z.email().max(254).or(z.literal(""));
@@ -69,6 +69,18 @@ export type Tracking = z.output<typeof tracking>;
 export type Lead = Opportunity & Tracking & { revision: number };
 export const initial: Tracking = { stage: "New", next: "", notes: "", clientId: "" };
 export const blank: Profile = { contact: "", email: "", phone: "", services: "", fee: "", renewal: "", notes: "" };
+export const scanSources = ["E-CON", "Four Pillars", "TABC", "Texas sales permits"] as const;
+export type ScanSource = (typeof scanSources)[number];
+export const scanKey = "discovery:daily";
+export const dailyScan = z.object({
+  day: z.iso.date(),
+  at: z.iso.datetime(),
+  attempt: z.number().int().positive(),
+  ids: z.array(z.string().max(72)).max(60),
+  failed: z.array(z.enum(scanSources)).max(scanSources.length),
+  issues: z.array(z.string().max(60)).max(scanSources.length).default([]),
+});
+export type DailyScan = z.output<typeof dailyScan>;
 export const savedLead = z.object({ card: opportunity, progress: tracking });
 export function readFeed(raw: string | undefined) {
   if (!raw) return { cards: [] as Opportunity[], problem: false };

@@ -5,8 +5,18 @@ import { useEffect, useRef, useState, type ReactNode, type FormEvent } from "rea
 import { openClient } from "@/app/actions/access";
 import { Icon, type IconName } from "@/components/icon";
 import { useBackLayer } from "@/components/workspace-back";
-import { formatDate } from "@/lib/dates";
-import { cities, stages, signals, due, finalStage, inquiry, type Lead } from "@/lib/owner-model";
+import { formatDate, formatDateTime } from "@/lib/dates";
+import {
+  cities,
+  stages,
+  signals,
+  due,
+  finalStage,
+  inquiry,
+  type Lead,
+  type DailyScan,
+  scanSources,
+} from "@/lib/owner-model";
 import type { Account } from "@/lib/owner-store";
 import { saveOwner, importOwnerLeads } from "./actions";
 
@@ -20,6 +30,7 @@ type Props = {
   today: string;
   initialView: View;
   problem: boolean;
+  discovery: DailyScan | null;
 };
 type Panel = { kind: "lead" | "account" | "add"; id: string };
 const icon: Record<Lead["kind"], IconName> = {
@@ -28,6 +39,7 @@ const icon: Record<Lead["kind"], IconName> = {
   "Vendor intake": "vendors",
   Project: "buildings",
   Referral: "chat",
+  Permit: "buildings",
 };
 const cleanNumber = (s: string) => s.replace(/[^\d+]/g, "");
 function LeadImport({ done }: { done: (count: number) => void }) {
@@ -247,7 +259,15 @@ function Draft({ l }: { l: Lead }) {
       <div className="od-line">
         {l.portal && (
           <a className="od-btn od-primary" href={l.portal} target="_blank" rel="noopener noreferrer">
-            Open {l.kind === "Bid" ? "bid portal" : l.kind === "Referral" ? "contact link" : "application"}
+            {l.kind === "Permit"
+              ? "Find on Maps"
+              : l.kind === "Bid"
+                ? "Open bid portal"
+                : l.kind === "Subcontract"
+                  ? "View project details"
+                  : l.kind === "Referral"
+                    ? "Open contact link"
+                    : "Open application"}
           </a>
         )}
         {l.email && (
@@ -534,7 +554,57 @@ function ClientDetails({
   );
 }
 
-export function OrganizationDesk({ leadTitle, leads, accounts, today, initialView, problem }: Props) {
+function MorningScan({
+  scan,
+  today,
+  only,
+  toggle,
+}: {
+  scan: DailyScan | null;
+  today: string;
+  only: boolean;
+  toggle: () => void;
+}) {
+  const current = scan?.day === today;
+  const count = scan?.ids.length ?? 0;
+  const added = count + (count === 1 ? " lead added" : " leads added");
+  const failed = scan?.failed ?? [];
+  const checked = scanSources.filter((s) => !failed.includes(s));
+  return (
+    <div className="od-scan">
+      <details>
+        <summary>
+          Morning scan · {current ? (failed.length === scanSources.length ? "Unavailable" : added) : "From 6:30 AM CT"}
+          {current && failed.length > 0 && failed.length < scanSources.length && <span> · Partial</span>}
+        </summary>
+        {scan && (
+          <p>
+            Last check {formatDateTime(new Date(scan.at), "America/Chicago")} CT{current ? "" : " · " + added}
+          </p>
+        )}
+        {scan && checked.length > 0 && <p>Checked {checked.join(", ")}.</p>}
+        {scan && failed.length > 0 && (
+          <p>
+            Couldn’t check {(scan.issues.length ? scan.issues : failed).join(", ")}.
+            {current && scan.attempt < 3 ? " Retrying in about an hour." : " Will try again on the next scan."}
+          </p>
+        )}
+        <p>
+          Daily across six cities. Up to 10 new leads, including up to 5 permit filings from the past 21 days. Permits
+          are prospects only. Verify interest before quoting.
+        </p>
+      </details>
+      {count > 0 && (
+        <button type="button" className="od-btn" aria-pressed={only} onClick={toggle}>
+          {only ? "Show all" : current ? "View new" : "Last scan"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function OrganizationDesk({ leadTitle, leads, accounts, today, initialView, problem, discovery }: Props) {
+  const [onlyScan, setOnlyScan] = useState(false);
   const [view, setView] = useState<View>(initialView);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [q, query] = useState("");
@@ -546,6 +616,7 @@ export function OrganizationDesk({ leadTitle, leads, accounts, today, initialVie
   const clients = view === "clients",
     follow = view === "follow";
   const clear = () => {
+    setOnlyScan(false);
     query("");
     chooseCity("");
     chooseStage("");
@@ -572,7 +643,8 @@ export function OrganizationDesk({ leadTitle, leads, accounts, today, initialVie
   const dated = active.filter((l) => l.next);
   const filtered = (follow ? [...dated].sort((a, b) => a.next.localeCompare(b.next)) : leads).filter(
     (l) =>
-      (stage ? stage === l.stage : !finalStage(l.stage)) &&
+      (!onlyScan || discovery?.ids.includes(l.id)) &&
+      (stage ? stage === l.stage : onlyScan || !finalStage(l.stage)) &&
       (!city || l.cities.some((c) => c === city)) &&
       (!kind || kind === l.kind) &&
       (!service || service === l.service) &&
@@ -662,6 +734,17 @@ export function OrganizationDesk({ leadTitle, leads, accounts, today, initialVie
           </span>
         </div>
       )}
+      {view === "leads" && (
+        <MorningScan
+          scan={discovery}
+          today={today}
+          only={onlyScan}
+          toggle={() => {
+            clear();
+            setOnlyScan(!onlyScan);
+          }}
+        />
+      )}
       {view === "leads" && !leads.length && (
         <LeadImport
           done={(n) => {
@@ -714,7 +797,9 @@ export function OrganizationDesk({ leadTitle, leads, accounts, today, initialVie
                     (filtered.length === 1 ? " result" : " results") +
                     (days.length ? " · Research from " + formatDate(days.at(-1)) : "")}
             </span>
-            {(q || (!clients && (stage || city || kind || service))) && <button onClick={clear}>Clear filters</button>}
+            {(onlyScan || q || (!clients && (stage || city || kind || service))) && (
+              <button onClick={clear}>Clear filters</button>
+            )}
           </div>
           <div className="od-list">
             {clients
@@ -749,7 +834,7 @@ export function OrganizationDesk({ leadTitle, leads, accounts, today, initialVie
                     </span>
                     <span className="od-body">
                       <span className="od-type">
-                        {l.kind} · {l.service} · {l.cities.join(", ")}
+                        {l.kind === "Permit" ? "Permit prospect" : l.kind} · {l.service} · {l.cities.join(", ")}
                       </span>
                       <strong>{l.name}</strong>
                       <span>{l.reason}</span>

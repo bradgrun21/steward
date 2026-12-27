@@ -1,6 +1,5 @@
-// Runs once when the server starts: every automatic job, on a timer. This
-// needs a server that stays running (not a serverless host). Each run goes
-// through runJob, which records how it went and emails when something fails.
+// Start timers on a long-running Node server. Organization jobs use runJob
+// for shared status and failure emails. Private scans have their own status.
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   const g = globalThis as unknown as { __stewardTimers?: boolean };
@@ -18,6 +17,20 @@ export async function register() {
   const { cleaningIfDue } = await import("@/lib/cleaning");
   const base = (process.env.APP_URL ?? "").replace(/\/$/, "");
   const every = (minutes: number, run: () => Promise<void>) => void setInterval(() => void run(), minutes * 60 * 1000).unref();
+
+  if (process.env.NODE_ENV === "production" && process.env.RENDER === "true" && process.env.NEXT_PHASE !== "phase-production-build") {
+    const scan = async () => {
+      try {
+        const { getDb } = await import("@/db");
+        const { runDiscovery } = await import("@/lib/owner-discovery");
+        await runDiscovery(await getDb());
+      } catch {
+        console.error("Private scan could not run.");
+      }
+    };
+    setTimeout(() => void scan(), 15000).unref();
+    every(10, scan);
+  }
 
   every(SYNC_EVERY_MINUTES, () => runJob("thermostats", syncAll));
   // hourly, so "the morning of" lands early in the day

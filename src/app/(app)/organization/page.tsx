@@ -15,7 +15,7 @@ export default async function OrganizationPage({ searchParams }: { searchParams:
   const session = await getSession();
   if (!(await ownerScope(session))) notFound();
   const db = await getDb();
-  const { leads, profiles, problem } = await ownerBook(db, session);
+  const { leads, profiles, problem, discovery } = await ownerBook(db, session);
   const accounts = (await portfolio(db, session)).map((org) => ({
     ...org,
     ...(profiles.get(org.id) ?? { details: blank, revision: 0 }),
@@ -26,6 +26,7 @@ export default async function OrganizationPage({ searchParams }: { searchParams:
       leads={leads}
       accounts={accounts}
       problem={problem}
+      discovery={discovery}
       today={todayIn("America/Chicago")}
       initialView={(await searchParams).view === "clients" ? "clients" : "leads"}
     />

@@ -3,7 +3,17 @@ import { schema, type DB } from "@/db";
 import type { Session } from "./auth";
 import { ownerScope } from "./owner-scope";
 import { ACTIVE_STATUSES } from "./constants";
-import { blank, initial, profile, readFeed, savedLead, type Lead } from "./owner-model";
+import {
+  blank,
+  initial,
+  profile,
+  readFeed,
+  savedLead,
+  dailyScan,
+  scanKey,
+  type Lead,
+  type DailyScan,
+} from "./owner-model";
 
 const { organizations: orgs, users, ownerRecords: records, locations, workOrders: work, vendors, projects } = schema;
 
@@ -22,8 +32,13 @@ export async function ownerBook(db: DB, session: Session | null) {
   const cards = new Map<string, Lead>(feed.cards.map((o) => [o.id, { ...o, ...initial, revision: 0 }]));
   const profiles = new Map<string, { details: typeof blank; revision: number }>();
   let problem = feed.problem;
+  let discovery: DailyScan | null = null;
   for (const r of rows) {
-    if (r.key.startsWith("client:")) {
+    if (r.key === scanKey) {
+      const result = dailyScan.safeParse(r.content);
+      if (result.success) discovery = result.data;
+      else problem = true;
+    } else if (r.key.startsWith("client:")) {
       const p = profile.safeParse(r.content);
       if (p.success) profiles.set(r.key.slice(7), { details: p.data, revision: r.revision });
       else problem = true;
@@ -37,7 +52,7 @@ export async function ownerBook(db: DB, session: Session | null) {
       cards.set(card.id, { ...(cards.get(card.id) ?? card), ...progress, revision: r.revision });
     }
   }
-  return { leads: [...cards.values()], profiles, problem };
+  return { leads: [...cards.values()], profiles, problem, discovery };
 }
 
 export async function saveRecord(db: DB, session: Session | null, key: string, revision: number, content: unknown) {

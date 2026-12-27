@@ -110,6 +110,40 @@
   color: #095c41;
   background: #dbf3e6;
 }
+.od-scan {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.6rem 0.8rem;
+  background: #edf6f1;
+  border-radius: 0.88rem;
+  margin-bottom: 0.95rem;
+  font-size: 0.9rem;
+}
+.od-scan summary {
+  padding: 0.65rem 0;
+  font-weight: 620;
+  color: var(--green);
+  cursor: pointer;
+}
+.od-scan summary span {
+  color: #864519;
+}
+.od-scan p {
+  margin-bottom: 0.6rem;
+  color: var(--muted);
+  max-width: 62ch;
+}
+.od-scan .od-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+  padding: 0.5rem 0.65rem;
+}
+.od .od-scan button[aria-pressed="true"] {
+  background: var(--green);
+  color: white;
+}
 .od-filters {
   display: flex;
   flex-wrap: wrap;
