@@ -13,6 +13,7 @@ import { closeClient } from "@/app/actions/access";
 import { logout } from "@/app/actions/auth";
 import { InboxLink, Logo, Navigation, UserMenu } from "@/components/nav";
 import { getDb, schema } from "@/db";
+import { ownerScope } from "@/lib/owner-scope";
 import { requireSession } from "@/lib/auth";
 import { Icon } from "@/components/icon";
 import { aiConfigured } from "@/lib/nameplate";
@@ -36,6 +37,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
   const tabs = navFor({ hidden, siteAdmin, inventory: !!inventory });
   const links = [
+    ...((await ownerScope(session)) ? [{ href: "/organization", label: "Organization dashboard" }] : []),
     ...(admin ? [{ href: "/reports/monthly", label: "Monthly report" }] : []),
     { href: "/settings", label: admin ? "Settings and team" : "Settings" },
     ...(siteAdmin ? [{ href: "/clients", label: "Clients" }] : []),

@@ -9,7 +9,7 @@ type Row = Record<string, unknown>;
 export type RecordsCopy = { format: string; madeAt: string; organization: Row; tables: Record<string, Row[]>; files?: string[] };
 
 // Links to sign in or connect with are left out of a copy, so these can't come back
-const LEFT_OUT = new Set(["invites", "integrations"]);
+const LEFT_OUT = new Set(["owner_binding", "owner_records", "invites", "integrations"]);
 
 const all = Object.values(schema).filter((t) => is(t, PgTable)) as PgTable[];
 

@@ -1,0 +1,96 @@
+import { z } from "zod";
+
+export const cities = ["McAllen", "Edinburg", "Mission", "Palmview", "Pharr", "Weslaco"] as const;
+export const stages = ["New", "Contacted", "Walkthrough", "Quoted", "Won", "Pass"] as const;
+export const signals = ["Bid", "Subcontract", "Vendor intake", "Project", "Referral"] as const;
+
+const text = (limit: number) => z.string().trim().max(limit);
+const email = z.email().max(254).or(z.literal(""));
+const phone = z
+  .string()
+  .trim()
+  .regex(/^[0-9()+ .-]{0,30}$/)
+  .refine((s) => !s || s.replace(/\D/g, "").length >= 7);
+const link = z
+  .string()
+  .max(2048)
+  .url()
+  .refine((raw) => {
+    try {
+      const url = new URL(raw);
+      return url.protocol === "https:" && !url.username && !url.password && !/[\s\\]/.test(raw);
+    } catch {
+      return false;
+    }
+  });
+const date = z.iso.date().or(z.literal(""));
+export const opportunity = z
+  .object({
+    id: z.string().regex(/^[a-z0-9-]{1,72}$/),
+    name: text(140).min(1),
+    cities: z.array(z.enum(cities)).min(1).max(6),
+    service: text(60).min(1),
+    kind: z.enum(signals),
+    reason: text(380).min(1),
+    step: text(700).default(""),
+    checked: z.iso.date(),
+    deadline: date.default(""),
+    target: date.default(""),
+    contact: text(140).default(""),
+    phone: phone.default(""),
+    email: email.default(""),
+    cc: z.array(z.email()).max(4).default([]),
+    draft: text(1800).default(""),
+    sources: z
+      .array(z.object({ label: text(60), href: link }))
+      .max(6)
+      .default([]),
+    portal: link.or(z.literal("")).default(""),
+  })
+  .refine((o) => Boolean(o.phone || o.email || o.portal), { message: "Enter a phone, email or secure contact link." });
+export const tracking = z.object({
+  stage: z.enum(stages),
+  next: date,
+  notes: text(4000),
+  clientId: z.uuid().or(z.literal("")),
+});
+export const profile = z.object({
+  contact: text(140),
+  email,
+  phone,
+  services: text(800),
+  fee: z.string().regex(/^(?:\d{1,8}(?:\.\d{1,2})?)?$/),
+  renewal: date,
+  notes: text(4000),
+});
+export type Opportunity = z.output<typeof opportunity>;
+export type Profile = z.output<typeof profile>;
+export type Tracking = z.output<typeof tracking>;
+export type Lead = Opportunity & Tracking & { revision: number };
+export const initial: Tracking = { stage: "New", next: "", notes: "", clientId: "" };
+export const blank: Profile = { contact: "", email: "", phone: "", services: "", fee: "", renewal: "", notes: "" };
+export const savedLead = z.object({ card: opportunity, progress: tracking });
+export function readFeed(raw: string | undefined) {
+  if (!raw) return { cards: [] as Opportunity[], problem: false };
+  try {
+    const parsed = z.array(opportunity).max(500).parse(JSON.parse(raw));
+    if (new Set(parsed.map((l) => l.id)).size !== parsed.length) throw new Error("Duplicate opportunity");
+    return { cards: parsed, problem: false };
+  } catch {
+    return { cards: [] as Opportunity[], problem: true };
+  }
+}
+export function finalStage(s: Tracking["stage"]) {
+  return s === "Pass" || s === "Won";
+}
+export function due(lead: Lead, today: string) {
+  return !finalStage(lead.stage) && !!lead.next && lead.next <= today;
+}
+export function inquiry(o: Opportunity) {
+  const query = new URLSearchParams({
+    ...(o.cc.length ? { cc: o.cc.join(",") } : {}),
+    subject: o.name + " | " + o.service,
+    body: o.draft,
+  });
+  return "mailto:" + o.email + "?" + query.toString().replaceAll("+", "%20");
+}

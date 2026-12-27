@@ -6,6 +6,7 @@ import { ApproveCheck } from "@/components/level-fields";
 import { TimezoneField } from "@/components/tz-field";
 import { Card, Field, PageHeader, Tag, inputClass, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
+import { ownerScope } from "@/lib/owner-scope";
 import { requireSiteAdmin } from "@/lib/auth";
 import { ACTIVE_STATUSES } from "@/lib/constants";
 import { formatDateTime } from "@/lib/dates";
@@ -16,7 +17,8 @@ const { organizations, users, workOrders, locations, smsSignups } = schema;
 
 // Only the site administrator sees this screen: every organisation on the site.
 export default async function ClientsPage() {
-  const { org, home } = await requireSiteAdmin();
+  const session = await requireSiteAdmin();
+  const { org, home } = session;
   const homeId = home?.id ?? org.id;
   const db = await getDb();
   const orgs = await db.select().from(organizations).orderBy(asc(organizations.name));
@@ -36,6 +38,9 @@ export default async function ClientsPage() {
       <p className="-mt-3 mb-5 text-sm text-slate-500">
         Every organization on this site. Only you can see this screen. Open a client to work in it as if you were its admin.
       </p>
+      {(await ownerScope(session)) && (
+        <Link href="/organization?view=clients" className="st-link mb-4 inline-flex">Organization dashboard</Link>
+      )}
       <Card className="divide-y divide-slate-100 overflow-hidden">
         {orgs.map((o) => (
           <div key={o.id} data-client={o.name} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">

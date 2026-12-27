@@ -1,0 +1,814 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState, type ReactNode, type FormEvent } from "react";
+import { openClient } from "@/app/actions/access";
+import { Icon, type IconName } from "@/components/icon";
+import { useBackLayer } from "@/components/workspace-back";
+import { formatDate } from "@/lib/dates";
+import { cities, stages, signals, due, finalStage, inquiry, type Lead } from "@/lib/owner-model";
+import type { Account } from "@/lib/owner-store";
+import { saveOwner, importOwnerLeads } from "./actions";
+
+const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const short = (s: string) => formatDate(s).split(",")[0];
+type View = "leads" | "clients" | "follow";
+type Props = {
+  leadTitle: string;
+  leads: Lead[];
+  accounts: Account[];
+  today: string;
+  initialView: View;
+  problem: boolean;
+};
+type Panel = { kind: "lead" | "account" | "add"; id: string };
+const icon: Record<Lead["kind"], IconName> = {
+  Bid: "work",
+  Subcontract: "board",
+  "Vendor intake": "vendors",
+  Project: "buildings",
+  Referral: "chat",
+};
+const cleanNumber = (s: string) => s.replace(/[^\d+]/g, "");
+function LeadImport({ done }: { done: (count: number) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await importOwnerLeads(new FormData(form));
+      if (typeof result.added === "number") {
+        form.reset();
+        done(result.added);
+      } else setError(result.error || "Unable to import.");
+    } catch {
+      setError("Check your connection and retry. Existing records are kept.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form className="od-upload" onSubmit={submit}>
+      <label>
+        Choose a lead file
+        <input name="file" type="file" accept=".json,application/json" required />
+      </label>
+      <button className="od-btn od-primary" disabled={busy}>
+        {busy ? "Importing…" : "Import leads"}
+      </button>
+      <p className="od-sub">Private JSON import. Matching lead IDs are skipped. No messages are sent.</p>
+      {error && <p role="alert">{error}</p>}
+    </form>
+  );
+}
+function Contacts({ email, phone }: { email?: string | null; phone?: string | null }) {
+  return (
+    <span className="od-contact">
+      {email && <a href={"mailto:" + encodeURIComponent(email).replace("%40", "@")}>{email}</a>}
+      {phone && <a href={"tel:" + cleanNumber(phone)}>{phone}</a>}
+    </span>
+  );
+}
+function When({ lead: l, today }: { lead: Lead; today: string }) {
+  const elapsed = l.deadline && l.deadline < today;
+  return (
+    <span className="od-tags">
+      {l.stage !== "New" && <b>{l.stage}</b>}
+      {l.next && !finalStage(l.stage) && <b className={due(l, today) ? "od-alert" : ""}>Follow up {short(l.next)}</b>}
+      {l.deadline && (
+        <b className={elapsed ? "od-alert" : "od-date"}>
+          {elapsed ? "Date passed" : l.kind === "Subcontract" ? "Prime bid" : "Bid opening"} · {short(l.deadline)}
+        </b>
+      )}
+      {l.target && (
+        <b>
+          {l.target < today ? "Check status" : "Est. finish"} · {short(l.target)}
+        </b>
+      )}
+    </span>
+  );
+}
+function Filter({
+  label,
+  value,
+  options,
+  set,
+}: {
+  label: string;
+  value: string;
+  options: readonly string[];
+  set: (s: string) => void;
+}) {
+  return (
+    <select aria-label={label} value={value} onChange={(e) => set(e.target.value)}>
+      <option value="">{label}</option>
+      {options.map((o) => (
+        <option key={o}>{o}</option>
+      ))}
+    </select>
+  );
+}
+function PanelWindow({
+  title,
+  tag,
+  children,
+  close,
+}: {
+  title: string;
+  tag: string;
+  children: ReactNode;
+  close: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useBackLayer(true, close);
+  useEffect(() => {
+    const dialog = ref.current!;
+    const previous = document.body.style.overflow;
+    dialog.showModal();
+    document.body.style.overflow = "hidden";
+    return () => {
+      dialog.close();
+      document.body.style.overflow = previous;
+    };
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="od-modal"
+      aria-labelledby="od-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
+      onClick={(e) => {
+        if (e.target === ref.current) close();
+      }}
+    >
+      <div className="od-sheet">
+        <header>
+          <div>
+            <span className="od-kicker">{tag}</span>
+            <h2 id="od-title">{title}</h2>
+          </div>
+          <button type="button" className="od-btn" aria-label="Close" onClick={close}>
+            <Icon name="close" />
+          </button>
+        </header>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+function Editor({
+  mode,
+  id,
+  revision,
+  children,
+  done,
+}: {
+  mode: "track" | "profile" | "add";
+  id: string;
+  revision: number;
+  children: ReactNode;
+  done: (id: string) => void;
+}) {
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError("");
+    const data = new FormData(e.currentTarget);
+    data.set("mode", mode);
+    data.set("id", id);
+    data.set("revision", String(revision));
+    try {
+      const r = await saveOwner(data);
+      if (r.error || !r.id) setError(r.error || "Unable to save.");
+      else done(r.id);
+    } catch {
+      setError("Could not confirm the save. Refresh to check the record.");
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <form onSubmit={submit} className="od-editor">
+      {children}
+      {error && <p role="alert">{error}</p>}
+      <button type="submit" className="od-btn od-primary" disabled={saving}>
+        {saving
+          ? "Saving…"
+          : mode === "add"
+            ? "Add lead"
+            : mode === "profile"
+              ? "Save client details"
+              : "Save progress"}
+      </button>
+    </form>
+  );
+}
+function Draft({ l }: { l: Lead }) {
+  const [draft, setDraft] = useState(l.draft);
+  const [copied, setCopied] = useState("");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(draft);
+      setCopied("Copied");
+    } catch {
+      setCopied("Select the text and copy it manually.");
+    }
+  }
+  return (
+    <section>
+      <h3>{l.contact || "Contact"}</h3>
+      <div className="od-line">
+        {l.email && <span>{l.email}</span>}
+        {l.phone && <a href={"tel:" + cleanNumber(l.phone)}>{l.phone}</a>}
+      </div>
+      {l.cc.length > 0 && <p className="od-sub">Copy {l.cc.join(" and ")} on every email.</p>}
+      <label className="od-field">
+        Suggested {l.email ? "email" : l.portal ? "inquiry" : "call"}
+        <textarea
+          rows={5}
+          value={draft}
+          maxLength={1800}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setCopied("");
+          }}
+        />
+      </label>
+      <div className="od-line">
+        {l.portal && (
+          <a className="od-btn od-primary" href={l.portal} target="_blank" rel="noopener noreferrer">
+            Open {l.kind === "Bid" ? "bid portal" : l.kind === "Referral" ? "contact link" : "application"}
+          </a>
+        )}
+        {l.email && (
+          <a className={"od-btn " + (!l.portal ? "od-primary" : "")} href={inquiry({ ...l, draft })}>
+            Draft email
+          </a>
+        )}
+        {l.phone && !l.portal && !l.email && (
+          <a className="od-btn od-primary" href={"tel:" + cleanNumber(l.phone)}>
+            Call
+          </a>
+        )}
+        <button className="od-btn" type="button" disabled={!draft} onClick={copy}>
+          Copy text
+        </button>
+        {copied && <small role="status">{copied}</small>}
+      </div>
+      <p className="od-sub">Draft edits last until you close this lead. Record outreach below after you send it.</p>
+    </section>
+  );
+}
+function PersonFields({ contact = "", email = "", phone = "" }: { contact?: string; email?: string; phone?: string }) {
+  return (
+    <>
+      <label>
+        Contact name
+        <input name="contact" maxLength={140} defaultValue={contact} />
+      </label>
+      <div className="od-pair">
+        <label>
+          Email
+          <input name="email" type="email" maxLength={254} defaultValue={email} />
+        </label>
+        <label>
+          Phone
+          <input name="phone" type="tel" maxLength={30} defaultValue={phone} />
+        </label>
+      </div>
+    </>
+  );
+}
+function LeadDetails({ l, accounts, today, done }: { l: Lead; accounts: Account[]; today: string; done: () => void }) {
+  return (
+    <>
+      <section>
+        <When lead={l} today={today} />
+        <h3>
+          {l.service} · {l.cities.join(", ")}
+        </h3>
+        <p>{l.reason}</p>
+        {l.step && <p className="od-note">{l.step}</p>}
+        <p className="od-sub">
+          {l.kind === "Referral" ? "Added" : "Checked"} {formatDate(l.checked)}
+          {l.sources.length > 0 ? " · Sources" : ""}
+        </p>
+        <div className="od-line">
+          {l.sources.map((s) => (
+            <a key={s.href} target="_blank" rel="noopener noreferrer" href={s.href}>
+              {s.label}
+            </a>
+          ))}
+        </div>
+      </section>
+      <Draft l={l} />
+      <Editor mode="track" revision={l.revision} id={l.id} done={done}>
+        <h3>Private progress</h3>
+        <div className="od-pair">
+          <label>
+            Stage
+            <select name="stage" defaultValue={l.stage}>
+              {stages.map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Follow up
+            <input type="date" name="next" defaultValue={l.next} />
+          </label>
+        </div>
+        <label>
+          Link to workspace
+          <select name="clientId" defaultValue={l.clientId}>
+            <option value="">No linked client</option>
+            {accounts.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Notes
+          <textarea
+            name="notes"
+            maxLength={4000}
+            rows={3}
+            placeholder="Contact history, quote or next step"
+            defaultValue={l.notes}
+          />
+        </label>
+      </Editor>
+    </>
+  );
+}
+function AddLead({ done }: { done: (id: string) => void }) {
+  return (
+    <Editor mode="add" id="" revision={0} done={done}>
+      <label>
+        Business or project
+        <input name="name" maxLength={140} required />
+      </label>
+      <div className="od-pair">
+        <label>
+          City
+          <select name="city">
+            {cities.map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Service
+          <input name="service" defaultValue="Cleaning" required maxLength={60} />
+        </label>
+      </div>
+      <label>
+        Why reach out?
+        <textarea name="reason" maxLength={380} required rows={2} />
+      </label>
+      <p className="od-sub">Add at least one way to reach them.</p>
+      <PersonFields />
+      <label>
+        Contact link
+        <input name="portal" type="url" maxLength={2048} placeholder="https://" />
+      </label>
+      <label>
+        Suggested message
+        <textarea name="draft" rows={3} maxLength={1800} />
+      </label>
+    </Editor>
+  );
+}
+function ClientDetails({
+  a,
+  leads,
+  select,
+  done,
+}: {
+  a: Account;
+  leads: Lead[];
+  select: (id: string) => void;
+  done: () => void;
+}) {
+  const linked = leads.filter((l) => l.clientId === a.id);
+  const d = a.details;
+  return (
+    <>
+      <section>
+        <div className="od-grid">
+          <span>
+            Open work<strong>{a.orders.length}</strong>
+          </span>
+          <span>
+            Pending approvals<strong>{a.orders.filter((o) => o.approval === "pending").length}</strong>
+          </span>
+          <span>
+            Recorded bills<strong>{money.format(a.cents / 100)}</strong>
+          </span>
+          <span>
+            Monthly fee<strong>{d.fee ? money.format(Number(d.fee)) : "Unset"}</strong>
+          </span>
+        </div>
+        <p className="od-sub">
+          Bills include all recorded work order invoices except cancellations. Workspace coordination fee {a.feePercent}
+          %. Times in {a.timezone}.
+        </p>
+        {d.contact && <h3>{d.contact}</h3>}
+        <Contacts {...d} />
+        {d.services && <p>{d.services}</p>}
+        {d.renewal && <p>Renewal · {formatDate(d.renewal)}</p>}
+        {!a.home ? (
+          <form action={openClient.bind(null, a.id)}>
+            <button className="od-btn od-primary">Open client workspace</button>
+          </form>
+        ) : (
+          <Link href="/dashboard" className="od-btn">
+            Open home workspace
+          </Link>
+        )}
+      </section>
+      <section className="od-folds">
+        <details>
+          <summary>People · {a.contacts.length}</summary>
+          {a.contacts.map((p) => (
+            <div key={p.email}>
+              <strong>{p.name}</strong> · {p.role}
+              <Contacts {...p} />
+            </div>
+          ))}
+          {!a.contacts.length && <p>No active users.</p>}
+        </details>
+        <details>
+          <summary>Sites · {a.sites.length}</summary>
+          {a.sites.map((s, i) => (
+            <div key={i}>{s}</div>
+          ))}
+          {!a.sites.length && <p>No top-level locations yet.</p>}
+        </details>
+        <details>
+          <summary>Open work · {a.orders.length}</summary>
+          {a.orders.map((w) => (
+            <div key={w.number}>
+              <strong>
+                #{w.number} · {w.title}
+              </strong>
+              <p>
+                {w.priority}
+                {w.due ? " · Due " + formatDate(w.due) : ""}
+                {w.approval === "pending" ? " · Awaiting approval" : ""}
+              </p>
+            </div>
+          ))}
+          {!a.orders.length && <p>No open work.</p>}
+        </details>
+        <details>
+          <summary>Projects · {a.projects.length}</summary>
+          {a.projects.map((p, i) => (
+            <div key={i}>
+              {p.name} · {p.status.replace("_", " ")}
+              {p.target ? " · " + formatDate(p.target) : ""}
+            </div>
+          ))}
+          {!a.projects.length && <p>No unfinished projects.</p>}
+        </details>
+        <details>
+          <summary>Vendors · {a.vendors.length}</summary>
+          {a.vendors.map((v, i) => (
+            <div key={i}>
+              <strong>{v.name}</strong> · {v.trades.join(", ")}
+              <Contacts {...v} />
+            </div>
+          ))}
+          {!a.vendors.length && <p>No active vendors.</p>}
+        </details>
+        {linked.map((l) => (
+          <button key={l.id} className="od-btn" onClick={() => select(l.id)}>
+            Lead · {l.name}
+          </button>
+        ))}
+      </section>
+      <Editor mode="profile" id={a.id} revision={a.revision} done={done}>
+        <h3>Private account details</h3>
+        <p className="od-sub">Only visible here. Changes leave client access and billing untouched.</p>
+        <PersonFields {...d} />
+        <div className="od-pair">
+          <label>
+            Monthly fee ($)
+            <input
+              type="number"
+              name="fee"
+              min={0}
+              max="99999999.99"
+              step="0.01"
+              inputMode="decimal"
+              defaultValue={d.fee}
+            />
+          </label>
+          <label>
+            Renewal
+            <input type="date" name="renewal" defaultValue={d.renewal} />
+          </label>
+        </div>
+        <label>
+          Services
+          <textarea name="services" rows={2} maxLength={800} defaultValue={d.services} />
+        </label>
+        <label>
+          Notes
+          <textarea name="notes" rows={3} maxLength={4000} defaultValue={d.notes} />
+        </label>
+      </Editor>
+    </>
+  );
+}
+
+export function OrganizationDesk({ leadTitle, leads, accounts, today, initialView, problem }: Props) {
+  const [view, setView] = useState<View>(initialView);
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [q, query] = useState("");
+  const [city, chooseCity] = useState("");
+  const [service, chooseService] = useState("");
+  const [kind, chooseKind] = useState("");
+  const [stage, chooseStage] = useState("");
+  const [notice, notify] = useState("");
+  const clients = view === "clients",
+    follow = view === "follow";
+  const clear = () => {
+    query("");
+    chooseCity("");
+    chooseStage("");
+    chooseService("");
+    chooseKind("");
+  };
+  function switchView(v: View) {
+    setView(v);
+    clear();
+    notify("");
+  }
+  function open(kind: Panel["kind"], id = "") {
+    notify("");
+    setPanel({ kind, id });
+  }
+  const done = () => {
+    setPanel(null);
+    notify("Saved privately.");
+  };
+  const lead = leads.find((l) => l.id === panel?.id),
+    account = accounts.find((a) => a.id === panel?.id);
+  const match = (...values: unknown[]) => values.join(" ").toLowerCase().includes(q.trim().toLowerCase());
+  const active = leads.filter((l) => !finalStage(l.stage));
+  const dated = active.filter((l) => l.next);
+  const filtered = (follow ? [...dated].sort((a, b) => a.next.localeCompare(b.next)) : leads).filter(
+    (l) =>
+      (stage ? stage === l.stage : !finalStage(l.stage)) &&
+      (!city || l.cities.some((c) => c === city)) &&
+      (!kind || kind === l.kind) &&
+      (!service || service === l.service) &&
+      match(l.name, l.cities, l.contact, l.phone, l.email, l.service, l.kind, l.reason, l.notes, l.step),
+  );
+  const orgs = accounts
+    .filter((a) =>
+      match(
+        a.name,
+        a.sites,
+        a.details.contact,
+        a.details.services,
+        a.details.email,
+        a.details.phone,
+        a.contacts.map((p) => [p.name, p.phone, p.email]),
+      ),
+    )
+    .sort((a, b) => Number(a.home) - Number(b.home));
+  const external = accounts.filter((a) => !a.home);
+  const totals = external.reduce(
+    (sum, a) => ({
+      sites: sum.sites + a.sites.length,
+      work: sum.work + a.orders.length,
+      approvals: sum.approvals + a.orders.filter((o) => o.approval === "pending").length,
+      fee: sum.fee + Math.round(Number(a.details.fee) * 100),
+      configured: sum.configured + Number(!!a.details.fee),
+    }),
+    { sites: 0, work: 0, approvals: 0, fee: 0, configured: 0 },
+  );
+  const days = leads
+    .filter((l) => l.kind !== "Referral")
+    .map((l) => l.checked)
+    .sort();
+  const tabs: [View, string, number][] = [
+    ["leads", leadTitle, active.length],
+    ["follow", "Follow-ups", dated.length],
+    ["clients", "Clients", external.length],
+  ];
+  return (
+    <div className="od">
+      <header className="od-title">
+        <div>
+          <div className="od-kicker">
+            <Icon name="safety" className="size-4" /> Only you
+          </div>
+          <h1>Organization</h1>
+        </div>
+        {clients ? (
+          <Link href="/clients" className="od-btn">
+            Manage clients
+          </Link>
+        ) : (
+          <button className="od-btn od-primary" onClick={() => open("add")}>
+            <Icon name="plus" className="size-4" />
+            Add lead
+          </button>
+        )}
+      </header>
+      <nav aria-label="Organization views">
+        {tabs.map(([v, label, n]) => (
+          <button key={v} aria-pressed={view === v} onClick={() => switchView(v)}>
+            {label}
+            <span>{n}</span>
+          </button>
+        ))}
+      </nav>
+      {problem && <p role="alert">Some records could not be loaded. Check the private data source before editing.</p>}
+      {notice && (
+        <p role="status" className="od-notice">
+          {notice}
+        </p>
+      )}
+      {clients && (
+        <div className="od-grid od-summary" aria-label="Client totals excluding home">
+          <span>
+            Client sites<strong>{totals.sites}</strong>
+          </span>
+          <span>
+            Open work<strong>{totals.work}</strong>
+          </span>
+          <span>
+            Awaiting approval<strong>{totals.approvals}</strong>
+          </span>
+          <span>
+            Monthly fees · {totals.configured}/{external.length} set
+            <strong>{totals.configured ? money.format(totals.fee / 100) : "Unset"}</strong>
+          </span>
+        </div>
+      )}
+      {view === "leads" && !leads.length && (
+        <LeadImport
+          done={(n) => {
+            clear();
+            notify(n + " leads imported.");
+          }}
+        />
+      )}
+      {(clients || leads.length > 0) && (
+        <div className="od-filters">
+          <label className="od-search">
+            <Icon name="search" />
+            <input
+              type="search"
+              aria-label="Search"
+              placeholder={clients ? "Search accounts, people or sites" : "Search leads"}
+              value={q}
+              onChange={(e) => query(e.target.value)}
+            />
+          </label>
+          {!clients && (
+            <>
+              <Filter label="All cities" value={city} options={cities} set={chooseCity} />
+              <Filter
+                label="All services"
+                value={service}
+                options={Array.from(new Set(leads.map((l) => l.service))).sort()}
+                set={chooseService}
+              />
+              <Filter label="All sources" value={kind} options={signals} set={chooseKind} />
+              <Filter
+                label="Active stages"
+                value={stage}
+                options={follow ? stages.filter((s) => !finalStage(s)) : stages}
+                set={chooseStage}
+              />
+            </>
+          )}
+        </div>
+      )}
+      {(clients || leads.length > 0 || follow) && (
+        <>
+          <div className="od-meta">
+            <span>
+              {clients
+                ? external.length + " client" + (external.length !== 1 ? "s" : "") + " · Home shown separately"
+                : follow
+                  ? dated.filter((l) => due(l, today)).length + " due by today"
+                  : filtered.length +
+                    (filtered.length === 1 ? " result" : " results") +
+                    (days.length ? " · Research from " + formatDate(days.at(-1)) : "")}
+            </span>
+            {(q || (!clients && (stage || city || kind || service))) && <button onClick={clear}>Clear filters</button>}
+          </div>
+          <div className="od-list">
+            {clients
+              ? orgs.map((a) => (
+                  <button className="od-row" key={a.id} onClick={() => open("account", a.id)}>
+                    <span className="od-mark">
+                      <Icon name={a.home ? "home" : "buildings"} />
+                    </span>
+                    <span className="od-body">
+                      <span className="od-type">
+                        {a.home ? "Home workspace" : "Client"}
+                        {a.details.contact ? " · " + a.details.contact : ""}
+                      </span>
+                      <strong>{a.name}</strong>
+                      <span>
+                        {a.sites.length} {a.sites.length === 1 ? "site" : "sites"} · {a.contacts.length}{" "}
+                        {a.contacts.length === 1 ? "person" : "people"} · {a.orders.length} open ·{" "}
+                        {a.orders.filter((o) => o.approval === "pending").length} pending approval
+                      </span>
+                    </span>
+                    <span className="od-tags">
+                      {a.details.fee && <b>{money.format(Number(a.details.fee))} / mo</b>}
+                      {a.details.renewal && <b>Renews {short(a.details.renewal)}</b>}
+                    </span>
+                    <Icon name="down" className="size-4 -rotate-90" />
+                  </button>
+                ))
+              : filtered.map((l) => (
+                  <button className="od-row" key={l.id} onClick={() => open("lead", l.id)}>
+                    <span className="od-mark" data-kind={l.kind}>
+                      <Icon name={icon[l.kind]} />
+                    </span>
+                    <span className="od-body">
+                      <span className="od-type">
+                        {l.kind} · {l.service} · {l.cities.join(", ")}
+                      </span>
+                      <strong>{l.name}</strong>
+                      <span>{l.reason}</span>
+                    </span>
+                    <When lead={l} today={today} />
+                    <Icon name="down" className="size-4 -rotate-90" />
+                  </button>
+                ))}
+            {!(clients ? orgs : filtered).length && (
+              <div className="od-empty">
+                {follow && !dated.length
+                  ? "Set a follow-up date inside a lead to see it here."
+                  : "No matches. Try a different filter."}
+              </div>
+            )}
+          </div>
+        </>
+      )}
+      {view === "leads" && leads.length > 0 && (
+        <details className="od-import">
+          <summary>Import leads</summary>
+          <LeadImport
+            done={(n) => {
+              clear();
+              notify(n ? n + " new leads imported." : "All leads already on file.");
+            }}
+          />
+        </details>
+      )}
+      {!clients && leads.length > 0 && (
+        <p className="od-foot">
+          Select a lead for evidence, contact options and a draft. Confirm availability and any addenda before quoting.
+        </p>
+      )}
+      {panel?.kind === "add" && (
+        <PanelWindow title="Add a lead" tag="Private referral" close={() => setPanel(null)}>
+          <AddLead
+            done={() => {
+              switchView("leads");
+              done();
+            }}
+          />
+        </PanelWindow>
+      )}
+      {panel?.kind === "lead" && lead && (
+        <PanelWindow key={lead.id} title={lead.name} tag={lead.kind} close={() => setPanel(null)}>
+          <LeadDetails l={lead} today={today} accounts={accounts} done={done} />
+        </PanelWindow>
+      )}
+      {panel?.kind === "account" && account && (
+        <PanelWindow
+          key={account.id}
+          title={account.name}
+          tag={account.home ? "Home workspace" : "Client workspace"}
+          close={() => setPanel(null)}
+        >
+          <ClientDetails a={account} leads={leads} select={(id) => open("lead", id)} done={done} />
+        </PanelWindow>
+      )}
+    </div>
+  );
+}

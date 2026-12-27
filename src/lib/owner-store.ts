@@ -1,0 +1,160 @@
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { schema, type DB } from "@/db";
+import type { Session } from "./auth";
+import { ownerScope } from "./owner-scope";
+import { ACTIVE_STATUSES } from "./constants";
+import { blank, initial, profile, readFeed, savedLead, type Lead } from "./owner-model";
+
+const { organizations: orgs, users, ownerRecords: records, locations, workOrders: work, vendors, projects } = schema;
+
+async function access(db: DB, session: Session | null) {
+  const scope = await ownerScope(session, db);
+  if (!scope) throw new Error("No access");
+  return { scope, where: and(eq(records.ownerId, scope.ownerId), eq(records.orgId, scope.orgId)) };
+}
+
+// Only application-private records are read from the home org. Never place
+// them on a client's row or in a client's own database export.
+export async function ownerBook(db: DB, session: Session | null) {
+  const { where } = await access(db, session);
+  const feed = readFeed(process.env.STEWARD_OWNER_FEED);
+  const rows = await db.select().from(records).where(where).orderBy(desc(records.updatedAt));
+  const cards = new Map<string, Lead>(feed.cards.map((o) => [o.id, { ...o, ...initial, revision: 0 }]));
+  const profiles = new Map<string, { details: typeof blank; revision: number }>();
+  let problem = feed.problem;
+  for (const r of rows) {
+    if (r.key.startsWith("client:")) {
+      const p = profile.safeParse(r.content);
+      if (p.success) profiles.set(r.key.slice(7), { details: p.data, revision: r.revision });
+      else problem = true;
+    } else {
+      const p = savedLead.safeParse(r.content);
+      if (!p.success || r.key !== "lead:" + p.data.card.id) {
+        problem = true;
+        continue;
+      }
+      const { card, progress } = p.data;
+      cards.set(card.id, { ...(cards.get(card.id) ?? card), ...progress, revision: r.revision });
+    }
+  }
+  return { leads: [...cards.values()], profiles, problem };
+}
+
+export async function saveRecord(db: DB, session: Session | null, key: string, revision: number, content: unknown) {
+  const { scope, where } = await access(db, session);
+  if (!Number.isSafeInteger(revision) || revision < 0) return false;
+  const value = key.startsWith("client:") ? profile.parse(content) : savedLead.parse(content);
+  if ("card" in value && key !== "lead:" + value.card.id) return false;
+  const updated =
+    revision === 0
+      ? await db
+          .insert(records)
+          .values({ ...scope, key, content: value })
+          .onConflictDoNothing()
+          .returning({ key: records.key })
+      : await db
+          .update(records)
+          .set({ revision: revision + 1, updatedAt: new Date(), content: value })
+          .where(and(where, eq(records.key, key), eq(records.revision, revision)))
+          .returning({ key: records.key });
+  return updated.length === 1;
+}
+
+// Read-only projection. A site operator can already open each of these
+// workspaces. Return only fields used here, never tokens or sign-in details.
+export async function portfolio(db: DB, session: Session | null) {
+  const { scope } = await access(db, session);
+  const accounts = await db
+    .select({ id: orgs.id, name: orgs.name, timezone: orgs.timezone, feePercent: orgs.feePercent })
+    .from(orgs)
+    .orderBy(asc(orgs.name));
+  const ids = accounts.map((o) => o.id);
+  const people = await db
+    .select({ orgId: users.orgId, name: users.name, role: users.role, email: users.email, phone: users.phone })
+    .from(users)
+    .where(and(inArray(users.orgId, ids), eq(users.active, true)))
+    .orderBy(asc(users.name));
+  const sites = await db
+    .select({ orgId: locations.orgId, name: locations.name })
+    .from(locations)
+    .where(and(inArray(locations.orgId, ids), isNull(locations.parentId)))
+    .orderBy(asc(locations.name));
+  const orders = await db
+    .select({
+      orgId: work.orgId,
+      number: work.number,
+      title: work.title,
+      priority: work.priority,
+      due: work.dueDate,
+      approval: work.approvalStatus,
+    })
+    .from(work)
+    .where(and(inArray(work.orgId, ids), inArray(work.status, ACTIVE_STATUSES)))
+    .orderBy(asc(work.dueDate), desc(work.createdAt));
+  const spending = await db
+    .select({
+      orgId: work.orgId,
+      cents:
+        sql<number>`coalesce(sum(coalesce(${work.invoiceCents}::bigint, ${work.invoiceAmount}::bigint * 100)),0)`.mapWith(
+          Number,
+        ),
+    })
+    .from(work)
+    .where(and(inArray(work.orgId, ids), ne(work.status, "cancelled")))
+    .groupBy(work.orgId);
+  const suppliers = await db
+    .select({
+      orgId: vendors.orgId,
+      name: vendors.name,
+      phone: vendors.phone,
+      email: vendors.email,
+      trades: vendors.trades,
+    })
+    .from(vendors)
+    .where(and(inArray(vendors.orgId, ids), eq(vendors.active, true)))
+    .orderBy(asc(vendors.name));
+  const plans = await db
+    .select({ orgId: projects.orgId, name: projects.name, status: projects.status, target: projects.targetDate })
+    .from(projects)
+    .where(and(inArray(projects.orgId, ids), ne(projects.status, "done")))
+    .orderBy(asc(projects.targetDate));
+  return accounts.map((o) => {
+    const belongs = (r: { orgId: string }) => r.orgId === o.id;
+    return {
+      ...o,
+      home: o.id === scope.orgId,
+      contacts: people.filter(belongs),
+      sites: sites.filter(belongs).map((l) => l.name),
+      orders: orders.filter(belongs),
+      vendors: suppliers.filter(belongs),
+      projects: plans.filter(belongs),
+      cents: spending.find(belongs)?.cents ?? 0,
+    };
+  });
+}
+export type Account = Awaited<ReturnType<typeof portfolio>>[number] & { details: typeof blank; revision: number };
+
+// An explicit owner import can add new prospects but can never alter notes,
+// profiles, assignments, or progress already recorded for the same keys.
+export async function importCards(db: DB, session: Session | null, raw: string) {
+  const { scope } = await access(db, session);
+  const feed = readFeed(raw);
+  if (feed.problem || !feed.cards.length) return null;
+  const existing = await ownerBook(db, session);
+  const seen = new Set(existing.leads.map((l) => l.id));
+  const added = feed.cards.filter((card) => !seen.has(card.id));
+  if (!added.length) return 0;
+  const rows = await db
+    .insert(records)
+    .values(
+      added.map((card, rank) => ({
+        ...scope,
+        key: "lead:" + card.id,
+        content: { card, progress: initial },
+        updatedAt: new Date(Date.now() - rank),
+      })),
+    )
+    .onConflictDoNothing()
+    .returning({ key: records.key });
+  return rows.length;
+}

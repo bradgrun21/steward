@@ -1482,3 +1482,20 @@ export const jobRuns = pgTable("job_runs", {
   alertedAt: timestamp("alerted_at", { withTimezone: true }),
 });
 export type JobRun = typeof jobRuns.$inferSelect;
+
+// Private to one operator in their home organization. Never part of tenant exports.
+export const ownerRecords = pgTable("owner_records", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  ownerId: uuid("owner_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  key: text("record_key").notNull(),
+  revision: integer("revision").notNull().default(1),
+  content: jsonb("content").$type<unknown>().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("owner_records_key").on(t.orgId, t.ownerId, t.key)]);
+
+// A migration pins one existing operator. There is no public enrollment action.
+export const ownerBinding = pgTable("owner_binding", {
+  singleton: boolean("singleton").primaryKey().default(true),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  ownerId: uuid("owner_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+}, (t) => [check("single_owner", sql`${t.singleton}`)]);
