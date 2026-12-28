@@ -297,7 +297,7 @@ export async function resolveContractor(
   id: string,
   action: "attach" | "dismiss" | "review",
   jobId?: string,
-) {
+): Promise<{ error: string; notice?: never } | { notice: string; error?: never }> {
   const scope = await ownerScope(session, db);
   if (!scope) return { error: "Access unavailable." };
   if (
