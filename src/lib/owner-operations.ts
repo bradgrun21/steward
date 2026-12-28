@@ -7,7 +7,7 @@ import { ownerScope } from "./owner-scope";
 import { readOrders, type OpsOrder } from "./ops-data";
 import { refine } from "./ops-advice";
 import { matchedReplies, pendingReplies } from "./contractor-replies";
-import { replyAdvice } from "./reply-insight";
+import { workConversation } from "./work-conversation";
 import { sendEmailStatus } from "./notify";
 import { sendSmsDetailed } from "./sms";
 import { FOOTER } from "./sms-templates";
@@ -128,7 +128,6 @@ export async function operations(db: DB, session: Session | null) {
   const jobs = orders.map((job) => {
     const texts = threads.get(job.id) ?? [];
     const reply = texts.find((m) => m.unread) ?? texts.at(0);
-    const advice = reply?.unread ? replyAdvice(reply.insight, job.input.number, job.input.nte) : job.advice;
     const row = saved.get(job.id);
     const d = row?.data.draft;
     const follow = row?.data.follow;
@@ -136,7 +135,7 @@ export async function operations(db: DB, session: Session | null) {
     return {
       ...job,
       reply,
-      advice,
+      ...workConversation(job, texts, row?.data.history ?? []),
       previousReplies: texts.filter((m) => m.id !== reply?.id),
       revision: row?.revision ?? 0,
       lastSent: row?.data.history.find((item) => item.note === "Accepted by provider"),
@@ -284,7 +283,7 @@ export async function operate(
   if (c.mode !== "approve" || !d || c.token !== d.token || !valid(job, d)) return stale;
 
   const replies = schema.contractorReplies;
-  const smsRecipient = d.route.role === "vendor" && d.route.channel === "sms" ? d.route.recipient : null;
+  const smsRecipient = d.route.channel === "sms" ? d.route.recipient : null;
   const unresolved = async () =>
     !!smsRecipient &&
     !!(await db.$count(
@@ -292,7 +291,7 @@ export async function operate(
       and(eq(replies.phone, smsRecipient), isNull(replies.workOrderId), isNull(replies.reviewedAt)),
     ));
   if (await unresolved())
-    return { error: "This contractor has a text waiting for a match. Check Attention before sending." };
+    return { error: "This phone has a text waiting for a match. Check Attention before sending." };
   // Snapshot exact IDs. A new inbound text arriving while the provider is
   // processing this send must never be marked reviewed by that send.
   const acknowledged =

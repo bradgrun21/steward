@@ -2,6 +2,8 @@ import { receiveEventReply } from "./event-alerts";
 import { and, asc, desc, eq, gt, inArray, isNotNull } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { contractorNumber, receiveContractor, type Defer } from "./contractor-replies";
+import { facilitiesMatch } from "./facilities-match";
+import { verificationIntent } from "./reply-insight";
 import type { User } from "@/db/schema";
 import { LEGAL } from "./legal";
 import { FOOTER, TEMPLATES, senderName, templateText, type TemplateKey } from "./sms-templates";
@@ -114,7 +116,13 @@ export async function receiveText(params: Record<string, string>, base: string, 
   // Stop and carrier keywords remain outside Operations. Never hand contractor
   // messages (including technician photos) to the automated work request bot.
   const unknownJobReply = sender.kind === "other" && /(?:^#|\b(?:w[./]?o\.?|work[ -]?order|job)\s*(?:no\.?|number)?\s*[:#-]?)\s*\d+/i.test(body);
-  if (sender.kind === "vendor" || unknownJobReply || await contractorNumber(db, number)) {
+  const vendorPhone = sender.kind === "vendor" || await contractorNumber(db, number);
+  // Intercept verification before the intake bot could create another ticket.
+  // Ordinary reports of problems still use staff intake without a prior request.
+  const intent = verificationIntent(body);
+  const facilityReply = !vendorPhone && !!intent && !/^new\b/i.test(body) &&
+    (intent === "verified" || (await facilitiesMatch(db, number, body)).candidates.length > 0);
+  if (vendorPhone || unknownJobReply || facilityReply) {
     if (params.OptOutType === "STOP" || STOP_WORDS.has(keyword)) {
       await recordOptOut(number);
       return null;
@@ -122,7 +130,7 @@ export async function receiveText(params: Record<string, string>, base: string, 
     if (params.OptOutType || (KEYWORDS.has(keyword) && keyword !== "yes" && !Number(params.NumMedia))) return null;
     if (body || Number(params.NumMedia)) {
       await receiveContractor(db, {
-        phone: number, body, providerId, loadPhotos: folder => fetchPhotos(folder, params),
+        phone: number, body, providerId, allowFacility: facilityReply, loadPhotos: folder => fetchPhotos(folder, params),
       }, defer);
     }
     return null;

@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import type { Advice } from "./ops-advice";
+import { addDays } from "./dates";
 import { money } from "./watchdog-rules";
 
 const kinds = ["available", "declined", "arriving", "delayed", "completed", "estimate", "unclear"] as const;
@@ -11,6 +12,7 @@ export type ReplyInsight = {
   summary: string;
   timing: string | null;
   amounts: { label: string; cents: number }[];
+  serviceIncluded?: boolean;
   source: "rules" | "ai";
 };
 
@@ -59,10 +61,10 @@ function prices(text: string) {
   return amounts;
 }
 
-// Preserve the sender's clock and calendar wording. Never infer AM/PM, a date
-// from a relative day, or which of several proposed windows is current.
+// Preserve the sender's wording in the record. Only the draft can resolve a
+// relative day, using the original receipt time and this job's time zone.
 const day =
-  /\b(?:day after tomorrow|(?:today|tomorrow)(?: morning| afternoon| evening)?|tonight|this (?:morning|afternoon|evening)|(?:next )?(?:mon|tues?|wed|thu(?:rs)?|fri|sat|sun)(?:day)?|wednesday|saturday|hoy|pasado mañana|mañana|esta (?:tarde|noche)|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|(?:0?[1-9]|1[0-2])\/(?:0?[1-9]|[12]\d|3[01])(?:\/(?:20)?\d{2})?)\b/gi;
+  /\b(?:day after tomorrow|(?:today|tomorrow)(?: morning| afternoon| evening)?|tonight|this (?:morning|afternoon|evening)|(?:next )?(?:mon|tues?|wed|thu(?:rs)?|fri|sat|sun)(?:day)?|wednesday|saturday|hoy|pasado mañana|mañana|esta (?:mañana|tarde|noche)|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|(?:0?[1-9]|1[0-2])\/(?:0?[1-9]|[12]\d|3[01])(?:\/(?:20)?\d{2})?)\b/gi;
 const clock = /(?:[01]?\d|2[0-3])(?::[0-5]\d)?(?: *[ap]\.?m\.?)?/i;
 const clockWindow = new RegExp(
   "\\b(?:(?:between |entre |from |de )?" +
@@ -111,6 +113,62 @@ const descriptions: Record<ReplyKind, string> = {
   unclear: "Check the original and clarify the reply.",
 };
 
+const correction = /\b(?:correction|actually|instead|scratch that|i meant|quise decir|mejor|not \$?\d+)\b/i;
+const unresolved =
+  /\b(?:not (?:yet |all |fully |completely )?(?:fixed|done|complete\w*|finished|working|cooling|repaired|resolved|running)|still (?:broken|down|leaking|warm|hot|out|having (?:the )?(?:same )?(?:issue|problem))|(?:isn't|isnt|is not) (?:working|cooling|fixed|resolved|complete)|doesn'?t (?:work|cool|run)|no (?:quedo|funciona|enfria|esta (?:arreglado|reparado|resuelto|listo|terminado|funcionando))|sigue (?:igual|fallando|sin (?:funcionar|enfriar)))\b/i;
+
+// This is only a language signal. A trusted sender, a matching request and a
+// matching job are separate requirements. A contractor saying "fixed" is not
+// independent verification, and neither is an unqualified "yes".
+export function verificationIntent(body: string): "verified" | "unresolved" | null {
+  if (!body || body.length > 500) return null;
+  const text = body
+    .trim()
+    .replace(/[’‘]/g, "'")
+    .replace(/\s+/g, " ")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/^(?:(?:wo|work order|job)\s*#?\s*|#)\d+\b[.:,\s-]*/i, "");
+  if (/[?¿“”"<>]|\b(?:if|whether|maybe|might|probably|said|says|reported)\b/i.test(text)) return null;
+  if (unresolved.test(text)) return "unresolved";
+  if (correction.test(text)) return null;
+
+  // Require a first-person confirmation or an explicit answer AND a result.
+  // Anchoring both fragments keeps quoted, conditional and partial results out.
+  const english = text.match(
+    /^(?:yes[,.! ]+)?(?:(?:(?:i|we)(?:'ve| have)? )?(?:just )?(?:verified|confirmed|checked)|(?:i|we) (?:can )?confirm)[\s,.!:-]+(?:(?:that|and) )?/i,
+  );
+  const answer = english ? text.slice(english[0].length) : text.replace(/^yes[,.! ]+/i, "");
+  if (
+    answer !== text &&
+    /^(?:(?:the )?(?:it|work|repair|job|issue|problem|a\/?c|unit|system)(?:'s| is| was| has been)? )?(?:completed?|done|fixed|resolved|finished|repaired|(?:working|cooling|running)(?: normally| fine| well| properly)?)(?: again)?(?: now)?[. !]*$/i.test(
+      answer,
+    )
+  )
+    return "verified";
+  const spanish = text.match(
+    /^(?:si[,.! ]+)?(?:ya )?(?:verifique|verificamos|verificado|confirme|confirmamos|confirmo|confirmado|revise)[\s,.!:-]+(?:que )?/i,
+  );
+  if (
+    spanish &&
+    /^(?:(?:el |la )?(?:trabajo|problema|aire|equipo|reparacion|unidad) )?(?:ya )?(?:(?:esta|quedo) )?(?:complet[oa]|terminad[oa]|arreglad[oa]|resuelt[oa]|reparad[oa]|list[oa]|(?:funciona|funcionando|enfria|enfriando)(?: bien| normalmente)?)(?: de nuevo)?[. !]*$/i.test(
+      text.slice(spanish[0].length),
+    )
+  )
+    return "verified";
+  return null;
+}
+
+function feeIncluded(text: string) {
+  if (/[?¿]/.test(text)) return;
+  const included =
+    /\b(?:including|includes?|incluye) (?:the |la )?(?:\$[\d,.]+ )?(?:service call|trip fee|diagnostic fee|visita)\b|\b(?:service call|trip fee|diagnostic fee|visita) (?:is )?included\b/i;
+  const excluded =
+    /\b(?:excluding|excludes?|without|plus|mas) (?:the |la )?(?:\$[\d,.]+ )?(?:service call|trip fee|diagnostic fee|visita)\b|\b(?:service call|trip fee|diagnostic fee|visita) (?:is )?(?:extra|separate|not included)\b/i;
+  if (excluded.test(text)) return false;
+  if (included.test(text) && !/\b(?:no|not|doesn'?t)\b/i.test(text)) return true;
+}
+
 function read(body: string) {
   const original = body.slice(0, 4000).replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim();
   const amounts = prices(original);
@@ -130,12 +188,12 @@ function read(body: string) {
       text,
     );
   const future =
-    /\b(?:can|could|will|would|should|may|might|I'll|we'll|going to|needs? to|waiting to) [^.!?]{0,30}\b(?:done|finished|fixed|repaired|completed)\b/i.test(
+    /\b(?:can|could|will|would|should|may|might|I'll|we'll|going to|needs? to|waiting to|if|when|once|cuando|voy a|va a) [^.!?]{0,50}\b(?:done|finished|fixed|repaired|completed?|resolved|working|cooling|terminad[oa]|reparad[oa]|arreglad[oa]|complet[oa])\b/i.test(
       text,
     );
   const completed =
     !future &&
-    /\b(?:fixed|repaired|completed|finished|done|working again|all set|ya quedo|termine|reparado|arreglado|ya funciona)\b/i.test(
+    /\b(?:fixed|repaired|completed|finished|done|(?:repair|work|job|service) (?:is )?complete|issue (?:is )?resolved|(?:working|cooling) again|all set|ya quedo|termine|reparad[oa]|arreglad[oa]|trabajo (?:terminado|completado)|ya (?:funciona|esta funcionando))\b/i.test(
       text,
     );
   const available =
@@ -145,18 +203,14 @@ function read(body: string) {
     ) ||
       (!!timing && (/\b(?:eta|at|by|a las|there|tomorrow|manana)\b/i.test(text) || original === timing)));
   const negated =
-    /\b(?:not (?:yet |all )?(?:fixed|done|complete\w*|finished|working|repaired|on|late)|isn'?t|haven'?t|no (?:quedo|esta|he terminado))\b/i.test(
-      text,
-    );
-  const corrected = /\b(?:correction|actually|instead|scratch that|i meant|quise decir|mejor|not \$?\d+)\b/i.test(
-    text,
-  );
-  const conflictingOffer = declined && /\b(?:but|pero|however)\b.*\b(?:can|available|puedo|podemos)\b/i.test(text);
+    unresolved.test(text) || /\b(?:not (?:on|late)|isn'?t|haven'?t|no (?:esta|he terminado))\b/i.test(text);
+  const conflictingOffer =
+    declined && /\b(?:but|pero|however)\b.*\b(?:can|available|puedo|podemos)\b/i.test(text);
   const options: ReplyKind[] = [];
   if (
     conflict ||
     negated ||
-    corrected ||
+    correction.test(text) ||
     conflictingOffer ||
     (declined && (arriving || completed)) ||
     (completed && (arriving || delayed)) ||
@@ -170,20 +224,30 @@ function read(body: string) {
     if (arriving) options.push("arriving");
     if (completed) options.push("completed");
     if (available && !options.length) options.push("available");
-    if (amounts.length && !completed) options.push("estimate");
+    if (amounts.length && !completed && (!options.length || amounts.some((a) => a.label !== "service call")))
+      options.push("estimate");
     if (!options.length) options.push("unclear");
   }
   const details = [
     conflict && "Multiple times or dates mentioned.",
     timing && "The text mentions " + timing + ".",
-    timing && ambiguous.test(timing) && "Confirm the day and AM or PM.",
+    timing && ambiguous.test(timing) && "Confirm AM or PM.",
     amounts.length &&
       "Reported pricing includes " + amounts.map((a) => a.label + " " + money(a.cents)).join(", ") + ".",
   ]
     .filter(Boolean)
     .join(" ");
   function result(kind: ReplyKind, source: ReplyInsight["source"]): ReplyInsight {
-    return { kind, timing, amounts, source, summary: [descriptions[kind], details].filter(Boolean).join(" ") };
+    const detail: ReplyInsight = {
+      kind,
+      timing,
+      amounts,
+      source,
+      summary: [descriptions[kind], details].filter(Boolean).join(" "),
+    };
+    const included = kind === "estimate" ? feeIncluded(text) : undefined;
+    if (included !== undefined) detail.serviceIncluded = included;
+    return detail;
   }
   return { result, options, amounts };
 }
@@ -209,7 +273,10 @@ export async function analyzeReply(body: string): Promise<ReplyInsight> {
         "Select the strongest supported contractor reply intent from options only. Prioritize active delays and arrivals, then a full repair estimate over tentative availability. A service call fee alone is not a full estimate.",
       output_config: { effort: "low", format: zodOutputFormat(selection) },
       messages: [
-        { role: "user", content: JSON.stringify({ options, fees: [...new Set(amounts.map((a) => a.label))] }) },
+        {
+          role: "user",
+          content: JSON.stringify({ options, fees: [...new Set(amounts.map((a) => a.label))] }),
+        },
       ],
     });
     const kind = response.parsed_output?.kind;
@@ -233,82 +300,192 @@ function reviewCost(amounts: ReplyInsight["amounts"], nte: number | null) {
   const limit = money(nte * 100);
   // When the fee and the total are both high, surface the total first.
   const over =
-    amounts.find((a) => a.label === "total" && a.cents > nte * 100) ?? amounts.find((a) => a.cents > nte * 100);
-  if (over) return money(over.cents) + " is over this job's " + limit + " limit. " + review;
+    amounts.find((a) => a.label === "total" && a.cents > nte * 100) ??
+    amounts.find((a) => a.cents > nte * 100);
+  if (over) {
+    const amountOver = money(over.cents - nte * 100);
+    return money(over.cents) + " is over this job's " + limit + " limit by " + amountOver + ". " + review;
+  }
   return review + " No individual amount exceeds " + limit + ".";
 }
 
-export function replyAdvice(info: ReplyInsight, number: number, nte: number | null): Advice {
-  // Keep private cost comparisons and the contractor's original words out of
-  // both outbound drafts. An approval to send never authorizes work or spend.
+type ReplyContext = {
+  receivedAt: string;
+  timeZone: string;
+  now?: Date;
+  trade?: string;
+  // Restricted by the caller to the same job and exact contractor contact,
+  // newest first. No other vendor's pricing should be available here.
+  previous: readonly ReplyInsight[];
+};
+
+const dayOnly = new RegExp("^(" + day.source + ")(?: |$)", "i");
+const oneClock = new RegExp("^" + clock.source + "$", "i");
+
+// Compare wall clock times in the property's zone. Adding 24h to a timestamp
+// can skip a date or repeat a date when daylight saving changes.
+function proposedDay(label: string, time: string | null, ctx?: ReplyContext) {
+  if (!ctx?.timeZone) return null;
+  const offset = /^(day after tomorrow|pasado mañana)/i.test(label)
+    ? 2
+    : /^(tomorrow|mañana)/i.test(label)
+      ? 1
+      : /^(today|tonight|this |hoy|esta )/i.test(label)
+        ? 0
+        : null;
+  if (offset === null) return null;
+  try {
+    const received = new Date(ctx.receivedAt);
+    const now = ctx.now ?? new Date();
+    const calendar = new Intl.DateTimeFormat("en-CA", { timeZone: ctx.timeZone });
+    const date = addDays(calendar.format(received), offset);
+    const today = calendar.format(now);
+    let passed = date < today;
+    if (date === today && time && !ambiguous.test(time)) {
+      const [h, m] = time
+        .replace(/[^\d:]/g, "")
+        .split(":")
+        .map(Number);
+      const hour = /p/i.test(time) ? (h % 12) + 12 : /a/i.test(time) ? h % 12 : h;
+      const localClock = new Intl.DateTimeFormat("en-GB", {
+        timeZone: ctx.timeZone,
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      }).format(now);
+      const [currentHour, minute] = localClock.split(":").map(Number);
+      passed = hour * 60 + (m || 0) <= currentHour * 60 + minute;
+    }
+    const short = new Date(date).toLocaleDateString("en-US", {
+      timeZone: "UTC",
+      month: "short",
+      day: "numeric",
+    });
+    return { short, passed };
+  } catch {
+    return null;
+  }
+}
+
+function visitQuestion(timing: string | null, context?: ReplyContext) {
+  // Re-validate clocks and only generate dates from the local calendar. Never
+  // interpolate an arbitrary message or a saved free-form label into a draft.
+  const match = timing?.match(dayOnly);
+  const rest = timing?.slice(match?.[0].length ?? 0);
+  const time = rest && oneClock.test(rest) ? rest : null;
+  const date = match && proposedDay(match[1], time, context);
+  const generic = "What time could the contractor get in?";
+  if (date?.passed)
+    return {
+      manager: "Did the contractor make it out? If not, when could they get in?",
+      vendor: "That time has passed. Did you make it out, or do we need a new time?",
+    };
+  if (time && ambiguous.test(time))
+    return {
+      manager: generic,
+      vendor:
+        "You mentioned " +
+        time +
+        (date ? " on " + date.short : "") +
+        ". Did you mean AM or PM?" +
+        (match ? "" : " Which day works?"),
+    };
+  if (time && date) {
+    const slot = date.short + " at " + time;
+    return {
+      manager: "The contractor offered " + slot + ". Would that work for you?",
+      vendor: "Thanks! I'll check whether " + slot + " works.",
+    };
+  }
+  if (time && !match) return { manager: generic, vendor: "Which day did you have in mind for " + time + "?" };
+  if (date && !rest) return { manager: generic, vendor: "What arrival window works on " + date.short + "?" };
+  if (match && rest)
+    return {
+      manager: generic,
+      vendor: "Thanks! I'll check that window with the team.",
+    };
+  return { manager: generic, vendor: "What day and arrival window work for you?" };
+}
+
+// A single service-call amount previously quoted by this recipient can be
+// referenced in a question. Never carry a charge past a correction or a repair.
+function serviceFee(info: ReplyInsight, context?: ReplyContext) {
+  if (!context) return null;
+  for (const message of [info, ...context.previous]) {
+    if (["unclear", "completed", "declined"].includes(message.kind)) break;
+    const fees = message.amounts.filter((a) => a.label === "service call");
+    if (fees.length > 1) break;
+    if (fees.length === 1) {
+      const cents = fees[0].cents;
+      if (!Number.isSafeInteger(cents) || cents <= 0 || cents > 999999) break;
+      return money(cents).replace(/\.00$/, "");
+    }
+  }
+  return null;
+}
+
+export function replyAdvice(
+  info: ReplyInsight,
+  number: number,
+  nte: number | null,
+  context?: ReplyContext,
+): Advice {
   const reference = "Work order #" + number + ". ";
-  // A relative date may be stale when an owner opens the draft. Echo only a
-  // validated clock value and ask for the day rather than implying a booking.
-  const proposed = info.timing?.match(/(?:^| )((?:[01]?\d|2[0-3])(?::[0-5]\d)?(?: *[ap]\.?m\.?)?)$/i)?.[1];
-  const singleTime = proposed && !/\d.*(?:-|–|to|and|a|y) *\d/i.test(info.timing ?? "") ? proposed : null;
-  const clarify = singleTime
-    ? "You mentioned " +
-      singleTime +
-      ". Which day" +
-      (ambiguous.test(singleTime) ? ", and is that AM or PM?" : " would that be?")
-    : "Please confirm the proposed day and arrival window, including AM or PM.";
+  const visit = visitQuestion(info.timing, context);
+  const fee = serviceFee(info, context);
+  const charge = fee ? "the " + fee + " service call" : "the service call";
+  const onlyFee = info.amounts.length === 1 && info.amounts[0].label === "service call";
+  const quote =
+    info.serviceIncluded === true
+      ? "Could you break down the parts and labor for me?"
+      : info.serviceIncluded === false
+        ? "Could you send a breakdown of parts and labor with the service call shown separately?"
+        : "Could you break down parts and labor and confirm whether the total includes " + charge + "?";
   const messages: Record<ReplyKind, [string, string, string]> = {
-    available: [
-      "Check the proposed visit",
-      singleTime
-        ? "The contractor mentioned " +
-          singleTime +
-          " for a possible visit. Could that work once the exact day and time are confirmed?"
-        : "The contractor suggested a possible visit. What access windows work for you?",
-      clarify,
-    ],
+    available: ["Check the proposed visit", visit.manager, visit.vendor],
     declined: [
       "Review alternatives",
       "The contractor may be unavailable. How is this affecting operations now?",
-      "Can you confirm whether you need to decline this job or have an alternative time?",
+      "Thanks for letting me know. Is there another time that works, or should we find another contractor?",
     ],
     arriving: [
       "Verify arrival",
-      "The contractor reports being on the way or on site. Have they arrived?",
-      "Please confirm your expected or actual arrival time at the site.",
+      "The contractor is on the way or on site. Have you seen them yet?",
+      "Thanks for the update. Please let me know when you're on site.",
     ],
     delayed: [
       "Verify the delay",
-      "The contractor reports a delay. What is the latest access window that would work for you?",
-      "What is the revised arrival day and time, including AM or PM?",
+      "The contractor is running late. How late can you let them in?",
+      "Thanks for letting me know. When do you expect to arrive?",
     ],
     completed: [
       "Verify the repair",
-      "The contractor reports completion. Can you confirm the issue is resolved or describe what is still wrong?",
-      "Please send the service report, itemized invoice and any warranty details.",
+      context?.trade?.toUpperCase() === "HVAC"
+        ? "The technician reports the repair is complete. Can you confirm the AC is cooling normally now?"
+        : "The technician reports the repair is complete. Can you confirm the issue is resolved?",
+      "Thank you! Please send the service report, itemized invoice and any warranty details.",
     ],
     estimate: [
       "Review the estimate",
-      "The contractor has replied. Is the issue still affecting operations, and when could the site allow access?",
-      (singleTime ? clarify : "What work and timing do you propose?") +
-        " Please itemize the total, including parts, labor and any service call fee.",
+      "We've heard back from the contractor. Is the issue still affecting operations?",
+      onlyFee ? "Thanks! Does " + charge + " go toward the repair?" : "Thanks for the estimate. " + quote,
     ],
     unclear: [
       "Clarify the reply",
-      "What is the current status of the issue? Has a contractor visited?",
-      "Could you clarify the job status, any proposed timing and outstanding work?",
+      "What's the current status? Has a contractor visited?",
+      "Could you clarify what's been done and what's still needed?",
     ],
   };
   const [headline, manager, question] = messages[info.kind] ?? messages.unclear;
   const cost = reviewCost(info.amounts, nte);
   const pricing =
-    cost && !["estimate", "completed", "declined"].includes(info.kind)
-      ? info.amounts.length === 1 && info.amounts[0].label === "service call"
-        ? " What does the fee cover, and is it credited toward repairs?"
-        : " Does the itemized total include any service call fee?"
+    cost && !["estimate", "completed", "declined", "unclear"].includes(info.kind)
+      ? onlyFee
+        ? " Does " + charge + " go toward the repair?"
+        : " Does that total include the service call?"
       : "";
-  // The owner sees a separate list of the original timing and price facts.
-  const next =
-    info.kind === "estimate"
-      ? ""
-      : info.kind === "available" && singleTime && ambiguous.test(singleTime)
-        ? "Confirm the day and AM or PM for the proposed visit."
-        : descriptions[info.kind];
+  const next = info.kind === "estimate" ? "" : descriptions[info.kind];
+  const hold = info.kind === "completed" ? "" : " This does not authorize a visit, work or charges.";
   return {
     facilities: {
       headline,
@@ -318,7 +495,7 @@ export function replyAdvice(info: ReplyInsight, number: number, nte: number | nu
     vendor: {
       headline: cost ? "Check pricing and scope" : headline,
       reason: [next, cost, "Review and approve any reply before sending."].filter(Boolean).join(" "),
-      message: reference + question + pricing + " This message does not authorize a visit, work or charges.",
+      message: reference + question + pricing + hold,
     },
   };
 }

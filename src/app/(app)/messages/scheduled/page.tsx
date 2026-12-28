@@ -1,7 +1,7 @@
 import { automaticVendorSends } from "@/lib/vendor-switch";
 import { eventsEnabled } from "@/lib/events-switch";
 import Link from "next/link";
-import { Card, Empty, Segmented, Tag, secondaryButtonClass } from "@/components/ui";
+import { Card, Empty, Tag, secondaryButtonClass } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
 import { dayLabel } from "@/lib/cleaning";
 import { todayIn, addDays } from "@/lib/dates";
@@ -9,6 +9,7 @@ import { hourLabel, scheduledMessages, type Scheduled } from "@/lib/scheduled";
 import { ScheduledText } from "./scheduled-text";
 import { ScheduledEmail } from "./scheduled-email";
 import { ScheduleFeedback } from "./send-confirmation";
+import { MessageTabs } from "../message-tabs";
 
 export const metadata = { title: "Scheduled messages" };
 export const dynamic = "force-dynamic";
@@ -44,7 +45,7 @@ export default async function ScheduledMessagesPage() {
         </div>
         <Link href="/messages/customize" className={secondaryButtonClass}>Customize messages</Link>
       </div>
-      <Segmented className="mb-4 w-fit" label="Messages" items={[{ href: "/messages", label: "Inbox", current: false }, { href: "/messages/scheduled", label: "Scheduled", current: true, count: list.length }]} />
+      <MessageTabs current="Scheduled" scheduled={list.length} />
 
       <ScheduleFeedback key={org.id}>
         {list.length === 0 ? (

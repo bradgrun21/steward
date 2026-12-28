@@ -14,11 +14,15 @@ function nextStep(j: Job) {
   if (j.blocked) return "Check record";
   if (j.draft)
     return j.draft.state !== "review" ? "Check delivery" : j.stale ? "Review changes" : "Approve or edit";
+  if (j.reply?.recover) return "Check sender";
+  if (j.conversation.verified) return "Review for closure";
+  if (j.conversation.unresolved) return "Still unresolved";
   if (j.reply?.unread && !j.hold) return j.advice.vendor.headline;
   if (j.changed) return "Work order updated";
   if (j.followAt) return j.waiting ? when(j.followAt) : "Follow-up due";
   if (j.hold) return j.input.approvalStatus === "pending" ? "Needs work approval" : "On hold";
-  if (j.reminder && addDays(j.reminder.visit, -j.reminder.days) <= j.input.today) return "Check vendor reminder";
+  if (j.reminder && addDays(j.reminder.visit, -j.reminder.days) <= j.input.today)
+    return "Check vendor reminder";
   if (j.input.dueDate && j.input.dueDate < j.input.today) return "Overdue";
   if (j.input.vendorStatus) return j.advice.vendor.headline;
   return j.advice.facilities.headline;
@@ -65,8 +69,8 @@ function Preview({ job, d, apply, edit }: { job: Job; d: Draft; apply: Apply; ed
             Steward will not retry.
           </p>
           <label className="op-confirm">
-            <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />I checked the
-            delivery status with the provider.
+            <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />I
+            checked the delivery status with the provider.
           </label>
           <button
             className="od-btn"
@@ -80,7 +84,8 @@ function Preview({ job, d, apply, edit }: { job: Job; d: Draft; apply: Apply; ed
         <>
           {job.stale ? (
             <p className="op-warn">
-              This preview expired or the details changed. Review the current work order and prepare a new preview.
+              This preview expired or the details changed. Review the current work order and prepare a new
+              preview.
             </p>
           ) : (
             <>
@@ -89,8 +94,8 @@ function Preview({ job, d, apply, edit }: { job: Job; d: Draft; apply: Apply; ed
                 {d.route.channel === "sms" && " The sent text appears in this client’s Messages."}
               </p>
               <label className="op-confirm">
-                <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />I checked
-                the recipient and approve this exact message.
+                <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />I
+                checked the recipient and approve this exact message.
               </label>
               <button
                 className="od-btn od-primary"
@@ -102,7 +107,7 @@ function Preview({ job, d, apply, edit }: { job: Job; d: Draft; apply: Apply; ed
             </>
           )}
           <div className="op-actions">
-            {!job.stale && (
+            {!job.stale && !job.conversation.verified && !job.reply?.recover && (
               <button className="od-btn" onClick={edit}>
                 Edit preview
               </button>
@@ -122,16 +127,18 @@ function Compose({ job, role, apply }: { job: Job; role: Coordinator; apply: App
   const advice = job.advice[role];
   const vendor = role === "vendor";
   const routes = job.routes.filter((r) => r.role === role && r.configured);
-  const incoming = vendor && job.reply?.unread;
+  const incoming = vendor && job.conversation.hasContext && !job.reply?.verification;
   const originalRoute = routes.find((r) => r.id === job.reply?.routeId);
   const [to, setTo] = useState(
     d?.route.id ?? (incoming ? (originalRoute?.id ?? "") : routes.length === 1 ? routes[0].id : ""),
   );
-  const offerAI = !job.reply?.unread && !d;
+  const offerAI = !job.conversation.hasContext && !d;
   const [subject, setSubject] = useState(
     d?.subject || "Work order #" + job.input.number + " · " + (vendor ? "Service inquiry" : "Quick update"),
   );
-  const [body, setBody] = useState(d?.body ?? advice.message);
+  const suggested = (id: string) =>
+    incoming && id && id !== originalRoute?.id ? job.conversation.alternate : advice.message;
+  const [body, setBody] = useState(d?.body ?? suggested(to));
   const target = routes.find((r) => r.id === to);
   const [tailored, setTailored] = useState(false);
   const [aiError, setAIError] = useState("");
@@ -168,7 +175,14 @@ function Compose({ job, role, apply }: { job: Job; role: Coordinator; apply: App
           {routes.length ? (
             <label>
               {vendor ? "Vendor" : "Reported by"}
-              <select value={to} onChange={(e) => setTo(e.target.value)}>
+              <select
+                value={to}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  if (incoming) setBody(suggested(id));
+                  setTo(id);
+                }}
+              >
                 <option value="">Choose one recipient and channel</option>
                 {routes.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -257,13 +271,21 @@ function Compose({ job, role, apply }: { job: Job; role: Coordinator; apply: App
 
 function Review({ job, apply }: { job: Job; apply: Apply }) {
   const [editing, setEditing] = useState(false);
+  const [again, setAgain] = useState(false);
+  const { contacted, hasContext, verified, unresolved } = job.conversation;
   const [role, setRole] = useState<Coordinator>(
     job.draft?.route.role ??
-      (job.reply?.unread || (job.input.vendorStatus && !job.hold) ? "vendor" : "facilities"),
+      (contacted.vendor && !contacted.facilities
+        ? "facilities"
+        : job.reply?.unread || (job.input.vendorStatus && !job.hold)
+          ? "vendor"
+          : "facilities"),
   );
-  if (job.blocked) return <p role="alert">The private record couldn’t be read. Check this work order manually.</p>;
-  if (job.draft && !editing)
+  if (job.blocked)
+    return <p role="alert">The private record couldn’t be read. Check this work order manually.</p>;
+  if (job.draft && (!editing || verified || job.reply?.recover))
     return <Preview job={job} d={job.draft} apply={apply} edit={() => setEditing(true)} />;
+  if (verified || job.reply?.recover) return null;
   return (
     <section className="op-card">
       {editing ? (
@@ -276,7 +298,14 @@ function Review({ job, apply }: { job: Job; apply: Apply }) {
       ) : (
         <div className="op-roles" aria-label="Coordinator">
           {(["facilities", "vendor"] as const).map((r) => (
-            <button key={r} aria-pressed={role === r} onClick={() => setRole(r)}>
+            <button
+              key={r}
+              aria-pressed={role === r}
+              onClick={() => {
+                setRole(r);
+                setAgain(false);
+              }}
+            >
               <Icon name={r === "facilities" ? "work" : "vendors"} className="size-4" />
               {r === "vendor" ? "Vendor" : "Facilities"}
             </button>
@@ -287,9 +316,81 @@ function Review({ job, apply }: { job: Job; apply: Apply }) {
         .filter((r) => !editing || r === role)
         .map((r) => (
           <div key={r} hidden={role !== r}>
-            <Compose job={job} role={r} apply={apply} />
+            {hasContext && contacted[r] && !unresolved && !again && !editing ? (
+              <div className="op-form">
+                <p>
+                  You already sent a {r === "vendor" ? "contractor" : "facilities"} message after this update.
+                </p>
+                <button className="op-link" onClick={() => setAgain(true)}>
+                  Prepare another message
+                </button>
+              </div>
+            ) : (
+              <Compose job={job} role={r} apply={apply} />
+            )}
           </div>
         ))}
+    </section>
+  );
+}
+
+function Closeout({ job, home }: { job: Job; home: string }) {
+  const c = job.conversation;
+  if (!c.closeout || job.reply?.recover) return null;
+  return (
+    <section className="op-card op-closeout op-form" data-verified={c.verified || undefined}>
+      <div className="od-kicker">Completion review</div>
+      <h2>
+        {c.verified
+          ? "Review for closure"
+          : c.unresolved
+            ? "Issue still unresolved"
+            : "Contractor reported completion"}
+      </h2>
+      <dl>
+        <dt>Contractor</dt>
+        <dd>{c.reported ? "Reported complete" : "Check status"}</dd>
+        <dt>Facilities</dt>
+        <dd>
+          {c.verified
+            ? "Verified"
+            : c.unresolved
+              ? "Unresolved"
+              : c.contacted.facilities
+                ? "Awaiting reply"
+                : "Needs verification"}
+        </dd>
+        {c.fee && (
+          <>
+            <dt>Service call</dt>
+            <dd>{c.fee}</dd>
+          </>
+        )}
+        {c.estimate && (
+          <>
+            <dt>Estimate</dt>
+            <dd>{c.estimate}</dd>
+          </>
+        )}
+        <dt>Invoice</dt>
+        <dd>{job.invoice ? "On file" : "None on file"}</dd>
+        <dt>Work order</dt>
+        <dd>{job.input.status.replaceAll("_", " ")}</dd>
+      </dl>
+      {c.variance && <p className="op-warn">Estimate is {c.variance}. Review the charges separately.</p>}
+      {c.verified && (
+        <>
+          <p>
+            {c.canReview ? "No further reply needed." : "Check the contractor’s status."} Review the charges
+            and close the order when ready.
+          </p>
+          <form action={openOrder.bind(null, job.id)}>
+            <button className="od-btn od-primary">
+              {home === job.orgId ? "Review work order" : "Switch to " + job.org + " & review"}
+            </button>
+          </form>
+        </>
+      )}
     </section>
   );
 }
@@ -352,8 +453,8 @@ function Summary({ job: j, home, resolve }: { job: Job; home: string; resolve: R
       </dl>
       {j.reminder && (
         <p className="op-hint">
-          Manual reminder from {formatDate(addDays(j.reminder.visit, -j.reminder.days))}. Automatic reminders are
-          paused.
+          Manual reminder from {formatDate(addDays(j.reminder.visit, -j.reminder.days))}. Automatic reminders
+          are paused.
         </p>
       )}
       <form action={openOrder.bind(null, j.id)}>
@@ -382,7 +483,7 @@ function Summary({ job: j, home, resolve }: { job: Job; home: string; resolve: R
       </div>
       {j.reply ? (
         <>
-          <ReplyThread job={j} resolve={resolve} />
+          <ReplyThread key={j.reply.id} job={j} resolve={resolve} />
           <details className="op-order-details">
             <summary>Work order details</summary>
             {details}
@@ -396,7 +497,7 @@ function Summary({ job: j, home, resolve }: { job: Job; home: string; resolve: R
 }
 
 function Follow({ job: j, apply }: { job: Job; apply: Apply }) {
-  if (j.draft || j.blocked || j.reply?.unread) return null;
+  if (j.draft || j.blocked || j.reply?.unread || j.conversation.verified || j.reply?.recover) return null;
   return (
     <section className="op-card op-follow">
       <strong>
@@ -423,15 +524,28 @@ function Follow({ job: j, apply }: { job: Job; apply: Apply }) {
   );
 }
 
-export function Queue({ data }: { data: QueueData }) {
+export function Queue({
+  data,
+  initialOrderId,
+  inbox,
+}: {
+  data: QueueData;
+  initialOrderId?: string;
+  inbox?: boolean;
+}) {
   const [view, setView] = useState<"Attention" | "Waiting" | "Activity">("Attention");
   const [org, setOrg] = useState("");
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState(initialOrderId ?? "");
   const [status, setStatus] = useState<Result>({});
   const [busy, start] = useTransition();
   const submitting = useRef(false);
   const router = useRouter();
   const job = data.jobs.find((j) => j.id === selected);
+  const pendingMatch =
+    job &&
+    data.unmatched.some(
+      (m) => m.facilities.some((c) => c.id === job.id) || m.candidates.some((c) => c.id === job.id),
+    );
   const accounts = new Map(data.jobs.map((j) => [j.orgId, j.org]));
   const orders = data.jobs.filter((j) => !accounts.has(org) || j.orgId === org);
   const waiting = orders.filter((j) => j.waiting).sort((a, b) => a.followAt!.localeCompare(b.followAt!));
@@ -484,8 +598,8 @@ export function Queue({ data }: { data: QueueData }) {
     job
       ? submit(() => updateOperation(job.id, job.revision, command), command.mode !== "refine")
       : Promise.resolve({});
-  const resolve: Resolve = (id, action, order) => {
-    void submit(() => resolveReply(id, action, order));
+  const resolve: Resolve = (id, action, order, correction) => {
+    void submit(() => resolveReply(id, action, order, correction));
   };
   return (
     <div className="od op">
@@ -495,22 +609,27 @@ export function Queue({ data }: { data: QueueData }) {
             <button className="op-link" onClick={() => open("")}>
               ← All orders
             </button>
-          ) : (
+          ) : inbox ? null : (
             <Link className="op-link" href="/organization">
               ← Organization
             </Link>
           )}
-          <h1>Steward Operations</h1>
+          <h1>{inbox ? "Approvals" : "Steward Operations"}</h1>
         </div>
-        {!job && (
-          <button className="od-btn" disabled={busy} onClick={() => start(() => router.refresh())}>
-            {busy ? "Updating…" : "Refresh"}
-          </button>
-        )}
+        <button
+          className="od-btn"
+          disabled={busy}
+          onClick={() => {
+            setStatus({});
+            start(() => router.refresh());
+          }}
+        >
+          {busy ? "Updating…" : "Refresh"}
+        </button>
       </header>
       <div className="op-line op-privacy">
         <Icon name="safety" className="size-4" />
-        Private · Every message needs your approval
+        Private · All clients · Every message needs your approval
       </div>
       {status.error ? (
         <p role="alert">{status.error}</p>
@@ -521,10 +640,24 @@ export function Queue({ data }: { data: QueueData }) {
           </p>
         )
       )}
+      {pendingMatch && (
+        <button
+          type="button"
+          className="op-warn op-link"
+          disabled={busy}
+          onClick={() => {
+            setView("Attention");
+            open("");
+          }}
+        >
+          A text may belong to this order. Review the sender and match it first →
+        </button>
+      )}
       {job ? (
         <fieldset disabled={busy} aria-busy={busy} className="op-detail">
           <Summary job={job} home={data.home} resolve={resolve} />
           <div className="op-review">
+            <Closeout job={job} home={data.home} />
             <Review
               job={job}
               key={[job.id, job.revision, job.reply?.id, job.reply?.unread].join(":")}
@@ -578,7 +711,9 @@ export function Queue({ data }: { data: QueueData }) {
                     )}
                   </div>
                 ))}
-                {!data.activity.length && <p className="op-empty">Approvals and follow-ups will appear here.</p>}
+                {!data.activity.length && (
+                  <p className="op-empty">Approvals and follow-ups will appear here.</p>
+                )}
               </div>
             </>
           ) : (
@@ -614,7 +749,7 @@ export function Queue({ data }: { data: QueueData }) {
                 </>
               ) : (
                 <p className="op-hint">
-                  New contractor texts, work changes and due follow-ups return orders to Attention.
+                  New replies, work changes and due follow-ups return orders to Attention.
                 </p>
               )}
               <div className="op-list">
@@ -633,7 +768,8 @@ export function Queue({ data }: { data: QueueData }) {
                       {j.reply?.unread ? (
                         <>
                           <p className="op-new-reply">
-                            New reply · {j.reply.vendor} · {when(j.reply.at)}
+                            {j.reply.verification ? "Facilities" : "New reply"} · {j.reply.vendor} ·{" "}
+                            {when(j.reply.at)}
                           </p>
                           <p className="op-excerpt">{j.reply.body || "Photo message"}</p>
                         </>

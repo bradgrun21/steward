@@ -46,7 +46,7 @@ const fields = {
 // A current assignment itself has no time limit.
 const replyWindow = 21 * 24 * 60 * 60 * 1000;
 
-function references(body: string) {
+export function references(body: string) {
   const numbers = new Set<number>();
   for (const m of body.matchAll(
     /(?:#|\b(?:w[./]?o\.?|work[ -]?order|job)\s*(?:no\.?|number)?\s*[:#-]?)\s*(\d+)/gi,

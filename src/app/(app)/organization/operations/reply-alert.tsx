@@ -9,8 +9,9 @@ export function ReplyAlert() {
   const path = usePathname();
   const [count, setCount] = useState(0);
   const href = "/organization/operations";
+  const reviewing = path === href || path === "/messages/approvals";
   useEffect(() => {
-    if (path === href) return;
+    if (reviewing) return;
     const control = new AbortController();
     async function refresh() {
       if (document.hidden) return;
@@ -30,17 +31,17 @@ export function ReplyAlert() {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [path]);
-  if (!count || path === href) return null;
+  }, [path, reviewing]);
+  if (!count || reviewing) return null;
   return (
     <div role="status" className="no-print bg-emerald-50 text-emerald-950">
       <Link
-        href={href}
+        href="/messages/approvals"
         prefetch={false}
         className="mx-auto flex max-w-4xl items-center justify-center gap-2 px-4 py-3 text-sm font-semibold"
       >
         <Icon name="chat" className="size-4 shrink-0" />
-        {count} contractor {count === 1 ? "text needs" : "texts need"} review
+        {count} work order {count === 1 ? "text needs" : "texts need"} review
         <span aria-hidden>→</span>
       </Link>
     </div>

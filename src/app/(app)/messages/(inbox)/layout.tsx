@@ -2,17 +2,16 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { ThreadList } from "@/components/thread-list";
-import { Segmented, secondaryButtonClass } from "@/components/ui";
-import { scheduledMessages } from "@/lib/scheduled";
+import { secondaryButtonClass } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
 import { prettyPhone, threadList } from "@/lib/inbox";
 import { smsConfigured } from "@/lib/sms";
+import { MessageTabs } from "../message-tabs";
 
 /** Conversations on the left, the open one beside them. On a phone, one at a time. */
 export default async function InboxLayout({ children }: { children: ReactNode }) {
   const { org } = await requireAdmin();
   const threads = await threadList(org.id);
-  const scheduled = (await scheduledMessages(org, false)).length;
   const number = process.env.TWILIO_PHONE_NUMBER?.replace(/\D/g, "");
   return (
     <>
@@ -26,7 +25,7 @@ export default async function InboxLayout({ children }: { children: ReactNode })
           Customize messages
         </Link>
       </div>
-      <Segmented className="mb-3 w-fit" label="Messages" items={[{ href: "/messages", label: "Inbox", current: true }, { href: "/messages/scheduled", label: "Scheduled", current: false, count: scheduled }]} />
+      <MessageTabs current="Inbox" />
       {!smsConfigured() && (
         <p className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           Texting isn&apos;t switched on yet. Nothing can be sent or received until the Twilio settings are added.

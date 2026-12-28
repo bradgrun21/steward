@@ -1,7 +1,7 @@
 import { automaticVendorSends } from "@/lib/vendor-switch";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, asc, desc, eq, inArray, isNotNull, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { addPhotosToJob, removeContact, saveContact } from "@/app/actions/messages";
 import { ActionForm, Submit } from "@/components/action-form";
 import { MarkRead } from "@/components/mark-read";
@@ -14,22 +14,29 @@ import { ACTIVE_STATUSES } from "@/lib/constants";
 import { addDays, formatDate, formatSchedule, todayIn } from "@/lib/dates";
 import { vendorLink } from "@/lib/dispatch";
 import { contacts, prettyPhone } from "@/lib/inbox";
+import { ownerScope } from "@/lib/owner-scope";
 import { visitDate } from "@/lib/reminders";
 
 export const metadata = { title: "Messages" };
 
-const { smsMessages, workOrders, users, vendors } = schema;
+const { smsMessages, workOrders, users, vendors, contractorReplies } = schema;
 
 const small = `${secondaryButtonClass} !px-3 !py-1.5`;
 const heading = "text-xs font-semibold uppercase tracking-wide text-slate-500";
 
 export default async function ThreadPage({ params }: { params: Promise<{ phone: string }> }) {
-  const { org } = await requireAdmin();
+  const session = await requireAdmin();
+  const { org } = session;
   const { phone } = await params;
   if (!/^1\d{10}$/.test(phone)) notFound();
   const db = await getDb();
   const who = (await contacts(org.id)).get(phone);
-  const rows = await db.select().from(smsMessages).where(and(eq(smsMessages.orgId, org.id), eq(smsMessages.phone, phone))).orderBy(asc(smsMessages.createdAt)).limit(500);
+  const rows = (await db
+    .select()
+    .from(smsMessages)
+    .where(and(eq(smsMessages.orgId, org.id), eq(smsMessages.phone, phone)))
+    .orderBy(desc(smsMessages.createdAt), desc(smsMessages.id))
+    .limit(500)).reverse();
   if (!rows.length && !who) notFound();
   const unread = rows.filter((m) => m.direction === "in" && !m.readAt).length;
   const [vendor] = who?.vendorId ? await db.select().from(vendors).where(and(eq(vendors.id, who.vendorId), eq(vendors.orgId, org.id))) : [];
@@ -54,6 +61,30 @@ export default async function ThreadPage({ params }: { params: Promise<{ phone: 
       : [];
   const open = linked.filter((w) => (ACTIVE_STATUSES as readonly string[]).includes(w.status));
   const jobs = [...open, ...linked.filter((w) => !open.includes(w))].slice(0, 6);
+  const owner = await ownerScope(session, db);
+  const replies = contractorReplies;
+  const recentIds = rows.flatMap((m) => m.direction === "in" && m.providerId ? [m.providerId] : []);
+  // A held reply is not part of any client thread until the owner matches it.
+  // Label only the exact text that was recorded as a facilities response.
+  const [held, evidence] = owner ? await Promise.all([
+    db.$count(replies, and(eq(replies.phone, "+" + phone), isNull(replies.workOrderId), isNull(replies.reviewedAt))),
+    recentIds.length
+      ? db.select({ id: replies.providerId, order: replies.workOrderId, status: replies.verification }).from(replies).where(and(
+          eq(replies.orgId, org.id), eq(replies.phone, "+" + phone),
+          isNotNull(replies.verification), inArray(replies.providerId, recentIds),
+        ))
+      : [],
+  ]) : [0, []] as const;
+  const verifications = new Map(evidence.map((e) => [e.id, e]));
+  function resultFor(m?: (typeof rows)[number]) {
+    if (!m?.workOrderId || !m.providerId || m.direction !== "in") return;
+    const record = verifications.get(m.providerId);
+    return record?.order === m.workOrderId ? record.status : undefined;
+  }
+  const lastReply = rows.findLast((m) => m.direction === "in");
+  const reviews = owner ? open.filter((w) => !w.asanaItemId) : [];
+  reviews.sort((a, b) => Number(b.id === lastReply?.workOrderId) - Number(a.id === lastReply?.workOrderId));
+  const reviewFirst = !!held || reviews.length > 0;
   const senderIds = [...new Set(rows.map((m) => m.sentById).filter((x): x is string => !!x))];
   const senders = senderIds.length ? await db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, senderIds)) : [];
   const canText = Boolean(who?.canText) || rows.some((m) => m.direction === "in");
@@ -90,7 +121,7 @@ export default async function ThreadPage({ params }: { params: Promise<{ phone: 
 
   // one-tap starters
   const quick: { label: string; text: string }[] = [];
-  if (canText && vendor) {
+  if (canText && vendor && !reviewFirst && !resultFor(lastReply)) {
     const base = await baseUrl();
     const current = open.find((w) => w.vendorId === vendor.id && w.vendorToken);
     if (current) quick.push({ label: "Send job link", text: `Here is the link for work order #${current.number}: ${vendorLink(base, current.vendorToken!)}` });
@@ -141,19 +172,25 @@ export default async function ThreadPage({ params }: { params: Promise<{ phone: 
             {rows.map((m, i) => {
               const wo = linked.find((w) => w.id === m.workOrderId);
               const out = m.direction === "out";
-              // typed replies never carry a work order; texts Steward writes do, or have no sender
-              const auto = out && (!m.sentById || !!m.workOrderId);
+              const verification = resultFor(m);
+              // Work-order messages include owner-approved drafts. A job link doesn't prove automation.
+              const steward = out && (!m.sentById || !!m.workOrderId);
               const newDay = i === 0 || day(rows[i - 1].createdAt) !== day(m.createdAt);
               const canAdd = !out && wo && m.photos.length > 0 && m.photos.some((p) => !wo.photos.includes(p));
               return (
                 <li key={m.id}>
                   {newDay && <p className="mb-3 text-center text-xs font-medium text-slate-500">{dayLabel(m.createdAt)}</p>}
-                  <div data-msg={m.direction} data-auto={auto || undefined} className={`flex ${out ? "justify-end" : "justify-start"}`}>
+                  <div data-msg={m.direction} data-steward={steward || undefined} className={`flex ${out ? "justify-end" : "justify-start"}`}>
                     <div
                       className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm ${
-                        auto ? "border border-dashed border-emerald-600/60 bg-emerald-50 text-emerald-950" : out ? "bg-brand text-white" : "border border-slate-200 bg-white text-slate-900"
+                        steward ? "border border-emerald-600/40 bg-emerald-50 text-emerald-950" : out ? "bg-brand text-white" : "border border-slate-200 bg-white text-slate-900"
                       }`}
                     >
+                      {verification && (
+                        <p className={`mb-1 text-xs font-semibold ${verification === "verified" ? "text-brand" : "text-amber-900"}`}>
+                          {verification === "verified" ? "Facilities verified completion" : "Facilities reported an unresolved issue"}
+                        </p>
+                      )}
                       {m.body && <p className="whitespace-pre-wrap break-words">{m.body}</p>}
                       {m.photos.length > 0 && (
                         <div className="mt-2 flex flex-wrap gap-2">
@@ -165,8 +202,8 @@ export default async function ThreadPage({ params }: { params: Promise<{ phone: 
                           ))}
                         </div>
                       )}
-                      <p className={`mt-1 text-xs ${auto ? "text-emerald-900/80" : out ? "text-white/85" : "text-slate-500"}`}>
-                        {auto ? "Sent automatically · " : out ? `${senders.find((s) => s.id === m.sentById)?.name ?? "Staff"} · ` : ""}
+                      <p className={`mt-1 text-xs ${steward ? "text-emerald-900/80" : out ? "text-white/85" : "text-slate-500"}`}>
+                        {steward ? "Steward · " : out ? `${senders.find((s) => s.id === m.sentById)?.name ?? "Staff"} · ` : ""}
                         {time(m.createdAt)}
                         {out && !m.failed && " · Sent"}
                         {wo && (
@@ -198,7 +235,33 @@ export default async function ThreadPage({ params }: { params: Promise<{ phone: 
           <ScrollToEnd count={rows.length} />
         </div>
 
-        {canText ? (
+        {reviewFirst && (
+          <div className="max-h-48 shrink-0 overflow-y-auto border-t border-slate-200 p-3">
+            {!!held && (
+              <Link href="/messages/approvals" prefetch={false} className="block rounded-lg bg-amber-50 px-3 py-2.5 text-sm font-semibold text-amber-900">
+                {held === 1 ? "One text needs" : `${held} texts need`} a match · Review privately →
+              </Link>
+            )}
+            {reviews.map((work) => (
+              <Link
+                key={work.id}
+                href={`/messages/approvals?order=${work.id}`}
+                prefetch={false}
+                className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm hover:bg-slate-50"
+              >
+                <strong className="shrink-0 text-brand">Review #{work.number}</strong>
+                <span className="truncate text-slate-700">{work.title}</span>
+                <span aria-hidden className="ml-auto text-brand">→</span>
+              </Link>
+            ))}
+          </div>
+        )}
+        {canText && reviewFirst ? (
+          <details className="border-t border-slate-200">
+            <summary className="px-4 py-3 text-sm font-medium text-slate-700">Write a manual text</summary>
+            <ReplyBox phone={phone} name={first} quick={quick} />
+          </details>
+        ) : canText ? (
           <ReplyBox phone={phone} name={first} quick={quick} />
         ) : (
           <p className="border-t border-slate-200 bg-slate-100 px-4 py-3 text-sm text-slate-600">{name} hasn&apos;t agreed to get texts, so you can&apos;t text them from here.</p>

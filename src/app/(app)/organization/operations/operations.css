@@ -539,3 +539,29 @@
     text-align: right;
   }
 }
+
+.op-closeout[data-verified] {
+  background: #f1faf5;
+  border-color: #bcdfcd;
+}
+.op-closeout dl {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  align-items: baseline;
+  gap: 0.6rem;
+}
+.op-closeout dd {
+  text-align: right;
+  text-transform: capitalize;
+  font-weight: 600;
+}
+.op .op-closeout h2 {
+  font-size: 1.17rem;
+}
+.op-closeout .od-btn {
+  width: 100%;
+}
+.op .op-match .op-warn input {
+  margin-top: .5rem;
+  width: 100%;
+  font-size: 1rem;
+}

@@ -62,6 +62,9 @@ export async function readOrders(db: DB, id?: string) {
       due: w.dueDate,
       scheduledFor: w.scheduledFor,
       nte: w.nte,
+      invoice: sql<boolean>`(${w.invoiceAmount} is not null or ${w.invoiceCents} is not null or exists (
+        select 1 from ${schema.documents} where ${schema.documents.workOrderId} = ${w.id}
+          and ${schema.documents.orgId} = ${w.orgId} and ${schema.documents.kind} = 'invoice'))`,
       createdAt: w.createdAt,
       reminderDays: w.reminderDays,
       reminderSentAt: w.reminderSentAt,
@@ -311,6 +314,10 @@ export async function readOrders(db: DB, id?: string) {
         orgId: o.orgId,
         org: o.org,
         stamp,
+        timeZone: o.tz,
+        invoice: o.invoice,
+        vendorId: o.vendorId,
+        dispatchedAt: o.dispatchedAt?.toISOString() ?? null,
         input,
         routes,
         advice: advise(input),

@@ -7,12 +7,22 @@ import { ownerScope } from "./owner-scope";
 import { ACTIVE_STATUSES } from "./constants";
 import { toE164 } from "./sms";
 import { readPhoto, removeStored, savePhotoBuffer } from "./uploads";
-import { replyMatch, type ReplyCandidate } from "./reply-match";
-import { analyzeReply, localInsight, type ReplyInsight } from "./reply-insight";
+import { references, replyMatch, type ReplyCandidate } from "./reply-match";
+import { facilitiesMatch, type FacilityCandidate } from "./facilities-match";
+import { analyzeReply, localInsight, verificationIntent, type ReplyInsight } from "./reply-insight";
 import type { Route } from "./ops-data";
 
-const { contractorReplies: r, smsMessages: s, workOrders: w, workOrderEvents, jobTechs, vendorContacts } = schema;
+const {
+  contractorReplies: r,
+  smsMessages: s,
+  workOrders: w,
+  workOrderEvents,
+  jobTechs,
+  vendorContacts,
+} = schema;
 type Reply = typeof r.$inferSelect;
+export type Verification = NonNullable<Reply["verification"]>;
+export type ResolutionAction = "review" | "attach" | "facilities" | "dismiss";
 export type PendingReply = {
   id: string;
   body: string;
@@ -20,6 +30,9 @@ export type PendingReply = {
   at: string;
   reason: string;
   candidates: ReplyCandidate[];
+  facilities: FacilityCandidate[];
+  verification: Verification | null;
+  reference: number | null;
   photoCount: number;
 };
 export type MatchedReply = {
@@ -28,7 +41,9 @@ export type MatchedReply = {
   phone: string;
   at: string;
   vendor: string;
-  vendorId: string;
+  vendorId: string | null;
+  verification: Verification | null;
+  recover: Verification | null;
   techId: string | null;
   insight: ReplyInsight;
   routeId: string | null;
@@ -64,6 +79,132 @@ function uniqueJobs(candidates: ReplyCandidate[]) {
 function same(a: Reply["candidates"][number], b: ReplyCandidate) {
   return a.id === b.id && a.orgId === b.orgId && a.vendorId === b.vendorId && a.techId === b.techId;
 }
+
+function singleReference(body: string) {
+  const refs = references(body);
+  return refs?.size === 1 ? [...refs][0] : null;
+}
+
+function allowedFacility(row: Reply, c: FacilityCandidate) {
+  // Legacy rows can be matched against requests actually sent before receipt.
+  return (
+    row.facilityCandidates === null ||
+    row.facilityCandidates.some((a) => a.id === c.id && a.orgId === c.orgId && a.userId === c.userId)
+  );
+}
+
+async function facilityOptions(db: DB, row: Reply) {
+  if (row.verification || !verificationIntent(row.body) || row.facilityCandidates?.length === 0) return [];
+  const current = await facilitiesMatch(db, row.phone, row.body, row.receivedAt);
+  return current.candidates.filter((c) => allowedFacility(row, c));
+}
+
+async function copyPhotos(row: Reply, orgId: string) {
+  const photos: string[] = [];
+  for (const name of row.photos) {
+    const file = await readPhoto(row.id, name);
+    const copied = file && (await savePhotoBuffer(orgId, file.data));
+    if (!copied) throw new Error("Could not attach a work order photo");
+    photos.push(copied);
+  }
+  return photos;
+}
+
+/** A verification is a reported result, never permission to close, book or bill.
+ * Shared phones always require the owner to confirm the role and order. */
+async function attachFacility(db: DB, row: Reply, target: FacilityCandidate, ownerId: string | null) {
+  const verification = verificationIntent(row.body);
+  const { id: workOrderId, orgId, userId } = target;
+  if (!verification || row.verification || !allowedFacility(row, target)) return false;
+  const [job] = await db
+    .select({ id: w.id })
+    .from(w)
+    .where(
+      and(
+        eq(w.id, workOrderId),
+        eq(w.orgId, orgId),
+        isNull(w.asanaItemId),
+        inArray(w.status, ACTIVE_STATUSES),
+      ),
+    )
+    .for("update");
+  if (!job) return false;
+  const fresh = await facilitiesMatch(db, row.phone, row.body, row.receivedAt);
+  const valid = (c: FacilityCandidate) => c.id === workOrderId && c.orgId === orgId && c.userId === userId;
+  if (!(ownerId ? fresh.candidates.some(valid) : fresh.match && valid(fresh.match))) return false;
+  const correcting = row.workOrderId !== null;
+  let photos = row.photos;
+  if (correcting) {
+    // Owner review of an earlier verification previously logged as a vendor reply.
+    if (!ownerId || row.orgId !== orgId || row.workOrderId !== workOrderId || row.facilityCandidates !== null)
+      return false;
+    const [updated] = await db
+      .update(s)
+      .set({ userId, vendorId: null })
+      .where(
+        and(
+          eq(s.providerId, row.providerId),
+          eq(s.orgId, orgId),
+          eq(s.workOrderId, workOrderId),
+          eq(s.phone, row.phone.slice(1)),
+          eq(s.direction, "in"),
+        ),
+      )
+      .returning({ id: s.id });
+    if (!updated) return false;
+  } else {
+    photos = await copyPhotos(row, orgId);
+    const [saved] = await db
+      .insert(s)
+      .values({
+        orgId,
+        userId,
+        workOrderId,
+        phone: row.phone.slice(1),
+        direction: "in",
+        body: row.body,
+        providerId: row.providerId,
+        createdAt: row.receivedAt,
+        photos,
+      })
+      .onConflictDoNothing()
+      .returning({ id: s.id });
+    if (!saved) throw new Error("Duplicate verification");
+  }
+  const status =
+    verification === "verified" ? "Facilities verified completion" : "Facilities reports an unresolved issue";
+  await db.insert(workOrderEvents).values({
+    orgId,
+    workOrderId,
+    userId,
+    type: "comment",
+    body:
+      (correcting ? "Sender corrected by owner. " : "") +
+      status +
+      " · " +
+      target.name +
+      "\n" +
+      row.body.slice(0, 1000),
+  });
+  await db
+    .update(r)
+    .set({
+      orgId,
+      workOrderId,
+      vendorId: null,
+      techId: null,
+      sender: target.name,
+      verification,
+      photos,
+      candidates: [],
+      facilityCandidates: [],
+      reason: "",
+      resolvedBy: ownerId,
+      reviewedAt: null,
+    })
+    .where(eq(r.id, row.id));
+  return true;
+}
 async function clearStage(id: string, names: string[]) {
   for (const name of names) await removeStored(id, name);
 }
@@ -76,7 +217,12 @@ async function attach(db: DB, row: Reply, target: ReplyCandidate, ownerId: strin
     .select({ id: w.id, photos: w.photos })
     .from(w)
     .where(
-      and(eq(w.id, workOrderId), eq(w.orgId, orgId), isNull(w.asanaItemId), inArray(w.status, ACTIVE_STATUSES)),
+      and(
+        eq(w.id, workOrderId),
+        eq(w.orgId, orgId),
+        isNull(w.asanaItemId),
+        inArray(w.status, ACTIVE_STATUSES),
+      ),
     )
     .for("update");
   if (!job) return false;
@@ -97,13 +243,7 @@ async function attach(db: DB, row: Reply, target: ReplyCandidate, ownerId: strin
     sender = tech.name + " · " + sender;
   }
   // Unmatched MMS files stay outside client upload directories until resolution.
-  const photos: string[] = [];
-  for (const name of row.photos) {
-    const file = await readPhoto(row.id, name);
-    const copied = file && (await savePhotoBuffer(orgId, file.data));
-    if (!copied) throw new Error("Could not attach a contractor photo");
-    photos.push(copied);
-  }
+  const photos = await copyPhotos(row, orgId);
   const [saved] = await db
     .insert(s)
     .values({
@@ -133,18 +273,36 @@ async function attach(db: DB, row: Reply, target: ReplyCandidate, ownerId: strin
     ...row.insight.amounts.map((a) => a.label + " $" + (a.cents / 100).toFixed(2)),
   ].filter(Boolean);
   const note = facts.length ? "\nReported details to verify · " + facts.join(" · ") : "";
-  await db
-    .insert(workOrderEvents)
-    .values({
-      orgId,
-      workOrderId,
-      type: "vendor",
-      body:
-        sender + " texted" + media + ": " + row.body.slice(0, 1000) + (row.body.length > 1000 ? "…" : "") + note,
-    });
+  await db.insert(workOrderEvents).values({
+    orgId,
+    workOrderId,
+    type: "vendor",
+    body:
+      sender +
+      " texted" +
+      media +
+      ": " +
+      row.body.slice(0, 1000) +
+      (row.body.length > 1000 ? "…" : "") +
+      note +
+      (singleReference(row.body) && singleReference(row.body) !== target.number
+        ? "\nOwner confirmed the corrected order #" + target.number + "."
+        : ""),
+  });
   await db
     .update(r)
-    .set({ workOrderId, orgId, vendorId, techId, sender, photos, candidates: [], reason: "", resolvedBy: ownerId })
+    .set({
+      workOrderId,
+      orgId,
+      vendorId,
+      techId,
+      sender,
+      photos,
+      candidates: [],
+      facilityCandidates: [],
+      reason: "",
+      resolvedBy: ownerId,
+    })
     .where(eq(r.id, row.id));
   return true;
 }
@@ -155,6 +313,7 @@ export async function receiveContractor(
     phone: string;
     body: string;
     providerId: string | null;
+    allowFacility?: boolean;
     loadPhotos: (folder: string) => Promise<string[]>;
   },
   defer?: Defer,
@@ -172,7 +331,27 @@ export async function receiveContractor(
       .returning();
     if (!row) return "duplicate";
     const resolution = await replyMatch(tx, phone, body);
-    if (providerId && resolution.match && (await attach(tx, row, resolution.match, null))) return "attached";
+    const facility = verificationIntent(body) ? await facilitiesMatch(tx, phone, body, row.receivedAt) : null;
+    const facilityCandidates = (facility?.candidates ?? []).map(({ id, orgId, userId }) => ({
+      id,
+      orgId,
+      userId,
+    }));
+    if (
+      providerId &&
+      input.allowFacility &&
+      facility?.match &&
+      !resolution.candidates.length &&
+      (await attachFacility(tx, row, facility.match, null))
+    )
+      return "attached";
+    if (
+      providerId &&
+      !facilityCandidates.length &&
+      resolution.match &&
+      (await attach(tx, row, resolution.match, null))
+    )
+      return "attached";
     const candidates = uniqueJobs(resolution.candidates).map(({ id, orgId, vendorId, techId }) => ({
       id,
       orgId,
@@ -182,16 +361,22 @@ export async function receiveContractor(
     await tx
       .update(r)
       .set({
+        facilityCandidates,
         reason: !providerId
           ? "Missing message identifier. Verify this text."
-          : resolution.reason || "Check this work order.",
+          : facilityCandidates.length && !input.allowFacility
+            ? "This phone may represent the contractor or facilities. Confirm who replied."
+            : input.allowFacility && facility
+              ? facility.reason
+              : resolution.reason || "Check this work order.",
         candidates,
       })
       .where(eq(r.id, row.id));
     return "review";
   });
   if (outcome !== "review") await clearStage(id, photos);
-  if (outcome === "duplicate" || !body || !process.env.ANTHROPIC_API_KEY?.trim()) return;
+  if (outcome === "duplicate" || !body || verificationIntent(body) || !process.env.ANTHROPIC_API_KEY?.trim())
+    return;
   // The signed callback already committed the original, extracted facts and local
   // draft inputs. Optional AI can improve classification, never change routing.
   const enrich = async () => {
@@ -220,15 +405,21 @@ export async function pendingReplies(db: DB): Promise<PendingReply[]> {
   const pending: PendingReply[] = [];
   for (const row of rows) {
     const current = await replyMatch(db, row.phone, row.body);
-    const candidates = uniqueJobs(current.candidates).filter(
-      (c) => !row.candidates.length || row.candidates.some((v) => same(v, c)),
-    );
+    const reference = singleReference(row.body);
+    const options = uniqueJobs(current.candidates).filter((c) => row.candidates.some((v) => same(v, c)));
+    const candidates = options.some((c) => c.number === reference)
+      ? options.filter((c) => c.number === reference)
+      : options;
+    const facilities = (await facilityOptions(db, row)).filter((c) => !reference || c.number === reference);
     pending.push({
       id: row.id,
       phone: row.phone,
       body: row.body,
       at: row.receivedAt.toISOString(),
       reason: row.reason,
+      verification: verificationIntent(row.body),
+      facilities,
+      reference,
       candidates,
       photoCount: row.photos.length,
     });
@@ -247,17 +438,29 @@ export async function matchedReplies(db: DB, orders: { id: string; orgId: string
     .orderBy(desc(r.receivedAt), desc(r.id));
   for (const row of rows) {
     const job = row.workOrderId && jobs.get(row.workOrderId);
-    if (!job || job.orgId !== row.orgId || !row.vendorId) continue;
+    if (!job || job.orgId !== row.orgId || (!row.vendorId && !row.verification)) continue;
     const list = grouped.get(job.id) ?? [];
     const route = job.routes.find(
       (t) =>
         t.configured &&
-        t.role === "vendor" &&
+        t.role === (row.verification ? "facilities" : "vendor") &&
         t.vendorId === row.vendorId &&
         t.channel === "sms" &&
         t.recipient === row.phone,
     );
     list.push({
+      verification: row.verification,
+      recover:
+        !list.length &&
+        row.facilityCandidates === null &&
+        (await facilityOptions(db, row)).some(
+          (c) =>
+            c.id === row.workOrderId &&
+            c.orgId === row.orgId &&
+            (!singleReference(row.body) || c.number === singleReference(row.body)),
+        )
+          ? verificationIntent(row.body)
+          : null,
       id: row.id,
       phone: row.phone,
       body: row.body,
@@ -295,14 +498,15 @@ export async function resolveContractor(
   db: DB,
   session: Session | null,
   id: string,
-  action: "attach" | "dismiss" | "review",
+  action: ResolutionAction,
   jobId?: string,
+  correction?: string,
 ): Promise<{ error: string; notice?: never } | { notice: string; error?: never }> {
   const scope = await ownerScope(session, db);
   if (!scope) return { error: "Access unavailable." };
   if (
     !z.uuid().safeParse(id).success ||
-    !["attach", "dismiss", "review"].includes(action) ||
+    !["attach", "facilities", "dismiss", "review"].includes(action) ||
     (action !== "dismiss" && !z.uuid().safeParse(jobId).success)
   )
     return stale;
@@ -310,9 +514,28 @@ export async function resolveContractor(
     const [row] = await tx
       .select()
       .from(r)
-      .where(and(eq(r.id, id), isNull(r.reviewedAt)))
+      .where(
+        and(
+          eq(r.id, id),
+          action === "facilities" ? or(isNull(r.reviewedAt), isNotNull(r.workOrderId)) : isNull(r.reviewedAt),
+        ),
+      )
       .for("update");
     if (!row) return null;
+    if (action === "facilities") {
+      const target = (await facilityOptions(tx, row)).find((c) => c.id === jobId);
+      const reference = singleReference(row.body);
+      if (
+        !target ||
+        (reference && target.number !== reference) ||
+        !(await attachFacility(tx, row, target, scope.ownerId))
+      )
+        return null;
+      return {
+        notice: "Facilities response recorded on #" + target.number + ". Review the result before closing.",
+        photos: row.workOrderId ? [] : row.photos,
+      };
+    }
     if (action === "review") {
       if (!row.orgId || row.workOrderId !== jobId || !jobId) return null;
       const replies = await tx
@@ -341,14 +564,21 @@ export async function resolveContractor(
       return { notice: "Dismissed. No work order changed.", photos: row.photos };
     }
     const current = await replyMatch(tx, row.phone, row.body);
-    const target = uniqueJobs(current.candidates).find((v) => v.id === jobId);
+    const eligible = uniqueJobs(current.candidates).filter((c) => row.candidates.some((v) => same(v, c)));
+    const target = eligible.find((v) => v.id === jobId);
+    const reference = singleReference(row.body);
     if (
       !target ||
-      (row.candidates.length && !row.candidates.some((v) => same(v, target))) ||
+      (reference &&
+        reference !== target.number &&
+        (eligible.some((c) => c.number === reference) || correction !== String(target.number))) ||
       !(await attach(tx, row, target, scope.ownerId))
     )
       return null;
-    return { notice: "Text attached to #" + target.number + ". Review the suggested reply.", photos: row.photos };
+    return {
+      notice: "Text attached to #" + target.number + ". Review the suggested reply.",
+      photos: row.photos,
+    };
   });
   if (!result) return stale;
   await clearStage(id, result.photos);

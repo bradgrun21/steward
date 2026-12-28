@@ -1516,6 +1516,9 @@ export const contractorReplies = pgTable("contractor_replies", {
   sender: text("sender").notNull().default(""),
   reason: text("reason").notNull().default(""),
   candidates: jsonb("candidates").$type<{id:string;orgId:string;vendorId:string;techId:string|null}[]>().notNull().default([]),
+  // NULL is reserved for pre-upgrade messages, [] means no eligible requester.
+  facilityCandidates: jsonb("facility_candidates").$type<{id:string;orgId:string;userId:string|null}[]>(),
+  verification: text("verification", {enum: ["verified", "unresolved"]}),
   insight: jsonb("insight").$type<import("../lib/reply-insight").ReplyInsight>().notNull(),
   receivedAt: timestamp("received_at", {withTimezone:true}).notNull().default(sql`clock_timestamp()`),
   reviewedAt: timestamp("reviewed_at", {withTimezone:true}),

@@ -10,7 +10,7 @@ import { tradesFor } from "@/lib/constants";
 import { dispatchWorkOrder } from "@/lib/dispatch";
 import { int, optional, str, type ActionState, stillOn } from "@/lib/form";
 import { sendEmail } from "@/lib/notify";
-import { sendSms, WELCOME_SMS } from "@/lib/sms";
+import { saveVendorRecord } from "@/lib/vendor-welcome";
 import { locationOptions } from "@/lib/queries";
 import { ensureListToken, loadVisit, visitLink } from "@/lib/visit";
 
@@ -19,7 +19,7 @@ const { vendors, workOrders, workOrderEvents } = schema;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export async function saveVendor(id: string | null, _prev: ActionState, fd: FormData): Promise<ActionState> {
-  const { org } = await requireTab("vendors");
+  const { org, user } = await requireTab("vendors");
   const name = str(fd, "name", 200);
   if (!name) return { error: "Enter the vendor's name." };
   const email = str(fd, "email", 200).toLowerCase();
@@ -41,25 +41,9 @@ export async function saveVendor(id: string | null, _prev: ActionState, fd: Form
     preferred: fd.get("preferred") === "on",
     active: stillOn(fd, "active"),
   };
-  const agreed = fd.get("smsConsent") === "on";
-  if (agreed && (values.phone ?? "").replace(/\D/g, "").length < 10)
-    return { error: "Enter the vendor's phone number with area code, or untick the text message box." };
-  const db = await getDb();
-  if (id) {
-    // keep the date they first agreed; clear it when the box is unticked
-    const [before] = await db.select({ at: vendors.smsConsentAt }).from(vendors).where(and(eq(vendors.id, id), eq(vendors.orgId, org.id)));
-    const updated = await db
-      .update(vendors)
-      .set({ ...values, smsConsentAt: agreed ? (before?.at ?? new Date()) : null })
-      .where(and(eq(vendors.id, id), eq(vendors.orgId, org.id)))
-      .returning({ id: vendors.id });
-    if (!updated.length) return { error: "That vendor no longer exists." };
-    if (agreed && !before?.at) await sendSms(values.phone, WELCOME_SMS, { orgId: org.id, vendorId: id });
-  } else {
-    const [made] = await db.insert(vendors).values({ ...values, orgId: org.id, smsConsentAt: agreed ? new Date() : null }).returning({ id: vendors.id });
-    if (agreed) await sendSms(values.phone, WELCOME_SMS, { orgId: org.id, vendorId: made.id });
-  }
-  revalidatePath("/", "layout");
+  const result = await saveVendorRecord(await getDb(), org.id, user.id, id, values, fd);
+  if (result.saved) revalidatePath("/", "layout");
+  if (result.error) return { error: result.error };
   redirect("/vendors");
 }
 

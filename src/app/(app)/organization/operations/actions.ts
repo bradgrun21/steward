@@ -5,14 +5,19 @@ import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { getSession, createSession } from "@/lib/auth";
-import { resolveContractor } from "@/lib/contractor-replies";
+import { resolveContractor, type ResolutionAction } from "@/lib/contractor-replies";
 import { ownerScope } from "@/lib/owner-scope";
 import { operate, type Operation } from "@/lib/owner-operations";
 import { readOrders } from "@/lib/ops-data";
 
+function refreshConversations() {
+  revalidatePath("/organization/operations");
+  revalidatePath("/messages", "layout");
+}
+
 export async function updateOperation(id: string, revision: number, command: Operation) {
   const result = await operate(await getDb(), await getSession(), id, revision, command);
-  if (command?.mode !== "refine") revalidatePath("/organization/operations");
+  if (command?.mode !== "refine") refreshConversations();
   return result;
 }
 
@@ -26,8 +31,20 @@ export async function openOrder(id: string) {
   redirect("/work-orders/" + job.id);
 }
 
-export async function resolveReply(id: string, action: "attach" | "dismiss" | "review", workOrderId?: string) {
-  const result = await resolveContractor(await getDb(), await getSession(), id, action, workOrderId);
-  revalidatePath("/organization/operations");
+export async function resolveReply(
+  id: string,
+  action: ResolutionAction,
+  workOrderId?: string,
+  correction?: string,
+) {
+  const result = await resolveContractor(
+    await getDb(),
+    await getSession(),
+    id,
+    action,
+    workOrderId,
+    correction,
+  );
+  refreshConversations();
   return result;
 }
