@@ -5,7 +5,9 @@ import { and, desc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { addPhotosToJob, removeContact, saveContact } from "@/app/actions/messages";
 import { ActionForm, Submit } from "@/components/action-form";
 import { MarkRead } from "@/components/mark-read";
-import { ReplyBox, ScrollToEnd } from "@/components/reply-box";
+import { ReplyBox } from "@/components/reply-box";
+import { Icon } from "@/components/icon";
+import { MessageHistory, ThreadDetails } from "./thread-view";
 import { StatusBadge, inputClass, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
 import { requireAdmin } from "@/lib/auth";
@@ -139,36 +141,29 @@ export default async function ThreadPage({ params }: { params: Promise<{ phone: 
   const time = (d: Date) => d.toLocaleTimeString("en-US", { timeZone: org.timezone, hour: "numeric", minute: "2-digit" });
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-col xl:grid xl:grid-cols-[minmax(0,1fr)_17rem]" data-conversation>
+    <div key={phone} className="min-h-0 min-w-0" data-conversation>
       <MarkRead phone={phone} count={unread} />
-      <div className="flex min-h-0 min-w-0 flex-col lg:h-full">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3">
-          <div className="min-w-0">
-            <Link href="/messages" className="text-sm font-medium text-brand lg:hidden">
-              ← All messages
-            </Link>
-            <h2 className="truncate text-lg font-bold text-slate-900">
-              {name}
-              {vendor?.contactName ? ` · ${vendor.contactName}` : ""}
-            </h2>
-            <p className="truncate text-sm text-slate-600">
-              {[prettyPhone(phone), vendor ? vendor.trades.slice(0, 2).join(", ") || "Vendor" : (who?.kind ?? "Unknown number"), vendor?.preferred ? "preferred vendor" : null].filter(Boolean).join(" · ")}
-            </p>
-          </div>
-          <div className="flex gap-2">
-            <a href={`tel:+${phone}`} className={small}>
-              Call
-            </a>
-            {vendor && (
-              <Link href={`/vendors/${vendor.id}`} className={small}>
-                Open vendor
-              </Link>
-            )}
-          </div>
+      <div className="col-start-1 row-start-1 flex min-w-0 items-center gap-2 border-b border-slate-200 px-2 py-2 lg:px-4">
+        <Link href="/messages" aria-label="All messages" className="grid size-11 shrink-0 place-items-center rounded-full bg-brand-soft text-brand lg:hidden">
+          <Icon name="down" className="size-6 rotate-90" />
+        </Link>
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate font-bold text-slate-900">
+            {name}
+            {vendor?.contactName ? ` · ${vendor.contactName}` : ""}
+          </h2>
+          <p className="truncate text-xs text-slate-600 sm:text-sm">
+            {[prettyPhone(phone), vendor ? vendor.trades.slice(0, 2).join(", ") || "Vendor" : (who?.kind ?? "Unknown number"), vendor?.preferred ? "preferred vendor" : null].filter(Boolean).join(" · ")}
+          </p>
         </div>
-
-        <div className="min-h-0 flex-1 bg-slate-50 px-4 py-4 lg:overflow-y-auto" data-messages>
-          <ol className="space-y-3">
+        <a href={`tel:+${phone}`} className={`${small} min-h-10`}>Call</a>
+        {vendor && (
+          <Link href={`/vendors/${vendor.id}`} className={`${small} max-xl:hidden`}>Open vendor</Link>
+        )}
+      </div>
+      <div data-chat className="flex min-h-0 min-w-0 flex-col">
+        <MessageHistory latestId={rows.at(-1)?.id}>
+          <ol className="space-y-2">
             {rows.map((m, i) => {
               const wo = linked.find((w) => w.id === m.workOrderId);
               const out = m.direction === "out";
@@ -182,7 +177,7 @@ export default async function ThreadPage({ params }: { params: Promise<{ phone: 
                   {newDay && <p className="mb-3 text-center text-xs font-medium text-slate-500">{dayLabel(m.createdAt)}</p>}
                   <div data-msg={m.direction} data-steward={steward || undefined} className={`flex ${out ? "justify-end" : "justify-start"}`}>
                     <div
-                      className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm ${
+                      className={`min-w-0 max-w-[86%] rounded-2xl px-3 py-2 text-sm sm:max-w-[80%] ${
                         steward ? "border border-emerald-600/40 bg-emerald-50 text-emerald-950" : out ? "bg-brand text-white" : "border border-slate-200 bg-white text-slate-900"
                       }`}
                     >
@@ -232,13 +227,12 @@ export default async function ThreadPage({ params }: { params: Promise<{ phone: 
             })}
           </ol>
           {rows.length === 0 && <p className="py-8 text-center text-sm text-slate-500">No messages with {name} yet.</p>}
-          <ScrollToEnd count={rows.length} />
-        </div>
+        </MessageHistory>
 
         {reviewFirst && (
-          <div className="max-h-48 shrink-0 overflow-y-auto border-t border-slate-200 p-3">
+          <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-slate-200 px-2 py-1">
             {!!held && (
-              <Link href="/messages/approvals" prefetch={false} className="block rounded-lg bg-amber-50 px-3 py-2.5 text-sm font-semibold text-amber-900">
+              <Link href="/messages/approvals" prefetch={false} className="shrink-0 rounded-lg bg-amber-50 px-3 py-2.5 text-sm font-semibold text-amber-900">
                 {held === 1 ? "One text needs" : `${held} texts need`} a match · Review privately →
               </Link>
             )}
@@ -247,7 +241,7 @@ export default async function ThreadPage({ params }: { params: Promise<{ phone: 
                 key={work.id}
                 href={`/messages/approvals?order=${work.id}`}
                 prefetch={false}
-                className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm hover:bg-slate-50"
+                className="flex min-h-11 max-w-full shrink-0 items-center gap-2 rounded-lg bg-brand-soft px-3 text-sm hover:bg-emerald-100"
               >
                 <strong className="shrink-0 text-brand">Review #{work.number}</strong>
                 <span className="truncate text-slate-700">{work.title}</span>
@@ -257,8 +251,8 @@ export default async function ThreadPage({ params }: { params: Promise<{ phone: 
           </div>
         )}
         {canText && reviewFirst ? (
-          <details className="border-t border-slate-200">
-            <summary className="px-4 py-3 text-sm font-medium text-slate-700">Write a manual text</summary>
+          <details className="max-h-[50%] shrink-0 overflow-y-auto border-t border-slate-200">
+            <summary className="px-4 py-2.5 text-sm font-medium text-slate-700">Write a manual text</summary>
             <ReplyBox phone={phone} name={first} quick={quick} />
           </details>
         ) : canText ? (
@@ -268,7 +262,11 @@ export default async function ThreadPage({ params }: { params: Promise<{ phone: 
         )}
       </div>
 
-      <aside className="min-h-0 space-y-5 border-t border-slate-200 p-4 lg:hidden xl:block xl:overflow-y-auto xl:border-l xl:border-t-0" data-side>
+      <ThreadDetails>
+        <div className="space-y-2 xl:hidden">
+          <h3 className="font-semibold">{name}{vendor?.contactName ? ` · ${vendor.contactName}` : ""}</h3>
+          {vendor && <Link href={`/vendors/${vendor.id}`} className={small}>Open vendor</Link>}
+        </div>
         <section>
           <h3 className={heading}>Linked jobs</h3>
           <div className="mt-2 space-y-2">
@@ -357,7 +355,7 @@ export default async function ThreadPage({ params }: { params: Promise<{ phone: 
             </p>
           </section>
         )}
-      </aside>
+      </ThreadDetails>
     </div>
   );
 }

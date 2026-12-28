@@ -9,9 +9,9 @@ export function ReplyBox({ phone, name, quick }: { phone: string; name: string; 
   const [text, setText] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
   return (
-    <ActionForm action={sendReply.bind(null, phone)} className="border-t border-slate-200 bg-white p-3">
+    <ActionForm action={sendReply.bind(null, phone)} className="max-h-[52%] shrink-0 overflow-y-auto border-t border-slate-200 bg-white px-3 py-2">
       {quick.length > 0 && (
-        <div className="mb-2 flex flex-wrap gap-1.5">
+        <div className="mb-2 flex gap-1.5 overflow-x-auto">
           {quick.map((q) => (
             <button
               key={q.label}
@@ -21,7 +21,7 @@ export function ReplyBox({ phone, name, quick }: { phone: string; name: string; 
                 setText(q.text);
                 box.current?.focus();
               }}
-              className="rounded-full border border-slate-300 bg-white px-3 py-1 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              className="shrink-0 rounded-full border border-slate-300 bg-white px-3 py-1 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
               {q.label}
             </button>
@@ -34,14 +34,14 @@ export function ReplyBox({ phone, name, quick }: { phone: string; name: string; 
           name="body"
           required
           maxLength={1000}
-          rows={2}
+          rows={1}
           value={text}
           onChange={(e) => setText(e.target.value)}
           aria-label={`Text ${name}`}
           placeholder={`Text ${name}...`}
-          className="block min-h-[2.75rem] w-full flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 placeholder:text-slate-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30 sm:text-sm"
+          className="block min-h-[2.75rem] max-h-28 w-full flex-1 rounded-2xl [field-sizing:content] border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 placeholder:text-slate-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30 sm:text-sm"
         />
-        <Submit>Send</Submit>
+        <Submit className="rounded-2xl">Send</Submit>
       </div>
       <p className="mt-1 text-xs text-slate-500">Job messages only. Don&apos;t text door or alarm codes.</p>
       <ClearOnSent onSent={() => setText("")} />
@@ -62,14 +62,4 @@ function ClearOnSent({ onSent }: { onSent: () => void }) {
     return () => watch.disconnect();
   }, [onSent]);
   return <span ref={ref} hidden />;
-}
-
-/** Keeps the newest text in view. */
-export function ScrollToEnd({ count }: { count: number }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const pane = ref.current?.parentElement;
-    if (pane) pane.scrollTop = pane.scrollHeight;
-  }, [count]);
-  return <div ref={ref} />;
 }

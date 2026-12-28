@@ -1,4 +1,5 @@
 import Link from "next/link";
+import "./inbox.css";
 import type { ReactNode } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { ThreadList } from "@/components/thread-list";
@@ -16,13 +17,15 @@ export default async function InboxLayout({ children }: { children: ReactNode })
   return (
     <>
       <AutoRefresh seconds={15} />
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="inbox-title mb-2 flex items-center justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Inbox</h1>
-          <p className="text-sm text-slate-600">{number ? `Texts to and from ${prettyPhone(number)}` : "Text messages"}</p>
+          <h1 className="text-xl font-bold lg:text-2xl tracking-tight text-slate-900">Inbox</h1>
+          <p className="text-sm text-slate-600">
+            {number ? <><span className="hidden sm:inline">Texts to and from </span>{prettyPhone(number)}</> : "Text messages"}
+          </p>
         </div>
-        <Link href="/messages/customize" data-customize className={secondaryButtonClass}>
-          Customize messages
+        <Link href="/messages/customize" data-customize aria-label="Customize messages" className={secondaryButtonClass}>
+          Customize<span className="hidden sm:inline">&nbsp;messages</span>
         </Link>
       </div>
       <MessageTabs current="Inbox" />
@@ -31,7 +34,7 @@ export default async function InboxLayout({ children }: { children: ReactNode })
           Texting isn&apos;t switched on yet. Nothing can be sent or received until the Twilio settings are added.
         </p>
       )}
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm lg:grid lg:h-[calc(100dvh-18.5rem)] lg:min-h-[28rem] lg:grid-cols-[19rem_minmax(0,1fr)]">
+      <div className="st-inbox grid-cols-1 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm lg:grid-cols-[19rem_minmax(0,1fr)]">
         <ThreadList threads={threads} timezone={org.timezone} />
         {children}
       </div>

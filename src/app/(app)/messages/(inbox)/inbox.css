@@ -1,0 +1,59 @@
+/* Let the workspace account for its own banners, header and safe-area dock.
+   Only the list, history and job details should grow with their contents. */
+@media screen {
+  .steward-shell:has(.st-inbox) {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    min-height: 0;
+  }
+  .steward-shell:has(.st-inbox) > :not(.st-main) { flex: none; }
+  .steward-shell:has(.st-inbox) > .st-dock { position: static; order: 1; }
+  .st-main:has(.st-inbox) {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 21rem;
+    padding-block: 1rem;
+  }
+  .st-main:has(.st-inbox) > :not(.st-inbox) { flex: none; }
+  .st-inbox {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    flex: 1;
+    min-height: 0;
+  }
+  .st-inbox [data-conversation] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .st-inbox [data-chat] { grid-area: 2 / 1 / 3 / -1; }
+  .st-inbox [data-side] { grid-area: 2 / 1 / 3 / -1; }
+  .st-inbox :is(input, textarea) { scroll-margin-block: .5rem; }
+  .st-inbox [data-messages] { overflow-wrap: anywhere; }
+  @media (width < 80rem) {
+    .st-inbox [data-conversation]:has([aria-expanded="true"][aria-controls="thread-details"]) [data-chat] {
+      visibility: hidden;
+    }
+  }
+  @media (width >= 80rem) {
+    .st-inbox [data-conversation] { grid-template-columns: minmax(0, 1fr) 17rem; }
+    .st-inbox [data-chat] { grid-column: 1; }
+    .st-inbox [data-side] { grid-area: 1 / 2 / 3 / 3; }
+  }
+  @media (width < 64rem) {
+    .st-main:has(.st-inbox) { padding: .5rem .625rem; }
+    .st-main:has(.st-inbox) > nav { margin-bottom: .5rem; }
+    .st-main:has(.st-inbox [data-conversation]) > .inbox-title { display: none; }
+    .st-main:has(.st-inbox [data-conversation]) { padding: .375rem 0 0; }
+    .st-main:has(.st-inbox [data-conversation]) > nav { margin-inline: auto; width: calc(100% - 1.25rem); }
+    .st-inbox:has([data-conversation]) { border-inline: 0; border-radius: 0; }
+  }
+  @media (height < 34rem) {
+    .st-main:has(.st-inbox) > .inbox-title,
+    .st-main:has(.st-inbox [data-conversation]) > nav,
+    .steward-shell:has(.st-inbox) > .st-dock { display: none; }
+    .st-main:has(.st-inbox) { min-height: 16rem; padding-block: 0; }
+  }
+}

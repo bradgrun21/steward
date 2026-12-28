@@ -65,11 +65,11 @@ export function ThreadList({ threads, timezone }: { threads: ThreadRow[]; timezo
         data-thread={t.phone}
         data-unread={t.unread || undefined}
         aria-current={open === t.phone ? "page" : undefined}
-        className={`flex items-start gap-3 border-l-4 px-3 py-3 ${open === t.phone ? "border-brand bg-emerald-50" : "border-transparent hover:bg-slate-50"}`}
+        className={`flex items-center gap-2.5 border-l-4 px-2.5 py-2 ${open === t.phone ? "border-brand bg-emerald-50" : "border-transparent hover:bg-slate-50"}`}
       >
         <span
           aria-hidden
-          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white ${
+          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white ${
             t.kind === "Unknown number" ? "bg-amber-700" : COLORS[Number(t.phone.slice(-3)) % COLORS.length]
           }`}
         >
@@ -93,9 +93,9 @@ export function ThreadList({ threads, timezone }: { threads: ThreadRow[]; timezo
   };
 
   return (
-    <div data-thread-list className={`${open || pathname !== "/messages" ? "hidden lg:flex" : "flex"} min-h-0 flex-col lg:border-r lg:border-slate-200`}>
-      <div className="space-y-2.5 p-3">
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show">
+    <div data-thread-list className={`${open || pathname !== "/messages" ? "hidden lg:flex" : "flex"} min-h-0 min-w-0 flex-col lg:border-r lg:border-slate-200`}>
+      <div className="shrink-0 space-y-2 p-2.5">
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Show">
           {FILTERS.map((f) => (
             <button
               key={f}
@@ -103,7 +103,7 @@ export function ThreadList({ threads, timezone }: { threads: ThreadRow[]; timezo
               data-filter={f}
               aria-pressed={filter === f}
               onClick={() => setFilter(f)}
-              className={`rounded-full border px-3 py-1 text-sm font-medium ${filter === f ? "border-brand bg-brand text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`}
+              className={`rounded-full border px-2 py-1.5 text-[13px] font-medium ${filter === f ? "border-brand bg-brand text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`}
             >
               {f}
               {counts[f] ? ` ${counts[f]}` : ""}
@@ -119,7 +119,7 @@ export function ThreadList({ threads, timezone }: { threads: ThreadRow[]; timezo
           className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 placeholder:text-slate-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30 sm:text-sm"
         />
       </div>
-      <div className="min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto border-t border-slate-100">
+      <div className="min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto overscroll-contain border-t border-slate-100">
         {active.map(row)}
         {quiet.length > 0 && <p className="bg-slate-50 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">Not texted yet</p>}
         {quiet.map(row)}
