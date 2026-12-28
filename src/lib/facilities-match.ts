@@ -2,6 +2,7 @@ import { and, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { schema, type DB } from "@/db";
+import { facilitiesDirectory } from "./facilities-team";
 import { references } from "./reply-match";
 import { toE164 } from "./sms";
 
@@ -20,6 +21,7 @@ const {
   ownerRecords: r,
   ownerBinding: b,
   workOrders: w,
+  assets: a,
   organizations: o,
   users: u,
   smsMessages: s,
@@ -48,6 +50,7 @@ const entry = z.object({
   note: z.string(),
   copy: z.object({
     route: z.object({
+      id: z.string().optional(),
       role: z.literal("facilities"),
       channel: z.literal("sms"),
       recipient: z.string(),
@@ -69,14 +72,14 @@ function approvedRequest(
   until: Date,
 ) {
   const record = z.object({ history: z.array(z.unknown()) }).safeParse(content);
-  if (!record.success) return false;
+  if (!record.success) return null;
   const { history } = record.data;
   const matches = (value: unknown, note: string) => {
     const item = entry.safeParse(value);
-    if (!item.success || item.data.note !== note) return false;
+    if (!item.success || item.data.note !== note) return null;
     const { at, copy } = item.data;
     const refs = references(copy.body);
-    return (
+    const valid =
       Date.parse(at) >= +since &&
       Date.parse(at) <= +until &&
       copy.route.recipient === phone &&
@@ -85,13 +88,20 @@ function approvedRequest(
       (!refs.size || (refs.size === 1 && refs.has(number))) &&
       copy.text === message &&
       message.includes(copy.body) &&
-      asksForVerification(copy.body)
-    );
+      asksForVerification(copy.body);
+    if (!valid) return null;
+    // Only reporter requests predate route IDs. Never grant a team member
+    // access by repurposing a former reporter's approval (or vice versa).
+    if (userId && copy.route.id === "team:" + userId + ":sms") return "team";
+    if (copy.route.id === undefined || copy.route.id === (userId ?? "reporter") + ":sms") return "reporter";
+    return null;
   };
   // The private single-use send claim logs these two entries in reverse order.
-  return history.some(
-    (item, i) => matches(item, "Accepted by provider") && matches(history[i + 1], "Approved for sending"),
-  );
+  for (const [i, item] of history.entries()) {
+    const route = matches(item, "Accepted by provider");
+    if (route && route === matches(history[i + 1], "Approved for sending")) return route;
+  }
+  return null;
 }
 
 /** Server-side lookup for an inbound verification. Only the signed inbound handler
@@ -124,8 +134,11 @@ export async function facilitiesMatch(
       consent: w.reporterSmsConsent,
       reporter: w.reporterName,
       email: w.reporterEmail,
-      creatorId: u.id,
-      creatorEmail: u.email,
+      creatorId: w.createdById,
+      assigned: w.assignedToId,
+      locationId: w.locationId,
+      assetLocation: a.locationId,
+      accountEmail: u.email,
       name: u.name,
       phone: u.phone,
       consentAt: u.smsConsentAt,
@@ -137,7 +150,8 @@ export async function facilitiesMatch(
     .from(s)
     .innerJoin(w, and(eq(w.id, s.workOrderId), eq(w.orgId, s.orgId)))
     .innerJoin(o, eq(o.id, w.orgId))
-    .leftJoin(u, and(eq(u.id, w.createdById), eq(u.orgId, w.orgId), eq(u.active, true)))
+    .leftJoin(u, and(eq(u.id, s.userId), eq(u.orgId, w.orgId), eq(u.active, true)))
+    .leftJoin(a, and(eq(a.id, w.assetId), eq(a.orgId, w.orgId)))
     .innerJoin(r, eq(r.key, sql`'ops:' || ${w.id}::text`))
     .innerJoin(b, and(eq(b.ownerId, r.ownerId), eq(b.orgId, r.orgId)))
     .innerJoin(
@@ -163,19 +177,24 @@ export async function facilitiesMatch(
     );
 
   const conflicts = new Map<string, number>();
-  for (const m of messages) {
-    if (!approvedRequest(m.record, phone, m.message, m.userId, m.number, since, until)) continue;
+  const requests = messages.flatMap((m) => {
+    const route = approvedRequest(m.record, phone, m.message, m.userId, m.number, since, until);
+    return route ? [{ ...m, route }] : [];
+  });
+  const orgs = [...new Set(requests.filter((m) => m.route === "team").map((m) => m.orgId))];
+  const directory = orgs.length ? await facilitiesDirectory(db, orgs) : null;
+  for (const m of requests) {
     const { id, orgId, org, number, title, userId } = m;
     // Mirror the Facilities routes in ops-data, including public consent and
     // current account identity. An old approved message cannot transfer access.
     const contact = m.source === "public" ? m.contact?.trim() : null;
+    const identity = m.route === "team"
+      ? directory?.routes(orgId, directory.location(orgId, m.locationId ?? m.assetLocation).site, m.assigned)
+          .some((p) => p.id === userId && p.phone === phone)
+      : !contact && m.creatorId === userId &&
+          (!m.email || m.email.toLowerCase() === m.accountEmail?.toLowerCase());
     const eligible = userId
-      ? !contact &&
-        m.creatorId === userId &&
-        m.consentAt &&
-        m.consentAt <= m.sent &&
-        toE164(m.phone) === phone &&
-        (!m.email || m.email.toLowerCase() === m.creatorEmail?.toLowerCase())
+      ? identity && m.consentAt && m.consentAt <= m.sent && toE164(m.phone) === phone
       : m.consent && contact && /^[+() .0-9-]+$/.test(contact) && toE164(contact) === phone;
     if (
       !eligible ||

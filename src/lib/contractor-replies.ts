@@ -396,11 +396,11 @@ export async function receiveContractor(
 }
 
 // All portfolio reads below are restricted to owner-checked callers.
-export async function pendingReplies(db: DB): Promise<PendingReply[]> {
+export async function pendingReplies(db: DB, phone?: string): Promise<PendingReply[]> {
   const rows = await db
     .select()
     .from(r)
-    .where(and(isNull(r.workOrderId), isNull(r.reviewedAt)))
+    .where(and(isNull(r.workOrderId), isNull(r.reviewedAt), phone ? eq(r.phone, phone) : undefined))
     .orderBy(desc(r.receivedAt));
   const pending: PendingReply[] = [];
   for (const row of rows) {

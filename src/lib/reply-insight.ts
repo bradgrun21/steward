@@ -527,7 +527,9 @@ export function replyAdvice(
     ],
     estimate: [
       "Review the estimate",
-      "We've heard back from the contractor. Is the issue still affecting operations?",
+      info.amounts.some(a => a.label === "total" || a.label === "estimate")
+        ? "The contractor sent an estimate for review. Is the issue still affecting operations?"
+        : "We've heard back from the contractor. Is the issue still affecting operations?",
       onlyFee ? "Thanks! Does " + charge + " go toward the repair?" : "Thanks for the estimate. " + estimateQuestion(info, fee),
     ],
     unclear: [

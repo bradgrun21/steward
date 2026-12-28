@@ -7,6 +7,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { schema, type DB } from "@/db";
 import { recordOptOut } from "./sms";
+import { facilitiesMatch } from "./facilities-match";
 import type { Session } from "./auth";
 import { operate, operations, type Draft, type Job } from "./owner-operations";
 import { FOOTER } from "./sms-templates";
@@ -319,5 +320,140 @@ test("private facilities and vendor coordinators with simulated delivery", async
     assert.ok((await operations(db, session)).activity.some(a => a.note === "Send failed"));
     assert.ok((await change(failed, approval)).error);
     assert.equal(sent.length, 1);
+  });
+
+  const [manager] = await db.insert(users).values({
+    orgId: bakery.id, name: "Store manager", email: "store@example.org",
+    passwordHash: "", phone: "2125550103", smsConsentAt: new Date(now),
+  }).returning();
+
+  async function contacts() {
+    await db.update(users).set({ smsConsentAt: new Date(now) }).where(eq(users.id, manager.id));
+    await db.update(workOrders).set({ assignedToId: manager.id }).where(eq(workOrders.id, order.id));
+    const job = await current();
+    const first = job.routes.find(r => r.channel === "sms" && r.userId === baker.id);
+    const second = job.routes.find(r => r.channel === "sms" && r.userId === manager.id);
+    assert.ok(first && second);
+    const group = {
+      ...preview(job, first),
+      body: "Work order #42. Can you confirm the oven is working again?",
+      additional: [{ routeId: second.id, recipient: second.recipient }],
+    };
+    return { job, first, second, group };
+  }
+
+  async function reviewGroup() {
+    const { job, first, second, group } = await contacts();
+    assert.ok((await change(job, group)).notice);
+    const saved = await current();
+    const draft = saved.draft;
+    assert.ok(draft);
+    assert.equal(draft.route.id, first.id);
+    assert.deepEqual(draft.additional?.map(r => r.id), [second.id]);
+    assert.equal(sent.length, 0);
+    return { saved, draft, approval: { ...approve(draft.token), count: 2 } };
+  }
+
+  await t.test("a group preview admits only distinct eligible Facilities numbers on the same job", async () => {
+    const { job, first, group } = await contacts();
+    const vendor = job.routes.find(r => r.channel === "sms" && r.vendorId)!;
+    const email = job.routes.find(r => r.channel === "email" && r.userId === baker.id)!;
+    for (const command of [
+      { ...preview(job, vendor), additional: group.additional },
+      { ...preview(job, email), additional: group.additional },
+      ...[first, vendor, email].map(r => ({ ...group, additional: [{ routeId: r.id, recipient: r.recipient }] })),
+      { ...group, additional: [{ ...group.additional[0], recipient: "+12125550166" }] },
+      { ...group, additional: [{ ...group.additional[0], routeId: other.id + ":sms" }] },
+      { ...group, additional: Array(10).fill(group.additional[0]) },
+    ]) assert.ok((await change(job, command)).error);
+    assert.equal((await current()).draft, undefined);
+    assert.equal(sent.length, 0);
+  });
+
+  await t.test("group approval is single use and preserves each private confirmation request", async () => {
+    const { saved, approval, draft } = await reviewGroup();
+    for (const cmd of [
+      approve(draft.token), { ...approval, count: 3 }, { ...approval, additional: [] },
+    ]) assert.ok((await change(saved, cmd)).error);
+    assert.equal(sent.length, 0);
+    const results = await Promise.all([change(saved, approval), change(saved, approval)]);
+    assert.equal(results.filter(r => r.notice).length, 1);
+    const after = await current();
+    assert.equal(after.draft, undefined);
+    assert.ok((await change(after, approval)).error);
+    assert.deepEqual(sent.map(d => d.route.userId), [baker.id, manager.id]);
+    for (const entry of sent) {
+      assert.equal(entry.text, draft.text);
+      assert.equal(entry.additional, undefined);
+      const { userId, recipient } = entry.route;
+      await db.insert(schema.smsMessages).values({
+        orgId: bakery.id, workOrderId: order.id, userId, direction: "out", phone: recipient.slice(1),
+        body: entry.text, createdAt: new Date(now),
+      });
+      const verified = await facilitiesMatch(db, recipient, "It works now.");
+      assert.equal(verified.match?.userId, userId);
+    }
+  });
+
+  await t.test("a hold or opt-out on the second number stops approval before the first text", async () => {
+    const { saved, approval, draft } = await reviewGroup();
+    const phone = draft.additional![0].recipient;
+    await db.insert(schema.contractorReplies).values({
+      phone, body: "Which job?", providerId: randomUUID(),
+      insight: { kind: "unclear", source: "rules", timing: null, amounts: [], summary: "" },
+    });
+    assert.match((await change(saved, approval)).error ?? "", /waiting for a match/);
+    await db.delete(schema.contractorReplies).where(eq(schema.contractorReplies.phone, phone));
+    await recordOptOut(phone);
+    assert.ok((await current()).stale);
+    assert.ok((await change(saved, approval)).error);
+    assert.equal(sent.length, 0);
+  });
+
+  await t.test("consent is checked again between texts and accepted recipients are never retried", async () => {
+    const { saved, approval, draft } = await reviewGroup();
+    const result = await operate(db, session, saved.id, saved.revision, approval, async copy => {
+      await recordOptOut(draft.additional![0].recipient);
+      return send(copy);
+    });
+    assert.match(result.error ?? "", /Accepted by provider for Baker.*Not sent to Store manager/);
+    const after = await current();
+    assert.equal(after.draft, undefined);
+    assert.ok((await change(after, approval)).error);
+    assert.deepEqual(sent.map(d => d.route.userId), [baker.id]);
+  });
+
+  await t.test("uncertain group delivery locks one recipient and skips the rest", async () => {
+    const { saved, approval, draft } = await reviewGroup();
+    outcome = "uncertain";
+    assert.match((await change(saved, approval)).error ?? "", /Check delivery to Baker.*Not attempted for Store manager/);
+    const locked = await current();
+    assert.equal(locked.draft?.state, "uncertain");
+    assert.equal(locked.draft?.route.userId, baker.id);
+    assert.equal(locked.draft?.additional, undefined);
+    assert.ok((await change(locked, checked(draft.token))).notice);
+    assert.ok((await change(await current(), approval)).error);
+    assert.deepEqual(sent.map(d => d.route.userId), [baker.id]);
+  });
+
+  await t.test("the next provider call has its own persisted lock and keeps the prior acceptance", async () => {
+    const { saved, approval } = await reviewGroup();
+    const result = await operate(db, session, saved.id, saved.revision, approval, async copy => {
+      if (copy.route.userId === manager.id) {
+        const pending = await current();
+        assert.equal(pending.lastSent?.copy?.route.userId, baker.id);
+        assert.equal(pending.draft?.route.userId, manager.id);
+        assert.equal(pending.draft?.state, "sending");
+        assert.equal(pending.draft?.additional, undefined);
+        outcome = "failed";
+      }
+      return send(copy);
+    });
+    assert.match(result.error ?? "", /Accepted by provider for Baker.*Not sent to Store manager.*declined/);
+    const after = await current();
+    assert.equal(after.draft, undefined);
+    assert.equal(after.waiting, false);
+    assert.ok((await change(after, approval)).error);
+    assert.deepEqual(sent.map(d => d.route.userId), [baker.id, manager.id]);
   });
 });

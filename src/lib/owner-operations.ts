@@ -13,10 +13,12 @@ import { sendSmsDetailed } from "./sms";
 import { FOOTER } from "./sms-templates";
 
 const records = schema.ownerRecords;
+const maxRecipients = 10;
 const role = z.enum(["vendor", "facilities"]);
 const route = z.object({
   id: z.string(),
   role,
+  label: z.string().optional(),
   name: z.string(),
   recipient: z.string(),
   channel: z.enum(["sms", "email"]),
@@ -32,6 +34,7 @@ const copy = z.object({
   text: z.string(),
 });
 const draft = copy.extend({
+  additional: z.array(route).min(1).max(maxRecipients - 1).optional(),
   token: z.uuid(),
   stamp: z.string(),
   at: z.iso.datetime(),
@@ -54,6 +57,11 @@ const command = z.discriminatedUnion("mode", [
     stamp: z.string(),
     routeId: z.string(),
     recipient: z.string(),
+    additional: z
+      .array(z.strictObject({ routeId: z.string(), recipient: z.string() }))
+      .min(1)
+      .max(maxRecipients - 1)
+      .optional(),
     body: z.string().trim().min(1).max(4000),
     subject: z
       .string()
@@ -68,7 +76,12 @@ const command = z.discriminatedUnion("mode", [
     minutes: z.union([z.literal(0), z.literal(15), z.literal(60), z.literal(1440)]),
     stamp: z.string(),
   }),
-  z.strictObject({ mode: z.literal("approve"), approved: z.literal(true), token: z.uuid() }),
+  z.strictObject({
+    mode: z.literal("approve"),
+    approved: z.literal(true),
+    token: z.uuid(),
+    count: z.int().min(2).max(maxRecipients).optional(),
+  }),
 ]);
 export type Operation = z.infer<typeof command>;
 export type Result = { error?: string; notice?: string; message?: string };
@@ -80,34 +93,54 @@ function scoped(s: Scope) {
 function complete(body: string, job: OpsOrder, target: z.infer<typeof route>) {
   return target.channel === "sms" ? job.brand + ": " + body + " " + FOOTER : body;
 }
-function valid(job: OpsOrder, d: Draft) {
-  const current = job.routes.find((r) => r.id === d.route.id);
+type Target = z.infer<typeof route>;
+
+// Require distinct destinations even when a reporter and employee share a number.
+// readOrders normalizes every eligible SMS route to E.164.
+function facilitiesTexts(routes: Target[]) {
   return (
-    !!current &&
-    current.configured &&
-    current.role === d.route.role &&
-    current.recipient === d.route.recipient &&
-    current.name === d.route.name &&
-    current.from === d.route.from &&
-    current.channel === d.route.channel &&
-    current.vendorId === d.route.vendorId &&
-    current.userId === d.route.userId &&
-    d.stamp === job.stamp &&
-    Date.parse(d.at) + 86400000 > Date.now() &&
-    complete(d.body, job, current) === d.text
+    routes.every(
+      (r) => r.configured && r.role === "facilities" && r.channel === "sms" && r.from === routes[0].from,
+    ) &&
+    new Set(routes.map((r) => r.recipient)).size === routes.length
   );
 }
 
-export async function operations(db: DB, session: Session | null) {
+function valid(job: OpsOrder, d: Draft) {
+  const targets = [d.route, ...(d.additional ?? [])];
+  return (
+    (!d.additional || facilitiesTexts(targets)) &&
+    d.stamp === job.stamp &&
+    Date.parse(d.at) + 86400000 > Date.now() &&
+    targets.every((target) => {
+      const current = job.routes.find((r) => r.id === target.id);
+      return (
+        !!current &&
+        current.configured &&
+        current.role === target.role &&
+        (target.label === undefined || current.label === target.label) &&
+        current.recipient === target.recipient &&
+        current.name === target.name &&
+        current.from === target.from &&
+        current.channel === target.channel &&
+        current.vendorId === target.vendorId &&
+        current.userId === target.userId &&
+        complete(d.body, job, current) === d.text
+      );
+    })
+  );
+}
+
+export async function operations(db: DB, session: Session | null, orderId?: string) {
   const scope = await ownerScope(session, db);
   if (!scope) throw new Error("No access");
   const [orders, rows, unmatched] = await Promise.all([
-    readOrders(db),
+    readOrders(db, orderId),
     db
       .select()
       .from(records)
-      .where(and(scoped(scope), like(records.key, "ops:%"))),
-    pendingReplies(db),
+      .where(and(scoped(scope), orderId ? eq(records.key, "ops:" + orderId) : like(records.key, "ops:%"))),
+    orderId ? [] : pendingReplies(db),
   ]);
   const saved = new Map<string, { data: RecordData; revision: number }>();
   const activity: Array<z.infer<typeof entry> & { id: string; label: string }> = [];
@@ -178,7 +211,7 @@ const stale = { error: "This review changed or expired. Refresh and check the wo
 const uncertain = "Delivery is unconfirmed. Check the provider before contacting this person again.";
 // Private records only. This code cannot assign a vendor, accept a quote, change
 // work status, or create a scheduled send. A preview is a single-use capability
-// bound to this owner, work order, recipient, message and database revision.
+// bound to this owner, work order, exact recipients, message and database revision.
 export async function operate(
   db: DB,
   session: Session | null,
@@ -266,6 +299,14 @@ export async function operate(
     const target = job.routes.find((r) => r.id === c.routeId && r.role === c.role && r.recipient === c.recipient);
     if (!target?.configured)
       return { error: "This contact or channel is unavailable. Refresh to check your options." };
+    const additional: Target[] = [];
+    for (const choice of c.additional ?? []) {
+      const contact = job.routes.find((r) => r.id === choice.routeId && r.recipient === choice.recipient);
+      if (!contact?.configured) return { error: "Check the recipients. A contact is no longer available." };
+      additional.push(contact);
+    }
+    if (additional.length && !facilitiesTexts([target, ...additional]))
+      return { error: "Choose distinct Facilities contacts with permission to receive texts." };
     const text = complete(c.body, job, target);
     if (target.channel === "sms" && text.length > 1500)
       return { error: "Shorten the text to fit 1,500 characters including the footer." };
@@ -274,6 +315,7 @@ export async function operate(
       token: randomUUID(),
       stamp: job.stamp,
       route: target,
+      ...(additional.length ? { additional } : {}),
       at,
       state: "review",
       subject: target.channel === "email" ? c.subject : "",
@@ -284,17 +326,24 @@ export async function operate(
     return save("Preview saved. Nothing has been sent.");
   }
   if (c.mode !== "approve" || !d || c.token !== d.token || !valid(job, d)) return stale;
+  const recipients = [d.route, ...(d.additional ?? [])];
+  // A client that only displayed the primary contact cannot approve multiple texts.
+  if (c.count !== (d.additional ? recipients.length : undefined)) return stale;
 
   const replies = schema.contractorReplies;
   const smsRecipient = d.route.channel === "sms" ? d.route.recipient : null;
-  const unresolved = async () =>
-    !!smsRecipient &&
+  const unresolved = async (targets: Target[]) =>
+    targets[0].channel === "sms" &&
     !!(await db.$count(
       replies,
-      and(eq(replies.phone, smsRecipient), isNull(replies.workOrderId), isNull(replies.reviewedAt)),
+      and(
+        inArray(replies.phone, targets.map((r) => r.recipient)),
+        isNull(replies.workOrderId),
+        isNull(replies.reviewedAt),
+      ),
     ));
-  if (await unresolved())
-    return { error: "This phone has a text waiting for a match. Check Attention before sending." };
+  if (await unresolved(recipients))
+    return { error: "A recipient has a text waiting for a match. Check Attention before sending." };
   // Snapshot exact IDs. A new inbound text arriving while the provider is
   // processing this send must never be marked reviewed by that send.
   const acknowledged =
@@ -313,38 +362,72 @@ export async function operate(
           )
       : [];
 
-  // Claim before I/O. Concurrent approvals, stale tabs and browser retries all
-  // lose this comparison. A crash after claiming leaves a visible lock.
-  d.state = "sending";
-  d.at = at;
-  log("Approved for sending", d);
-  if (!(await write())) return stale;
-  let outcome: Delivery = "uncertain";
-  try {
-    const [current] = await readOrders(db, id);
-    if (!current || !valid(current, d) || (await unresolved()) || !(await ownerScope(session, db))) {
-      delete state.draft;
-      log("Stopped before sending. Review details again.");
-      return (await write(revision + 1)) ? stale : { error: uncertain };
+  // Claim before each provider call. Persist the preceding outcome and the next
+  // claim in one compare-and-swap. A crash leaves only the in-flight recipient
+  // locked. Neither the provider nor an individual audit copy sees a group.
+  let expected = revision;
+  for (const [index, target] of recipients.entries()) {
+    const single: Draft = { ...d, route: target, state: "sending", at: new Date().toISOString() };
+    delete single.additional;
+    state.draft = single;
+    log("Approved for sending", single);
+    if (!(await write(expected++))) return index === 0 ? stale : { error: uncertain };
+
+    let outcome: Delivery | "stopped";
+    try {
+      const [current] = await readOrders(db, id);
+      if (
+        !current ||
+        !valid(current, { ...single, at: d.at }) ||
+        (await unresolved([target])) ||
+        !(await ownerScope(session, db))
+      ) {
+        outcome = "stopped";
+      } else {
+        outcome = await send(single, current);
+      }
+    } catch {
+      outcome = "uncertain";
     }
-    outcome = await send(d, current);
-  } catch {
-    outcome = "uncertain";
+    if (outcome === "sent") {
+      // Keep each acceptance adjacent to its approval for Facilities verification.
+      log("Accepted by provider", single);
+      continue;
+    }
+    if (outcome === "uncertain") {
+      single.state = "uncertain";
+      log("Delivery unconfirmed", single);
+    } else {
+      delete state.draft;
+      log(outcome === "failed" ? "Send failed" : "Stopped before sending. Review details again.", single);
+    }
+    const skipped = recipients.slice(index + 1);
+    for (const route of skipped) log("Not attempted", { ...single, route });
+    if (!(await write(expected))) return { error: uncertain };
+    const reason =
+      outcome === "uncertain"
+        ? uncertain
+        : outcome === "stopped"
+          ? stale.error
+          : "The provider declined the message. Review again before retrying.";
+    if (!d.additional) return { error: reason };
+    const names = (contacts: Target[]) => contacts.map((r) => r.name).join(", ");
+    return {
+      error: [
+        index && "Accepted by provider for " + names(recipients.slice(0, index)) + ".",
+        (outcome === "uncertain" ? "Check delivery to " : "Not sent to ") + target.name + ".",
+        skipped.length && "Not attempted for " + names(skipped) + ".",
+        reason,
+      ].filter(Boolean).join(" "),
+    };
   }
-  if (outcome === "uncertain") {
-    d.state = "uncertain";
-    log("Delivery unconfirmed", d);
-  } else {
-    delete state.draft;
-    log(outcome === "sent" ? "Accepted by provider" : "Send failed", d);
-    if (outcome === "sent")
-      state.follow = {
-        at: new Date(Date.now() + (job.input.priority === "urgent" ? 15 : 1440) * 60000).toISOString(),
-        stamp: job.stamp,
-      };
-  }
-  if (!(await write(revision + 1)) || outcome === "uncertain") return { error: uncertain };
-  if (outcome === "sent" && acknowledged.length) {
+  delete state.draft;
+  state.follow = {
+    at: new Date(Date.now() + (job.input.priority === "urgent" ? 15 : 1440) * 60000).toISOString(),
+    stamp: job.stamp,
+  };
+  if (!(await write(expected))) return { error: uncertain };
+  if (acknowledged.length) {
     await db
       .update(replies)
       .set({ reviewedAt: new Date(), resolvedBy: scope.ownerId })
@@ -358,7 +441,7 @@ export async function operate(
         ),
       );
   }
-  return outcome === "sent"
-    ? { notice: "Provider accepted the message. Check Attention for any other replies." }
-    : { error: "The provider declined the message. Review again before retrying." };
+  return d.additional
+    ? { notice: "Provider accepted " + recipients.length + " separate texts." }
+    : { notice: "Provider accepted the message. Check Attention for any other replies." };
 }

@@ -9,13 +9,15 @@ import { emailConfigured } from "./notify";
 import { LEGAL } from "./legal";
 import { senderName } from "./sms-templates";
 import { advise, type OpsInput } from "./ops-advice";
+import { facilitiesDirectory } from "./facilities-team";
 
-const { organizations, workOrders: w, workOrderEvents: ev, vendors, users, assets, locations, pmTasks } = schema;
+const { organizations, workOrders: w, workOrderEvents: ev, vendors, users, assets, pmTasks } = schema;
 
 export type Coordinator = "facilities" | "vendor";
 export type Route = {
   id: string;
   role: Coordinator;
+  label?: string;
   name: string;
   recipient: string;
   channel: "email" | "sms";
@@ -80,11 +82,8 @@ export async function readOrders(db: DB, id?: string) {
   const creators = orders.flatMap((o) => (o.createdBy ? [o.createdBy] : []));
   const units = orders.flatMap((o) => (o.assetId ? [o.assetId] : []));
   const { jobTechs: tech, vendorContacts: contact, contractorReplies: reply } = schema;
-  const [sites, people, suppliers, repairs, activity, technicians] = await Promise.all([
-    db
-      .select({ id: locations.id, org: locations.orgId, parent: locations.parentId, name: locations.name })
-      .from(locations)
-      .where(inArray(locations.orgId, orgs)),
+  const [directory, people, suppliers, repairs, activity, technicians, updates] = await Promise.all([
+    facilitiesDirectory(db, orgs),
     db
       .select({
         id: users.id,
@@ -172,24 +171,20 @@ export async function readOrders(db: DB, id?: string) {
           gte(tech.createdAt, new Date(Date.now() - 21 * 86400000)),
         ),
       ),
+    // A matched text can arrive without changing the work-order fields. Marking
+    // it reviewed does not change the evidence behind an existing preview.
+    db.select({ id: w.id, count: sql<number>`count(*)`.mapWith(Number), latest: max(reply.receivedAt) })
+      .from(reply)
+      .innerJoin(w, and(eq(w.id, reply.workOrderId), eq(w.orgId, reply.orgId)))
+      .where(active)
+      .groupBy(w.id),
   ]);
-  const places = new Map(sites.map((l) => [l.id, l]));
+  const replies = new Map(updates.map((row) => [row.id, row]));
   const recent = new Map(activity.map((a) => [a.id, a]));
   return orders
     .map((o) => {
       const routes: Route[] = [];
-      const path: string[] = [];
-      const visited = new Set<string>();
-      let loc = o.locationId ?? o.assetLocation;
-      let site: string | null = null;
-      while (loc && !visited.has(loc)) {
-        visited.add(loc);
-        const row = places.get(loc);
-        if (!row || row.org !== o.orgId) break;
-        path.unshift(row.name);
-        if (!row.parent) site = row.id;
-        loc = row.parent;
-      }
+      const { site, path } = directory.location(o.orgId, o.locationId ?? o.assetLocation);
       const add = (
         role: Coordinator,
         key: string,
@@ -197,10 +192,12 @@ export async function readOrders(db: DB, id?: string) {
         email: string | null,
         phone: string | null,
         contactId: string | null,
+        label?: string,
       ) => {
         const common = {
           role,
           name,
+          ...(label ? { label } : {}),
           vendorId: role === "vendor" ? contactId : null,
           userId: role === "facilities" ? contactId : null,
         };
@@ -215,7 +212,7 @@ export async function readOrders(db: DB, id?: string) {
             configured: emailConfigured(),
           });
         const number = toE164(phone);
-        if (number)
+        if (number && (role !== "facilities" || !routes.some((r) => r.role === role && r.recipient === number)))
           routes.push({
             ...common,
             id: key + ":sms",
@@ -231,7 +228,7 @@ export async function readOrders(db: DB, id?: string) {
       const reporterPhone =
         o.consent && publicContact && /^[+() .0-9-]+$/.test(publicContact) ? publicContact : null;
       if (reporterEmail || reporterPhone)
-        add("facilities", "reporter", o.reporter || "Reporter", reporterEmail, reporterPhone, null);
+        add("facilities", "reporter", o.reporter || "Reporter", reporterEmail, reporterPhone, null, "Reported by");
       if (creator && !publicContact && (!o.email || o.email.toLowerCase() === creator.email.toLowerCase())) {
         add(
           "facilities",
@@ -240,7 +237,11 @@ export async function readOrders(db: DB, id?: string) {
           o.email ? null : creator.email,
           creator.consent ? creator.phone : null,
           creator.id,
+          "Reported by",
         );
+      }
+      for (const contact of directory.routes(o.orgId, site, o.assignedTo)) {
+        add("facilities", "team:" + contact.id, contact.name, null, contact.phone, contact.id, contact.label);
       }
       const available = suppliers.filter((v) => v.org === o.orgId);
       const assigned = available.find((v) => v.id === o.vendorId);
@@ -299,8 +300,9 @@ export async function readOrders(db: DB, id?: string) {
         today: todayIn(o.tz),
       };
       const updated = recent.get(o.id);
+      const messages = replies.get(o.id);
       const stamp = createHash("sha256")
-        .update(JSON.stringify([o, path, updated, history]))
+        .update(JSON.stringify([o, path, updated, history, ...(messages ? [messages] : [])]))
         .digest("hex");
       const reminder =
         !o.reminderSentAt &&
@@ -313,6 +315,7 @@ export async function readOrders(db: DB, id?: string) {
         id: o.id,
         orgId: o.orgId,
         org: o.org,
+        siteId: site,
         stamp,
         timeZone: o.tz,
         invoice: o.invoice,

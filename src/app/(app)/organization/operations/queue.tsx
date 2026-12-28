@@ -27,7 +27,7 @@ function nextStep(j: Job) {
   if (j.input.vendorStatus) return j.advice.vendor.headline;
   return j.advice.facilities.headline;
 }
-function Message({ copy }: { copy: Pick<Draft, "route" | "subject" | "text"> }) {
+function Message({ copy }: { copy: Pick<Draft, "route" | "subject" | "text" | "additional"> }) {
   const r = copy.route;
   return (
     <div className="op-copy">
@@ -36,7 +36,9 @@ function Message({ copy }: { copy: Pick<Draft, "route" | "subject" | "text"> }) 
         <dd>{r.from}</dd>
         <dt>To</dt>
         <dd>
-          <strong>{r.name}</strong> · {r.recipient}
+          {[r, ...(copy.additional ?? [])].map(person => (
+            <div key={person.id}><strong>{person.name}</strong> · {person.recipient}</div>
+          ))}
         </dd>
         {copy.subject && (
           <>
@@ -54,6 +56,7 @@ type Apply = (command: Operation) => Promise<Result>;
 function Preview({ job, d, apply, edit }: { job: Job; d: Draft; apply: Apply; edit: () => void }) {
   const [checked, setChecked] = useState(false);
   const locked = d.state !== "review";
+  const count = d.additional ? d.additional.length + 1 : undefined;
   return (
     <section className="op-card op-form">
       <div className="od-kicker">
@@ -90,24 +93,24 @@ function Preview({ job, d, apply, edit }: { job: Job; d: Draft; apply: Apply; ed
           ) : (
             <>
               <p className="op-hint">
-                This sends one message. Assignments, spending and work approval stay on the work order.
+                {count ? `Each of the ${count} recipients gets a separate text.` : "This sends one message."} Assignments, spending and work approval stay on the work order.
                 {d.route.channel === "sms" && " The sent text appears in this client’s Messages."}
               </p>
               <label className="op-confirm">
                 <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />I
-                checked the recipient and approve this exact message.
+                checked {count ? "all " + count + " recipients" : "the recipient"} and approve this exact message.
               </label>
               <button
                 className="od-btn od-primary"
                 disabled={!checked}
-                onClick={() => apply({ mode: "approve", token: d.token, approved: true })}
+                onClick={() => apply({ mode: "approve", token: d.token, approved: true, count })}
               >
-                Approve &amp; send {d.route.channel === "sms" ? "text" : "email"}
+                Approve &amp; send {count ? count + " texts" : d.route.channel === "sms" ? "text" : "email"}
               </button>
             </>
           )}
           <div className="op-actions">
-            {!job.stale && !job.conversation.verified && !job.reply?.recover && (
+            {!count && !job.stale && !job.conversation.verified && !job.reply?.recover && (
               <button className="od-btn" onClick={edit}>
                 Edit preview
               </button>
@@ -178,7 +181,7 @@ function Compose({ job, role, apply }: { job: Job; role: Coordinator; apply: App
         <>
           {routes.length ? (
             <label>
-              {vendor ? "Vendor" : "Reported by"}
+              {vendor ? "Vendor" : "Facilities contact"}
               <select
                 value={to}
                 onChange={(e) => {
@@ -201,7 +204,7 @@ function Compose({ job, role, apply }: { job: Job; role: Coordinator; apply: App
             <p className="op-warn">
               {vendor
                 ? "No eligible vendor contact. Check the trade, site and vendor on the work order."
-                : "No eligible reporter contact. Check who submitted the work order."}{" "}
+                : "No eligible Facilities contact. Check the reporter and linked contacts in Inbox."}{" "}
               Sending requires a configured email or a phone with text consent.
             </p>
           )}

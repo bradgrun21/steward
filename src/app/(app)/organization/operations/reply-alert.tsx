@@ -9,7 +9,9 @@ export function ReplyAlert() {
   const path = usePathname();
   const [count, setCount] = useState(0);
   const href = "/organization/operations";
-  const reviewing = path === href || path === "/messages/approvals";
+  // Messages already shows the count on its Approvals tab. Don't put a
+  // second, independently polled count above the open conversation.
+  const reviewing = path === href || path === "/messages/approvals" || path === "/messages" || /^\/messages\/1\d{10}$/.test(path);
   useEffect(() => {
     if (reviewing) return;
     const control = new AbortController();

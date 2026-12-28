@@ -7,6 +7,11 @@ import { ActionForm, Submit } from "@/components/action-form";
 import { MarkRead } from "@/components/mark-read";
 import { ReplyBox } from "@/components/reply-box";
 import { Icon } from "@/components/icon";
+import { canDraftInInbox } from "@/lib/inbox-draft";
+import { pendingReplies } from "@/lib/contractor-replies";
+import { DraftSheet, HeldTexts } from "./draft-sheet";
+import "../../../organization/organization.css";
+import "../../../organization/operations/operations.css";
 import { MessageHistory, ThreadDetails } from "./thread-view";
 import { StatusBadge, inputClass, secondaryButtonClass } from "@/components/ui";
 import { getDb, schema } from "@/db";
@@ -84,9 +89,10 @@ export default async function ThreadPage({ params }: { params: Promise<{ phone: 
     return record?.order === m.workOrderId ? record.status : undefined;
   }
   const lastReply = rows.findLast((m) => m.direction === "in");
-  const reviews = owner ? open.filter((w) => !w.asanaItemId) : [];
+  const reviews = owner || (session.home && await canDraftInInbox(db, session)) ? open.filter((w) => !w.asanaItemId) : [];
   reviews.sort((a, b) => Number(b.id === lastReply?.workOrderId) - Number(a.id === lastReply?.workOrderId));
-  const reviewFirst = !!held || reviews.length > 0;
+  const awaitingMatch = held ? await pendingReplies(db, "+" + phone) : [];
+  const reviewFirst = !!awaitingMatch.length || reviews.length > 0;
   const senderIds = [...new Set(rows.map((m) => m.sentById).filter((x): x is string => !!x))];
   const senders = senderIds.length ? await db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, senderIds)) : [];
   const canText = Boolean(who?.canText) || rows.some((m) => m.direction === "in");
@@ -229,33 +235,16 @@ export default async function ThreadPage({ params }: { params: Promise<{ phone: 
           {rows.length === 0 && <p className="py-8 text-center text-sm text-slate-500">No messages with {name} yet.</p>}
         </MessageHistory>
 
-        {reviewFirst && (
-          <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-slate-200 px-2 py-1">
-            {!!held && (
-              <Link href="/messages/approvals" prefetch={false} className="shrink-0 rounded-lg bg-amber-50 px-3 py-2.5 text-sm font-semibold text-amber-900">
-                {held === 1 ? "One text needs" : `${held} texts need`} a match · Review privately →
-              </Link>
-            )}
-            {reviews.map((work) => (
-              <Link
-                key={work.id}
-                href={`/messages/approvals?order=${work.id}`}
-                prefetch={false}
-                className="flex min-h-11 max-w-full shrink-0 items-center gap-2 rounded-lg bg-brand-soft px-3 text-sm hover:bg-emerald-100"
-              >
-                <strong className="shrink-0 text-brand">Review #{work.number}</strong>
-                <span className="truncate text-slate-700">{work.title}</span>
-                <span aria-hidden className="ml-auto text-brand">→</span>
-              </Link>
-            ))}
-          </div>
-        )}
-        {canText && reviewFirst ? (
-          <details className="max-h-[50%] shrink-0 overflow-y-auto border-t border-slate-200">
-            <summary className="px-4 py-2.5 text-sm font-medium text-slate-700">Write a manual text</summary>
-            <ReplyBox phone={phone} name={first} quick={quick} />
-          </details>
-        ) : canText ? (
+        {awaitingMatch.length > 0 && <HeldTexts texts={awaitingMatch} />}
+        {reviews.length > 0 ? (
+          <DraftSheet
+            key={org.id + phone}
+            phone={phone}
+            latestId={rows.at(-1)?.id}
+            orders={reviews.map(({ id, number, title }) => ({ id, number, title }))}
+            manual={canText && !awaitingMatch.length && <ReplyBox phone={phone} name={first} quick={quick} />}
+          />
+        ) : awaitingMatch.length ? null : canText ? (
           <ReplyBox phone={phone} name={first} quick={quick} />
         ) : (
           <p className="border-t border-slate-200 bg-slate-100 px-4 py-3 text-sm text-slate-600">{name} hasn&apos;t agreed to get texts, so you can&apos;t text them from here.</p>
