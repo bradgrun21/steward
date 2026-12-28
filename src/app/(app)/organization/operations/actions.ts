@@ -5,6 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { getSession, createSession } from "@/lib/auth";
+import { resolveContractor } from "@/lib/contractor-replies";
 import { ownerScope } from "@/lib/owner-scope";
 import { operate, type Operation } from "@/lib/owner-operations";
 import { readOrders } from "@/lib/ops-data";
@@ -23,4 +24,10 @@ export async function openOrder(id: string) {
   if (!job) notFound();
   if (job.orgId !== session.org.id) await createSession(session.user, job.orgId);
   redirect("/work-orders/" + job.id);
+}
+
+export async function resolveReply(id: string, action: "attach" | "dismiss" | "review", workOrderId?: string) {
+  const result = await resolveContractor(await getDb(), await getSession(), id, action, workOrderId);
+  revalidatePath("/organization/operations");
+  return result;
 }

@@ -1,26 +1,20 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { Icon } from "@/components/icon";
 import { useBackLayer } from "@/components/workspace-back";
 import { addDays, formatDate } from "@/lib/dates";
 import type { Coordinator } from "@/lib/ops-data";
 import type { Draft, Job, Operation, QueueData, Result } from "@/lib/owner-operations";
-import { openOrder, updateOperation } from "./actions";
+import { openOrder, resolveReply, updateOperation } from "./actions";
+import { NeedsMatch, ReplyThread, when, type Resolve } from "./replies";
 
-const clock = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-  timeZone: "America/Chicago",
-});
-const when = (s: string | number) => clock.format(new Date(s)) + " CT";
 function nextStep(j: Job) {
   if (j.blocked) return "Check record";
   if (j.draft)
     return j.draft.state !== "review" ? "Check delivery" : j.stale ? "Review changes" : "Approve or edit";
+  if (j.reply?.unread && !j.hold) return j.advice.vendor.headline;
   if (j.changed) return "Work order updated";
   if (j.followAt) return j.waiting ? when(j.followAt) : "Follow-up due";
   if (j.hold) return j.input.approvalStatus === "pending" ? "Needs work approval" : "On hold";
@@ -128,7 +122,12 @@ function Compose({ job, role, apply }: { job: Job; role: Coordinator; apply: App
   const advice = job.advice[role];
   const vendor = role === "vendor";
   const routes = job.routes.filter((r) => r.role === role && r.configured);
-  const [to, setTo] = useState(d?.route.id ?? (routes.length === 1 ? routes[0].id : ""));
+  const incoming = vendor && job.reply?.unread;
+  const originalRoute = routes.find((r) => r.id === job.reply?.routeId);
+  const [to, setTo] = useState(
+    d?.route.id ?? (incoming ? (originalRoute?.id ?? "") : routes.length === 1 ? routes[0].id : ""),
+  );
+  const offerAI = !job.reply?.unread && !d;
   const [subject, setSubject] = useState(
     d?.subject || "Work order #" + job.input.number + " · " + (vendor ? "Service inquiry" : "Quick update"),
   );
@@ -148,7 +147,7 @@ function Compose({ job, role, apply }: { job: Job; role: Coordinator; apply: App
     <div className="op-form">
       <div className="op-reason">
         <h3>{advice.headline}</h3>
-        <p>{advice.reason}</p>
+        {!incoming && <p>{advice.reason}</p>}
         {vendor && job.matches.length > 0 && (
           <p>
             <strong>
@@ -173,7 +172,9 @@ function Compose({ job, role, apply }: { job: Job; role: Coordinator; apply: App
                 <option value="">Choose one recipient and channel</option>
                 {routes.map((r) => (
                   <option key={r.id} value={r.id}>
-                    {r.name} · {r.channel === "sms" ? "Text" : "Email"} · {r.recipient}
+                    {r.channel === "sms"
+                      ? r.recipient + " · Text · " + r.name
+                      : r.name + " · Email · " + r.recipient}
                   </option>
                 ))}
               </select>
@@ -186,6 +187,11 @@ function Compose({ job, role, apply }: { job: Job; role: Coordinator; apply: App
               Sending requires a configured email or a phone with text consent.
             </p>
           )}
+          {incoming && routes.length > 0 && !originalRoute && (
+            <p className="op-warn">
+              The original number is unavailable. Check the recipient before using this draft.
+            </p>
+          )}
           {target?.channel === "email" && (
             <label>
               Subject
@@ -193,8 +199,9 @@ function Compose({ job, role, apply }: { job: Job; role: Coordinator; apply: App
             </label>
           )}
           <label>
-            Message
+            {incoming ? "Draft reply" : "Message"}
             <textarea
+              className={incoming ? "op-draft" : undefined}
               rows={6}
               value={body}
               maxLength={4000}
@@ -223,7 +230,7 @@ function Compose({ job, role, apply }: { job: Job; role: Coordinator; apply: App
             >
               Save &amp; preview
             </button>
-            {body === advice.message && !tailored && !d && (
+            {offerAI && body === advice.message && !tailored && (
               <button className="op-link" onClick={tailor}>
                 Tailor with AI
               </button>
@@ -237,7 +244,7 @@ function Compose({ job, role, apply }: { job: Job; role: Coordinator; apply: App
           <p className="op-hint">
             {tailored
               ? "AI selected a follow-up question. "
-              : !d && body === advice.message
+              : offerAI && body === advice.message
                 ? "AI can choose a question using issue categories without names or contact details. "
                 : ""}
             Sending always requires a separate approval.
@@ -251,7 +258,8 @@ function Compose({ job, role, apply }: { job: Job; role: Coordinator; apply: App
 function Review({ job, apply }: { job: Job; apply: Apply }) {
   const [editing, setEditing] = useState(false);
   const [role, setRole] = useState<Coordinator>(
-    job.draft?.route.role ?? (job.input.vendorStatus && !job.hold ? "vendor" : "facilities"),
+    job.draft?.route.role ??
+      (job.reply?.unread || (job.input.vendorStatus && !job.hold) ? "vendor" : "facilities"),
   );
   if (job.blocked) return <p role="alert">The private record couldn’t be read. Check this work order manually.</p>;
   if (job.draft && !editing)
@@ -286,30 +294,15 @@ function Review({ job, apply }: { job: Job; apply: Apply }) {
   );
 }
 
-function Summary({ job: j, home }: { job: Job; home: string }) {
+function Summary({ job: j, home, resolve }: { job: Job; home: string; resolve: Resolve }) {
   const i = j.input;
-  return (
-    <section className="op-card op-form">
-      <div className="od-kicker">
-        {j.org} · #{i.number}
-      </div>
-      <h2>{i.title}</h2>
-      <div className="op-line">
-        <span className={"op-tag " + i.priority}>{i.priority}</span>
-        {i.status.replaceAll("_", " ")}
-        {j.hold &&
-          " · " +
-            (i.approvalStatus === "pending"
-              ? "Needs work approval"
-              : i.approvalStatus === "rejected"
-                ? "Rejected"
-                : "Vendor contact paused")}
-      </div>
+  const details = (
+    <div className="op-form">
       {i.description && <p className="op-description">{i.description}</p>}
       {j.lastSent?.copy && (
         <details className="op-last">
           <summary>Last sent · {when(j.lastSent.at)} ▾</summary>
-          <p className="op-hint">Check for a reply before following up.</p>
+          {!j.reply && <p className="op-hint">Check for a reply before following up.</p>}
           <Message copy={j.lastSent.copy} />
         </details>
       )}
@@ -368,12 +361,42 @@ function Summary({ job: j, home }: { job: Job; home: string }) {
           {home === j.orgId ? "Open work order" : "Switch to " + j.org + " & open order"} →
         </button>
       </form>
+    </div>
+  );
+  return (
+    <section className="op-card op-form">
+      <div className="od-kicker">
+        {j.org} · #{i.number}
+      </div>
+      <h2>{i.title}</h2>
+      <div className="op-line">
+        <span className={"op-tag " + i.priority}>{i.priority}</span>
+        {i.status.replaceAll("_", " ")}
+        {j.hold &&
+          " · " +
+            (i.approvalStatus === "pending"
+              ? "Needs work approval"
+              : i.approvalStatus === "rejected"
+                ? "Rejected"
+                : "Vendor contact paused")}
+      </div>
+      {j.reply ? (
+        <>
+          <ReplyThread job={j} resolve={resolve} />
+          <details className="op-order-details">
+            <summary>Work order details</summary>
+            {details}
+          </details>
+        </>
+      ) : (
+        details
+      )}
     </section>
   );
 }
 
 function Follow({ job: j, apply }: { job: Job; apply: Apply }) {
-  if (j.draft || j.blocked) return null;
+  if (j.draft || j.blocked || j.reply?.unread) return null;
   return (
     <section className="op-card op-follow">
       <strong>
@@ -406,12 +429,14 @@ export function Queue({ data }: { data: QueueData }) {
   const [selected, setSelected] = useState("");
   const [status, setStatus] = useState<Result>({});
   const [busy, start] = useTransition();
+  const submitting = useRef(false);
   const router = useRouter();
   const job = data.jobs.find((j) => j.id === selected);
   const accounts = new Map(data.jobs.map((j) => [j.orgId, j.org]));
   const orders = data.jobs.filter((j) => !accounts.has(org) || j.orgId === org);
   const waiting = orders.filter((j) => j.waiting).sort((a, b) => a.followAt!.localeCompare(b.followAt!));
-  const attention = orders.filter((j) => !j.waiting);
+  const replies = orders.filter((j) => !j.waiting && j.reply?.unread);
+  const attention = [...replies, ...orders.filter((j) => !j.waiting && !j.reply?.unread)];
   const visible = view === "Waiting" ? waiting : attention;
   function open(id: string) {
     setSelected(id);
@@ -431,25 +456,37 @@ export function Queue({ data }: { data: QueueData }) {
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [job, busy, router]);
-  const apply: Apply = (command) =>
-    new Promise((resolve) => {
-      if (!job || busy) {
+  function submit(action: () => Promise<Result>, announce = true): Promise<Result> {
+    return new Promise((resolve) => {
+      if (submitting.current || busy) {
         resolve({});
         return;
       }
+      submitting.current = true;
       setStatus({});
       start(async () => {
         let result: Result;
         try {
-          result = await updateOperation(job.id, job.revision, command);
+          result = await action();
         } catch {
           result = { error: "Connection interrupted. Refresh and check Activity before trying again." };
         }
-        if (command.mode !== "refine") setStatus(result);
-        if (command.mode !== "refine") window.scrollTo({ top: 0 });
+        submitting.current = false;
+        if (announce) {
+          setStatus(result);
+          window.scrollTo({ top: 0 });
+        }
         resolve(result);
       });
     });
+  }
+  const apply: Apply = (command) =>
+    job
+      ? submit(() => updateOperation(job.id, job.revision, command), command.mode !== "refine")
+      : Promise.resolve({});
+  const resolve: Resolve = (id, action, order) => {
+    void submit(() => resolveReply(id, action, order));
+  };
   return (
     <div className="od op">
       <header className="od-title">
@@ -486,9 +523,13 @@ export function Queue({ data }: { data: QueueData }) {
       )}
       {job ? (
         <fieldset disabled={busy} aria-busy={busy} className="op-detail">
-          <Summary job={job} home={data.home} />
+          <Summary job={job} home={data.home} resolve={resolve} />
           <div className="op-review">
-            <Review job={job} key={job.id + ":" + job.revision} apply={apply} />
+            <Review
+              job={job}
+              key={[job.id, job.revision, job.reply?.id, job.reply?.unread].join(":")}
+              apply={apply}
+            />
           </div>
           <Follow job={job} apply={apply} />
           {busy && (
@@ -510,7 +551,9 @@ export function Queue({ data }: { data: QueueData }) {
                 }}
               >
                 {v}
-                {v !== "Activity" && <span>{v === "Waiting" ? waiting.length : attention.length}</span>}
+                {v !== "Activity" && (
+                  <span>{v === "Waiting" ? waiting.length : attention.length + data.unmatched.length}</span>
+                )}
               </button>
             ))}
           </nav>
@@ -557,24 +600,49 @@ export function Queue({ data }: { data: QueueData }) {
                 )}
                 <small>Updated {when(data.now)}</small>
               </div>
-              {view === "Waiting" && (
+              {view === "Attention" ? (
+                <>
+                  {replies.length > 0 && (
+                    <p role="status" className="op-line op-reply-count">
+                      <Icon name="chat" className="size-4" />
+                      {replies.length === 1
+                        ? "1 order with a new reply"
+                        : replies.length + " orders with new replies"}
+                    </p>
+                  )}
+                  <NeedsMatch replies={data.unmatched} busy={busy} resolve={resolve} />
+                </>
+              ) : (
                 <p className="op-hint">
-                  Orders return to Attention when the check is due or the work order changes. Check replies
-                  separately.
+                  New contractor texts, work changes and due follow-ups return orders to Attention.
                 </p>
               )}
               <div className="op-list">
                 {visible.map((j) => (
-                  <button key={j.id} className="op-row" onClick={() => open(j.id)}>
+                  <button
+                    key={j.id}
+                    className="op-row"
+                    data-unread={j.reply?.unread || undefined}
+                    onClick={() => open(j.id)}
+                  >
                     <div>
                       <div className="od-kicker">
                         {j.org} · #{j.input.number}
                       </div>
                       <h3>{j.input.title}</h3>
-                      <p>
-                        {j.input.location || "Location needed"}
-                        {j.vendor && " · " + j.vendor}
-                      </p>
+                      {j.reply?.unread ? (
+                        <>
+                          <p className="op-new-reply">
+                            New reply · {j.reply.vendor} · {when(j.reply.at)}
+                          </p>
+                          <p className="op-excerpt">{j.reply.body || "Photo message"}</p>
+                        </>
+                      ) : (
+                        <p>
+                          {j.input.location || "Location needed"}
+                          {j.vendor && " · " + j.vendor}
+                        </p>
+                      )}
                     </div>
                     <div className="op-next">
                       {["urgent", "high"].includes(j.input.priority) && (
@@ -585,7 +653,7 @@ export function Queue({ data }: { data: QueueData }) {
                     <Icon name="down" className="size-4 -rotate-90" />
                   </button>
                 ))}
-                {!visible.length && (
+                {!visible.length && (view === "Waiting" || !data.unmatched.length) && (
                   <div className="op-empty">
                     <h3>{view === "Waiting" ? "No follow-ups pending" : "Nothing needs attention"}</h3>
                     <p>

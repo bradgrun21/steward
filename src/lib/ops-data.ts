@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNull, max, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, max, sql } from "drizzle-orm";
 import { z } from "zod";
 import { schema, type DB } from "@/db";
 import { ACTIVE_STATUSES, PRIORITIES } from "./constants";
@@ -76,7 +76,8 @@ export async function readOrders(db: DB, id?: string) {
   const orgs = [...new Set(orders.map((o) => o.orgId))];
   const creators = orders.flatMap((o) => (o.createdBy ? [o.createdBy] : []));
   const units = orders.flatMap((o) => (o.assetId ? [o.assetId] : []));
-  const [sites, people, suppliers, repairs, activity] = await Promise.all([
+  const { jobTechs: tech, vendorContacts: contact, contractorReplies: reply } = schema;
+  const [sites, people, suppliers, repairs, activity, technicians] = await Promise.all([
     db
       .select({ id: locations.id, org: locations.orgId, parent: locations.parentId, name: locations.name })
       .from(locations)
@@ -131,6 +132,43 @@ export async function readOrders(db: DB, id?: string) {
       .innerJoin(w, and(eq(w.id, ev.workOrderId), eq(w.orgId, ev.orgId)))
       .where(active)
       .groupBy(ev.workOrderId),
+    // The current technician must be on this job, have actually replied,
+    // and still have consent on the same vendor's active contact record.
+    db
+      .selectDistinct({
+        id: tech.id,
+        org: tech.orgId,
+        wo: tech.workOrderId,
+        vendor: tech.vendorId,
+        name: tech.name,
+        phone: tech.phone,
+        contactPhone: contact.phone,
+        listed: tech.createdAt,
+      })
+      .from(tech)
+      .innerJoin(
+        reply,
+        and(
+          eq(reply.orgId, tech.orgId),
+          eq(reply.workOrderId, tech.workOrderId),
+          eq(reply.vendorId, tech.vendorId),
+          eq(reply.techId, tech.id),
+          sql`${reply.phone} = '+' || ${tech.phone}`,
+        ),
+      )
+      .innerJoin(
+        contact,
+        and(eq(contact.orgId, tech.orgId), eq(contact.vendorId, tech.vendorId), isNotNull(contact.textOkAt)),
+      )
+      .where(
+        and(
+          inArray(
+            tech.workOrderId,
+            orders.map((o) => o.id),
+          ),
+          gte(tech.createdAt, new Date(Date.now() - 21 * 86400000)),
+        ),
+      ),
   ]);
   const places = new Map(sites.map((l) => [l.id, l]));
   const recent = new Map(activity.map((a) => [a.id, a]));
@@ -220,6 +258,21 @@ export async function readOrders(db: DB, id?: string) {
               );
       const hold = o.approval === "pending" || o.approval === "rejected" || o.status === "on_hold";
       if (!hold) for (const v of matches) add("vendor", v.id, v.name, v.email, v.consent ? v.phone : null, v.id);
+      if (!hold && assigned && o.vendorStatus !== "declined") {
+        for (const t of technicians) {
+          if (
+            t.org !== o.orgId ||
+            t.vendor !== assigned.id ||
+            t.wo !== o.id ||
+            !t.phone ||
+            (o.dispatchedAt && t.listed < o.dispatchedAt) ||
+            toE164(t.contactPhone) !== "+" + t.phone ||
+            routes.some((r) => r.role === "vendor" && r.recipient === "+" + t.phone)
+          )
+            continue;
+          add("vendor", "tech:" + t.id, t.name + " · " + assigned.name, null, t.phone, assigned.id);
+        }
+      }
       const history = repairs.find((h) => h.unit === o.assetId && h.org === o.orgId);
       const input: OpsInput = {
         number: o.number,

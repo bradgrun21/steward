@@ -13,6 +13,7 @@ import { closeClient } from "@/app/actions/access";
 import { logout } from "@/app/actions/auth";
 import { InboxLink, Logo, Navigation, UserMenu } from "@/components/nav";
 import { getDb, schema } from "@/db";
+import { ReplyAlert } from "./organization/operations/reply-alert";
 import { ownerScope } from "@/lib/owner-scope";
 import { requireSession } from "@/lib/auth";
 import { Icon } from "@/components/icon";
@@ -36,8 +37,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       .where(and(eq(smsMessages.orgId, org.id), eq(smsMessages.direction, "in"), isNull(smsMessages.readAt)));
   }
   const tabs = navFor({ hidden, siteAdmin, inventory: !!inventory });
+  const owner = await ownerScope(session);
   const links = [
-    ...((await ownerScope(session)) ? [{ href: "/organization", label: "Organization dashboard" }] : []),
+    ...(owner ? [{ href: "/organization", label: "Organization dashboard" }] : []),
     ...(admin ? [{ href: "/reports/monthly", label: "Monthly report" }] : []),
     { href: "/settings", label: admin ? "Settings and team" : "Settings" },
     ...(siteAdmin ? [{ href: "/clients", label: "Clients" }] : []),
@@ -95,6 +97,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <button className="font-semibold underline">Back to {home.name}</button>
           </form>
         )}
+        {owner && <ReplyAlert />}
         <main id="workspace" className="st-main">
           {children}
         </main>

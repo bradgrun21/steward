@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { baseUrl } from "@/lib/base-url";
 import { receiveText } from "@/lib/inbox";
 import { validTwilioSignature } from "@/lib/sms";
@@ -18,9 +19,10 @@ export async function POST(req: Request) {
   }
   let reply: string | null = null;
   try {
-    reply = await receiveText(params, base);
-  } catch (e) {
-    console.error("Incoming text failed", e);
+    reply = await receiveText(params, base, work => after(work));
+  } catch {
+    console.error("Incoming text could not be recorded");
+    return new Response("Try again", { status: 503 });
   }
   return new Response(`<?xml version="1.0" encoding="UTF-8"?><Response>${reply ? `<Message>${xml(reply)}</Message>` : ""}</Response>`, {
     headers: { "Content-Type": "text/xml" },

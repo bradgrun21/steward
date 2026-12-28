@@ -1,0 +1,48 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
+import { Icon } from "@/components/icon";
+
+export function ReplyAlert() {
+  const path = usePathname();
+  const [count, setCount] = useState(0);
+  const href = "/organization/operations";
+  useEffect(() => {
+    if (path === href) return;
+    const control = new AbortController();
+    async function refresh() {
+      if (document.hidden) return;
+      try {
+        const res = await fetch(href + "/count", { cache: "no-store", signal: control.signal });
+        const data = await res.json();
+        if (!control.signal.aborted) setCount(Number.isInteger(data.count) ? data.count : 0);
+      } catch {
+        /* The main queue is independent of this notification. */
+      }
+    }
+    void refresh();
+    document.addEventListener("visibilitychange", refresh);
+    const timer = window.setInterval(refresh, 60000);
+    return () => {
+      control.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [path]);
+  if (!count || path === href) return null;
+  return (
+    <div role="status" className="no-print bg-emerald-50 text-emerald-950">
+      <Link
+        href={href}
+        prefetch={false}
+        className="mx-auto flex max-w-4xl items-center justify-center gap-2 px-4 py-3 text-sm font-semibold"
+      >
+        <Icon name="chat" className="size-4 shrink-0" />
+        {count} contractor {count === 1 ? "text needs" : "texts need"} review
+        <span aria-hidden>→</span>
+      </Link>
+    </div>
+  );
+}

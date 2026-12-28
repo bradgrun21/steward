@@ -1499,3 +1499,30 @@ export const ownerBinding = pgTable("owner_binding", {
   orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
   ownerId: uuid("owner_id").notNull().references(() => users.id, { onDelete: "cascade" }),
 }, (t) => [check("single_owner", sql`${t.singleton}`)]);
+
+// Private Operations records. Unmatched messages have no client and never appear
+// in client exports. A matched message also has a normal SMS and timeline entry.
+export const contractorReplies = pgTable("contractor_replies", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  providerId: text("provider_id").notNull(),
+  phone: text("phone").notNull(),
+  body: text("body").notNull(),
+  photos: jsonb("photos").$type<string[]>().notNull().default([]),
+  orgId: uuid("org_id").references(() => organizations.id, { onDelete: "cascade" }),
+  workOrderId: uuid("work_order_id").references(() => workOrders.id, { onDelete: "cascade" }),
+  // Keep the original sender identity if a contact is later removed or replaced.
+  vendorId: uuid("vendor_id"),
+  techId: uuid("tech_id"),
+  sender: text("sender").notNull().default(""),
+  reason: text("reason").notNull().default(""),
+  candidates: jsonb("candidates").$type<{id:string;orgId:string;vendorId:string;techId:string|null}[]>().notNull().default([]),
+  insight: jsonb("insight").$type<import("../lib/reply-insight").ReplyInsight>().notNull(),
+  receivedAt: timestamp("received_at", {withTimezone:true}).notNull().default(sql`clock_timestamp()`),
+  reviewedAt: timestamp("reviewed_at", {withTimezone:true}),
+  resolvedBy: uuid("resolved_by").references(() => users.id, { onDelete: "set null" }),
+}, t=>[
+  uniqueIndex("contractor_replies_provider_idx").on(t.providerId),
+  index("contractor_replies_work_idx").on(t.workOrderId,t.receivedAt),
+  index("contractor_replies_review_idx").on(t.reviewedAt),
+  check("reply_scope",sql`(${t.orgId} IS NULL) = (${t.workOrderId} IS NULL)`),
+]);

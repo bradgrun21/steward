@@ -1,8 +1,8 @@
 import { receiveEventReply } from "./event-alerts";
 import { and, asc, desc, eq, gt, inArray, isNotNull } from "drizzle-orm";
 import { getDb, schema } from "@/db";
-import { techByPhone } from "./job-techs";
-import type { User, Vendor } from "@/db/schema";
+import { contractorNumber, receiveContractor, type Defer } from "./contractor-replies";
+import type { User } from "@/db/schema";
 import { LEGAL } from "./legal";
 import { FOOTER, TEMPLATES, senderName, templateText, type TemplateKey } from "./sms-templates";
 import { chat, findPlace, nameFrom, startsNew } from "./text-intake";
@@ -14,7 +14,7 @@ import { createWorkOrder } from "./work-orders";
 import { triageSoon } from "./triage";
 
 // What happens when someone texts the Steward number.
-//  - A vendor: the reply is kept with the job they were last texted about.
+//  - A contractor: match conservatively or hold privately. Never auto-reply.
 //  - Anyone else, staff or not: a text describing a problem opens a work
 //    order straight away, so nothing is lost, and goes through approval like
 //    any other. The reply asks for a photo and more details, and whatever they
@@ -35,39 +35,28 @@ const STRANGER_DAILY_LIMIT = 5;
 
 export type Sender =
   | { kind: "staff"; orgId: string; user: User }
-  | { kind: "vendor"; orgId: string; vendor: Vendor }
+  | { kind: "vendor" }
   | { kind: "other"; orgId: string };
 
-/** Works out who a number belongs to. Staff who agreed to texts come first. */
+/** Works out who a number belongs to. Shared contractor numbers go to review before any staff intake. */
 export async function whoTexted(number: string): Promise<Sender | null> {
   const db = await getDb();
   const digits = number.slice(1);
-  const vs = (await db.select().from(vendors).where(isNotNull(vendors.phone))).filter((v) => toE164(v.phone) === number);
+  // Never use the last organization that texted a contractor as proof of identity.
+  const vendorNumbers = await db.select({ phone: vendors.phone }).from(vendors).where(isNotNull(vendors.phone));
+  if (vendorNumbers.some(v => toE164(v.phone) === number)) return { kind: "vendor" };
   const [firstIn] = await db
     .select({ orgId: smsMessages.orgId, at: smsMessages.createdAt })
     .from(smsMessages)
     .where(and(eq(smsMessages.phone, digits), eq(smsMessages.direction, "in")))
     .orderBy(asc(smsMessages.createdAt))
     .limit(1);
-  // Typing a number into Settings doesn't prove it's yours. A number another
-  // client already had on file (as a vendor, or as someone who texted in)
-  // before then stays with that client.
+  // Typing a number in Settings does not transfer existing conversations.
   const staff = (await db.select().from(users).where(and(isNotNull(users.phone), isNotNull(users.smsConsentAt), eq(users.active, true))))
     .filter((u) => toE164(u.phone) === number)
-    .filter((u) => !vs.some((v) => v.orgId !== u.orgId && v.createdAt < u.smsConsentAt!) && !(firstIn && firstIn.orgId !== u.orgId && firstIn.at < u.smsConsentAt!))
+    .filter((u) => !(firstIn && firstIn.orgId !== u.orgId && firstIn.at < u.smsConsentAt!))
     .sort((a, b) => a.smsConsentAt!.getTime() - b.smsConsentAt!.getTime());
   if (staff.length) return { kind: "staff", orgId: staff[0].orgId, user: staff[0] };
-  if (vs.length) {
-    // the same vendor can work for several clients: go with whoever texted them last
-    const [last] = await db
-      .select({ vendorId: smsMessages.vendorId })
-      .from(smsMessages)
-      .where(and(eq(smsMessages.phone, digits), eq(smsMessages.direction, "out"), isNotNull(smsMessages.vendorId)))
-      .orderBy(desc(smsMessages.createdAt))
-      .limit(1);
-    const vendor = vs.find((v) => v.id === last?.vendorId) ?? vs.find((v) => v.smsConsentAt) ?? vs[0];
-    return { kind: "vendor", orgId: vendor.orgId, vendor };
-  }
   // someone not on file goes where they last texted in; a text sent *to* them by another client doesn't move them
   const [lastIn] = await db.select({ orgId: smsMessages.orgId }).from(smsMessages).where(and(eq(smsMessages.phone, digits), eq(smsMessages.direction, "in"))).orderBy(desc(smsMessages.createdAt)).limit(1);
   const [before] = lastIn ? [lastIn] : await db.select({ orgId: smsMessages.orgId }).from(smsMessages).where(eq(smsMessages.phone, digits)).orderBy(desc(smsMessages.createdAt)).limit(1);
@@ -109,7 +98,7 @@ function titleOf(body: string): { title: string; description: string | null } {
  * `params` are the fields the texting service posted; the caller has already
  * checked they are genuine.
  */
-export async function receiveText(params: Record<string, string>, base: string): Promise<string | null> {
+export async function receiveText(params: Record<string, string>, base: string, defer?: Defer): Promise<string | null> {
   const number = toE164(params.From);
   if (!number) return null;
   const db = await getDb();
@@ -120,14 +109,28 @@ export async function receiveText(params: Record<string, string>, base: string):
   }
   const sender = await whoTexted(number);
   if (!sender) return null;
-  // a technician a vendor listed on a job: what they text back belongs to that job
-  const tech = sender.kind === "other" ? await techByPhone(number.slice(1)) : null;
-  if (tech) sender.orgId = tech.wo.orgId;
   let body = (params.Body ?? "").trim().slice(0, 4000);
+  const keyword = body.toLowerCase().replace(/[^a-z]/g, "");
+  // Stop and carrier keywords remain outside Operations. Never hand contractor
+  // messages (including technician photos) to the automated work request bot.
+  const unknownJobReply = sender.kind === "other" && /(?:^#|\b(?:w[./]?o\.?|work[ -]?order|job)\s*(?:no\.?|number)?\s*[:#-]?)\s*\d+/i.test(body);
+  if (sender.kind === "vendor" || unknownJobReply || await contractorNumber(db, number)) {
+    if (params.OptOutType === "STOP" || STOP_WORDS.has(keyword)) {
+      await recordOptOut(number);
+      return null;
+    }
+    if (params.OptOutType || (KEYWORDS.has(keyword) && keyword !== "yes" && !Number(params.NumMedia))) return null;
+    if (body || Number(params.NumMedia)) {
+      await receiveContractor(db, {
+        phone: number, body, providerId, loadPhotos: folder => fetchPhotos(folder, params),
+      }, defer);
+    }
+    return null;
+  }
   // a text started from a room's sign carries that room's code. It says which
   // room, and for a number that isn't on file, whose building it is.
   let signPlace: string | null = null;
-  const sign = sender.kind === "vendor" ? null : readRef(body);
+  const sign = readRef(body);
   if (sign) {
     const match = (await db.select({ id: locations.id, orgId: locations.orgId }).from(locations)).filter((l) => placeRef(l.id) === sign.ref);
     const place = match.length === 1 ? match[0] : null;
@@ -146,7 +149,7 @@ export async function receiveText(params: Record<string, string>, base: string):
       body,
       photos,
       providerId,
-      vendorId: sender.kind === "vendor" ? sender.vendor.id : null,
+      vendorId: null,
       userId: sender.kind === "staff" ? sender.user.id : null,
       ...extra,
     });
@@ -165,36 +168,6 @@ export async function receiveText(params: Record<string, string>, base: string):
     await keep();
     return null;
   }
-  if (tech) {
-    await keep({ workOrderId: tech.wo.id });
-    if (!body && !photos.length) return null;
-    if (photos.length) await db.update(workOrders).set({ photos: [...tech.wo.photos, ...photos] }).where(eq(workOrders.id, tech.wo.id));
-    const what = [photos.length ? `${photos.length} photo${photos.length === 1 ? "" : "s"}` : null, body ? `"${body.slice(0, 500)}"` : null].filter(Boolean).join(" with ");
-    await db.insert(workOrderEvents).values({ orgId: sender.orgId, workOrderId: tech.wo.id, userId: null, type: "vendor", body: `${tech.tech.name}, the technician, texted ${what}` });
-    if (!photos.length) return null;
-    const [org] = await db.select({ smsName: schema.organizations.smsName, smsTemplates: schema.organizations.smsTemplates }).from(schema.organizations).where(eq(schema.organizations.id, sender.orgId));
-    const thanks = `${senderName(org, LEGAL.brand)}: Thank you. ${photos.length === 1 ? "The picture was" : `${photos.length} pictures were`} added to work order #${tech.wo.number}.`;
-    await logSms({ orgId: sender.orgId, direction: "out", phone, body: thanks, workOrderId: tech.wo.id });
-    return thanks;
-  }
-
-  if (sender.kind === "vendor") {
-    // tie the reply to the job this vendor was last texted about
-    const [last] = await db
-      .select({ workOrderId: smsMessages.workOrderId })
-      .from(smsMessages)
-      .where(and(eq(smsMessages.orgId, sender.orgId), eq(smsMessages.phone, phone), eq(smsMessages.direction, "out"), isNotNull(smsMessages.workOrderId)))
-      .orderBy(desc(smsMessages.createdAt))
-      .limit(1);
-    const workOrderId = last?.workOrderId ?? null;
-    await keep({ workOrderId });
-    if (workOrderId) {
-      const what = [body ? `"${body.slice(0, 500)}"` : null, photos.length ? `${photos.length} photo${photos.length === 1 ? "" : "s"} (see Messages)` : null].filter(Boolean).join(" with ");
-      await db.insert(workOrderEvents).values({ orgId: sender.orgId, workOrderId, userId: null, type: "vendor", body: `${sender.vendor.name} texted: ${what}` });
-    }
-    return null;
-  }
-
   const orgId = sender.orgId;
   const user = sender.kind === "staff" ? sender.user : null;
   // how a number with no login is written on its work orders
@@ -321,7 +294,7 @@ export async function receiveText(params: Record<string, string>, base: string):
   return reply(sender, phone, wo.approvalStatus === "pending" ? "openedWaiting" : "opened", values, wo.id);
 }
 
-async function reply(sender: Sender, phone: string, key: TemplateKey, values: Record<string, string | null>, workOrderId: string | null): Promise<string> {
+async function reply(sender: Exclude<Sender,{kind:"vendor"}>, phone: string, key: TemplateKey, values: Record<string, string | null>, workOrderId: string | null): Promise<string> {
   const db = await getDb();
   const [org] = await db
     .select({ smsName: schema.organizations.smsName, smsTemplates: schema.organizations.smsTemplates })

@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, like } from "drizzle-orm";
+import { and, eq, like, isNull, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { schema, type DB } from "@/db";
 import type { Session } from "./auth";
 import { ownerScope } from "./owner-scope";
 import { readOrders, type OpsOrder } from "./ops-data";
 import { refine } from "./ops-advice";
+import { matchedReplies, pendingReplies } from "./contractor-replies";
+import { replyAdvice } from "./reply-insight";
 import { sendEmailStatus } from "./notify";
 import { sendSmsDetailed } from "./sms";
 import { FOOTER } from "./sms-templates";
@@ -99,12 +101,13 @@ function valid(job: OpsOrder, d: Draft) {
 export async function operations(db: DB, session: Session | null) {
   const scope = await ownerScope(session, db);
   if (!scope) throw new Error("No access");
-  const [orders, rows] = await Promise.all([
+  const [orders, rows, unmatched] = await Promise.all([
     readOrders(db),
     db
       .select()
       .from(records)
       .where(and(scoped(scope), like(records.key, "ops:%"))),
+    pendingReplies(db),
   ]);
   const saved = new Map<string, { data: RecordData; revision: number }>();
   const activity: Array<z.infer<typeof entry> & { id: string; label: string }> = [];
@@ -120,14 +123,21 @@ export async function operations(db: DB, session: Session | null) {
     saved.set(id, { data, revision: row.revision });
     for (const item of data.history) activity.push({ ...item, id, label: data.label });
   }
+  const threads = await matchedReplies(db, orders);
   const now = Date.now();
   const jobs = orders.map((job) => {
+    const texts = threads.get(job.id) ?? [];
+    const reply = texts.find((m) => m.unread) ?? texts.at(0);
+    const advice = reply?.unread ? replyAdvice(reply.insight, job.input.number, job.input.nte) : job.advice;
     const row = saved.get(job.id);
     const d = row?.data.draft;
     const follow = row?.data.follow;
     const changed = !!follow && follow.stamp !== job.stamp;
     return {
       ...job,
+      reply,
+      advice,
+      previousReplies: texts.filter((m) => m.id !== reply?.id),
       revision: row?.revision ?? 0,
       lastSent: row?.data.history.find((item) => item.note === "Accepted by provider"),
       blocked: invalid.has(job.id),
@@ -135,11 +145,12 @@ export async function operations(db: DB, session: Session | null) {
       stale: !!d && !valid(job, d),
       changed,
       followAt: changed ? undefined : follow?.at,
-      waiting: !d && !changed && !!follow && Date.parse(follow.at) > now,
+      waiting: !reply?.unread && !d && !changed && !!follow && Date.parse(follow.at) > now,
     };
   });
   return {
     jobs,
+    unmatched,
     activity: activity.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 100),
     home: scope.orgId,
     now,
@@ -227,6 +238,15 @@ export async function operate(
     return save("Preview discarded.");
   }
   if (c.mode === "follow" && !d) {
+    const replies = schema.contractorReplies;
+    if (
+      c.minutes &&
+      (await db.$count(
+        replies,
+        and(eq(replies.orgId, job.orgId), eq(replies.workOrderId, id), isNull(replies.reviewedAt)),
+      ))
+    )
+      return { error: "Review the new contractor text before moving this order to Waiting." };
     if (c.minutes) state.follow = { at: new Date(Date.now() + c.minutes * 60000).toISOString(), stamp: job.stamp };
     else delete state.follow;
     log(
@@ -263,6 +283,34 @@ export async function operate(
   }
   if (c.mode !== "approve" || !d || c.token !== d.token || !valid(job, d)) return stale;
 
+  const replies = schema.contractorReplies;
+  const smsRecipient = d.route.role === "vendor" && d.route.channel === "sms" ? d.route.recipient : null;
+  const unresolved = async () =>
+    !!smsRecipient &&
+    !!(await db.$count(
+      replies,
+      and(eq(replies.phone, smsRecipient), isNull(replies.workOrderId), isNull(replies.reviewedAt)),
+    ));
+  if (await unresolved())
+    return { error: "This contractor has a text waiting for a match. Check Attention before sending." };
+  // Snapshot exact IDs. A new inbound text arriving while the provider is
+  // processing this send must never be marked reviewed by that send.
+  const acknowledged =
+    smsRecipient && d.route.vendorId
+      ? await db
+          .select({ id: replies.id })
+          .from(replies)
+          .where(
+            and(
+              eq(replies.workOrderId, id),
+              eq(replies.orgId, job.orgId),
+              eq(replies.vendorId, d.route.vendorId),
+              eq(replies.phone, smsRecipient),
+              isNull(replies.reviewedAt),
+            ),
+          )
+      : [];
+
   // Claim before I/O. Concurrent approvals, stale tabs and browser retries all
   // lose this comparison. A crash after claiming leaves a visible lock.
   d.state = "sending";
@@ -272,7 +320,7 @@ export async function operate(
   let outcome: Delivery = "uncertain";
   try {
     const [current] = await readOrders(db, id);
-    if (!current || !valid(current, d) || !(await ownerScope(session, db))) {
+    if (!current || !valid(current, d) || (await unresolved()) || !(await ownerScope(session, db))) {
       delete state.draft;
       log("Stopped before sending. Review details again.");
       return (await write(revision + 1)) ? stale : { error: uncertain };
@@ -294,7 +342,21 @@ export async function operate(
       };
   }
   if (!(await write(revision + 1)) || outcome === "uncertain") return { error: uncertain };
+  if (outcome === "sent" && acknowledged.length) {
+    await db
+      .update(replies)
+      .set({ reviewedAt: new Date(), resolvedBy: scope.ownerId })
+      .where(
+        and(
+          inArray(
+            replies.id,
+            acknowledged.map((m) => m.id),
+          ),
+          isNull(replies.reviewedAt),
+        ),
+      );
+  }
   return outcome === "sent"
-    ? { notice: "Provider accepted the message. Follow-up is in Waiting." }
+    ? { notice: "Provider accepted the message. Check Attention for any other replies." }
     : { error: "The provider declined the message. Review again before retrying." };
 }
