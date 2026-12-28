@@ -49,7 +49,19 @@ export async function ownerBook(db: DB, session: Session | null) {
         continue;
       }
       const { card, progress } = p.data;
-      cards.set(card.id, { ...(cards.get(card.id) ?? card), ...progress, revision: r.revision });
+      const override = progress.researched;
+      cards.set(card.id, {
+        ...(cards.get(card.id) ?? card),
+        ...progress,
+        ...(override && {
+          contact: override.contact,
+          person: override.person,
+          phone: override.phone,
+          email: override.email,
+          verifiedOn: override.verifiedOn,
+        }),
+        revision: r.revision,
+      });
     }
   }
   return { leads: [...cards.values()], profiles, problem, discovery };

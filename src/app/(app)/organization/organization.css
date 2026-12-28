@@ -574,3 +574,126 @@
   cursor: pointer;
   margin-right: 0.6rem;
 }
+
+.gl-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.38rem;
+  margin-bottom: 0.9rem;
+}
+.gl-toolbar button {
+  color: var(--muted);
+  padding: 0.57rem 0.7rem;
+  font-size: 0.91rem;
+  border-radius: 0.65rem;
+  font-weight: 600;
+  min-height: 2.65rem;
+}
+.gl-toolbar button:hover {
+  background: #e5eeea;
+}
+.gl-toolbar button[aria-pressed="true"] {
+  color: white;
+  background: var(--ink);
+}
+.gl-toolbar b {
+  font-variant-numeric: tabular-nums;
+  margin-left: 0.15rem;
+  font-weight: 500;
+}
+.gl-toolbar button:last-child {
+  margin-left: auto;
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 0.23rem;
+}
+.gl-hint {
+  color: var(--muted);
+  margin: -0.2rem 0 0.9rem;
+  font-size: 0.87rem;
+}
+.gl-score {
+  color: var(--ink);
+  font-weight: 720;
+  margin-right: 0.3rem;
+  font-variant-numeric: tabular-nums;
+}
+.gl-pending {
+  color: #85501b;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+.gl-flow {
+  min-inline-size: 0;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.85rem;
+}
+.gl-entry {
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border);
+  font-size: 0.93rem;
+}
+.gl-fold {
+  border-top: 1px solid var(--border);
+}
+.gl-fold > summary {
+  padding-block: 0.68rem;
+  font-weight: 620;
+  font-size: 0.94rem;
+  color: var(--green);
+  cursor: pointer;
+}
+.gl-flow .gl-fold + .gl-fold {
+  margin-top: -0.7rem;
+}
+.gl-check {
+  display: flex;
+  gap: 0.65rem;
+  align-items: flex-start;
+  font-size: 0.93rem;
+  cursor: pointer;
+}
+.od .gl-check input {
+  flex-shrink: 0;
+  width: 1.25rem;
+  min-height: 1.25rem;
+  margin-top: 0.1rem;
+  accent-color: var(--green);
+}
+.gl-copy {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.gl-preview {
+  padding: 0.95rem;
+  background: #f3f7f5;
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+}
+.gl-preview .gl-copy {
+  background: white;
+  padding: 0.85rem;
+  border-radius: 0.6rem;
+}
+.gl-flow [role="status"] {
+  color: var(--green);
+  font-weight: 600;
+}
+.gl-flow :is(button, a, input, textarea, select) {
+  scroll-margin-top: 8rem;
+}
+.od .od-upload {
+  margin-bottom: 1rem;
+}
+@media (max-width: 38rem) {
+  .gl-toolbar {
+    gap: 0.22rem;
+  }
+  .gl-toolbar button {
+    padding-inline: 0.43rem;
+    font-size: 0.83rem;
+  }
+}

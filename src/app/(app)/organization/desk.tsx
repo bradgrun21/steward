@@ -6,18 +6,10 @@ import { openClient } from "@/app/actions/access";
 import { Icon, type IconName } from "@/components/icon";
 import { useBackLayer } from "@/components/workspace-back";
 import { formatDate, formatDateTime } from "@/lib/dates";
-import {
-  cities,
-  stages,
-  signals,
-  due,
-  finalStage,
-  inquiry,
-  type Lead,
-  type DailyScan,
-  scanSources,
-} from "@/lib/owner-model";
+import { cities, stages, signals, due, finalStage, type Lead, type DailyScan, scanSources } from "@/lib/owner-model";
 import type { Account } from "@/lib/owner-store";
+import { Outreach } from "./outreach";
+import { priority } from "@/lib/owner-priority";
 import { saveOwner, importOwnerLeads } from "./actions";
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
@@ -30,6 +22,8 @@ type Props = {
   today: string;
   initialView: View;
   problem: boolean;
+  startImport: boolean;
+  startCalls: boolean;
   discovery: DailyScan | null;
 };
 type Panel = { kind: "lead" | "account" | "add"; id: string };
@@ -40,6 +34,7 @@ const icon: Record<Lead["kind"], IconName> = {
   Project: "buildings",
   Referral: "chat",
   Permit: "buildings",
+  Prospect: "vendors",
 };
 const cleanNumber = (s: string) => s.replace(/[^\d+]/g, "");
 function LeadImport({ done }: { done: (count: number) => void }) {
@@ -225,70 +220,6 @@ function Editor({
     </form>
   );
 }
-function Draft({ l }: { l: Lead }) {
-  const [draft, setDraft] = useState(l.draft);
-  const [copied, setCopied] = useState("");
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(draft);
-      setCopied("Copied");
-    } catch {
-      setCopied("Select the text and copy it manually.");
-    }
-  }
-  return (
-    <section>
-      <h3>{l.contact || "Contact"}</h3>
-      <div className="od-line">
-        {l.email && <span>{l.email}</span>}
-        {l.phone && <a href={"tel:" + cleanNumber(l.phone)}>{l.phone}</a>}
-      </div>
-      {l.cc.length > 0 && <p className="od-sub">Copy {l.cc.join(" and ")} on every email.</p>}
-      <label className="od-field">
-        Suggested {l.email ? "email" : l.portal ? "inquiry" : "call"}
-        <textarea
-          rows={5}
-          value={draft}
-          maxLength={1800}
-          onChange={(e) => {
-            setDraft(e.target.value);
-            setCopied("");
-          }}
-        />
-      </label>
-      <div className="od-line">
-        {l.portal && (
-          <a className="od-btn od-primary" href={l.portal} target="_blank" rel="noopener noreferrer">
-            {l.kind === "Permit"
-              ? "Find on Maps"
-              : l.kind === "Bid"
-                ? "Open bid portal"
-                : l.kind === "Subcontract"
-                  ? "View project details"
-                  : l.kind === "Referral"
-                    ? "Open contact link"
-                    : "Open application"}
-          </a>
-        )}
-        {l.email && (
-          <a className={"od-btn " + (!l.portal ? "od-primary" : "")} href={inquiry({ ...l, draft })}>
-            Draft email
-          </a>
-        )}
-        {l.phone && !l.portal && !l.email && (
-          <a className="od-btn od-primary" href={"tel:" + cleanNumber(l.phone)}>
-            Call
-          </a>
-        )}
-        <button className="od-btn" type="button" disabled={!draft} onClick={copy}>
-          Copy text
-        </button>
-        {copied && <small role="status">{copied}</small>}
-      </div>
-      <p className="od-sub">Draft edits last until you close this lead. Record outreach below after you send it.</p>
-    </section>
-  );
-}
 function PersonFields({ contact = "", email = "", phone = "" }: { contact?: string; email?: string; phone?: string }) {
   return (
     <>
@@ -309,7 +240,20 @@ function PersonFields({ contact = "", email = "", phone = "" }: { contact?: stri
     </>
   );
 }
-function LeadDetails({ l, accounts, today, done }: { l: Lead; accounts: Account[]; today: string; done: () => void }) {
+function LeadDetails({
+  l,
+  accounts,
+  today,
+  done,
+  restricted,
+}: {
+  l: Lead;
+  accounts: Account[];
+  today: string;
+  done: () => void;
+  restricted: boolean;
+}) {
+  const rank = priority(l, today);
   return (
     <>
       <section>
@@ -318,6 +262,17 @@ function LeadDetails({ l, accounts, today, done }: { l: Lead; accounts: Account[
           {l.service} · {l.cities.join(", ")}
         </h3>
         <p>{l.reason}</p>
+        <details className="gl-fold">
+          <summary>Priority {rank.score}/100 · Why this score?</summary>
+          <div className="gl-flow">
+            <p className="od-sub">
+              Higher scores move calls up your list. They don’t estimate revenue or closing odds.
+            </p>
+            {rank.reasons.map((reason) => (
+              <span key={reason}>{reason}</span>
+            ))}
+          </div>
+        </details>
         {l.step && <p className="od-note">{l.step}</p>}
         <p className="od-sub">
           {l.kind === "Referral" ? "Added" : "Checked"} {formatDate(l.checked)}
@@ -331,7 +286,7 @@ function LeadDetails({ l, accounts, today, done }: { l: Lead; accounts: Account[
           ))}
         </div>
       </section>
-      <Draft l={l} />
+      <Outreach l={l} restricted={restricted} />
       <Editor mode="track" revision={l.revision} id={l.id} done={done}>
         <h3>Private progress</h3>
         <div className="od-pair">
@@ -603,7 +558,31 @@ function MorningScan({
   );
 }
 
-export function OrganizationDesk({ leadTitle, leads, accounts, today, initialView, problem, discovery }: Props) {
+export function OrganizationDesk({
+  leadTitle,
+  leads,
+  accounts,
+  today,
+  initialView,
+  problem,
+  discovery,
+  startImport,
+  startCalls,
+}: Props) {
+  const [list, selectList] = useState<"all" | "calls" | "review" | "blocked">(startCalls ? "calls" : "all");
+  const [showImport, toggleImport] = useState(startImport);
+  const [order, sortBy] = useState("Priority");
+  const numberKey = (n: string) => n.replace(/\D/g, "").slice(-10);
+  const blocked = new Set(leads.filter((l) => l.blocked && l.phone).map((l) => numberKey(l.phone)));
+  const allowed = (l: Lead) => !l.blocked && !blocked.has(numberKey(l.phone));
+  const callable = (l: Lead) =>
+    !!l.phone &&
+    allowed(l) &&
+    !finalStage(l.stage) &&
+    ((!l.next && l.stage === "New") || due(l, today)) &&
+    (!l.deadline || l.deadline >= today || l.stage === "Quoted");
+  const scores = new Map(leads.map((l) => [l.id, priority(l, today).score]));
+  const score = (l: Lead) => scores.get(l.id) ?? 0;
   const [onlyScan, setOnlyScan] = useState(false);
   const [view, setView] = useState<View>(initialView);
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -616,6 +595,7 @@ export function OrganizationDesk({ leadTitle, leads, accounts, today, initialVie
   const clients = view === "clients",
     follow = view === "follow";
   const clear = () => {
+    selectList("all");
     setOnlyScan(false);
     query("");
     chooseCity("");
@@ -625,6 +605,7 @@ export function OrganizationDesk({ leadTitle, leads, accounts, today, initialVie
   };
   function switchView(v: View) {
     setView(v);
+    toggleImport(false);
     clear();
     notify("");
   }
@@ -639,16 +620,47 @@ export function OrganizationDesk({ leadTitle, leads, accounts, today, initialVie
   const lead = leads.find((l) => l.id === panel?.id),
     account = accounts.find((a) => a.id === panel?.id);
   const match = (...values: unknown[]) => values.join(" ").toLowerCase().includes(q.trim().toLowerCase());
-  const active = leads.filter((l) => !finalStage(l.stage));
+  const active = leads.filter((l) => !l.blocked && !finalStage(l.stage));
   const dated = active.filter((l) => l.next);
-  const filtered = (follow ? [...dated].sort((a, b) => a.next.localeCompare(b.next)) : leads).filter(
+  const filtered = (
+    follow
+      ? [...dated].sort((a, b) => a.next.localeCompare(b.next))
+      : [...leads].sort(
+          (a, b) =>
+            (order === "Priority"
+              ? score(b) - score(a)
+              : order === "Newest"
+                ? b.checked.localeCompare(a.checked)
+                : 0) || a.name.localeCompare(b.name),
+        )
+  ).filter(
     (l) =>
       (!onlyScan || discovery?.ids.includes(l.id)) &&
-      (stage ? stage === l.stage : onlyScan || !finalStage(l.stage)) &&
+      (list === "calls"
+        ? callable(l)
+        : list === "review"
+          ? !!l.review
+          : list === "blocked"
+            ? !!l.blocked
+            : !l.blocked) &&
+      (stage ? stage === l.stage : list === "blocked" || list === "review" || onlyScan || !finalStage(l.stage)) &&
       (!city || l.cities.some((c) => c === city)) &&
       (!kind || kind === l.kind) &&
       (!service || service === l.service) &&
-      match(l.name, l.cities, l.contact, l.phone, l.email, l.service, l.kind, l.reason, l.notes, l.step),
+      match(
+        l.name,
+        l.cities,
+        l.contact,
+        l.person,
+        l.segment,
+        l.phone,
+        l.email,
+        l.service,
+        l.kind,
+        l.reason,
+        l.notes,
+        l.step,
+      ),
   );
   const orgs = accounts
     .filter((a) =>
@@ -734,7 +746,7 @@ export function OrganizationDesk({ leadTitle, leads, accounts, today, initialVie
           </span>
         </div>
       )}
-      {view === "leads" && (
+      {view === "leads" && list === "all" && !showImport && (
         <MorningScan
           scan={discovery}
           today={today}
@@ -745,13 +757,53 @@ export function OrganizationDesk({ leadTitle, leads, accounts, today, initialVie
           }}
         />
       )}
-      {view === "leads" && !leads.length && (
-        <LeadImport
-          done={(n) => {
-            clear();
-            notify(n + " leads imported.");
-          }}
-        />
+      {view === "leads" && (
+        <>
+          <div className="gl-toolbar">
+            {(
+              [
+                ["all", "All leads", active.length],
+                ["calls", "Call list", leads.filter(callable).length],
+                ["review", "Review", leads.filter((l) => l.review).length],
+                ["blocked", "Blocked", leads.filter((l) => l.blocked).length],
+              ] as const
+            ).map(([value, label, n]) =>
+              value === "blocked" && !n ? null : (
+                <button
+                  type="button"
+                  key={value}
+                  aria-pressed={list === value && !onlyScan}
+                  onClick={() => {
+                    clear();
+                    selectList(value);
+                  }}
+                >
+                  {label} <b>{n}</b>
+                </button>
+              ),
+            )}
+            <button type="button" aria-expanded={showImport} onClick={() => toggleImport(!showImport)}>
+              Import
+            </button>
+          </div>
+          {showImport && (
+            <LeadImport
+              done={(n) => {
+                clear();
+                toggleImport(false);
+                notify(
+                  n
+                    ? n + " leads imported. Open Call list to work through your numbers."
+                    : "All leads already on file.",
+                );
+              }}
+            />
+          )}
+          {list === "calls" && <p className="gl-hint">New calls and due follow-ups. Tap for a script and call log.</p>}
+          {list === "review" && (
+            <p className="gl-hint">Each message needs your approval. Open a draft to edit, discard or approve it.</p>
+          )}
+        </>
       )}
       {(clients || leads.length > 0) && (
         <div className="od-filters">
@@ -767,20 +819,31 @@ export function OrganizationDesk({ leadTitle, leads, accounts, today, initialVie
           </label>
           {!clients && (
             <>
+              {!follow && (
+                <select aria-label="Sort leads" value={order} onChange={(e) => sortBy(e.target.value)}>
+                  <option>Priority</option>
+                  <option>Newest</option>
+                  <option>Name</option>
+                </select>
+              )}
               <Filter label="All cities" value={city} options={cities} set={chooseCity} />
-              <Filter
-                label="All services"
-                value={service}
-                options={Array.from(new Set(leads.map((l) => l.service))).sort()}
-                set={chooseService}
-              />
-              <Filter label="All sources" value={kind} options={signals} set={chooseKind} />
-              <Filter
-                label="Active stages"
-                value={stage}
-                options={follow ? stages.filter((s) => !finalStage(s)) : stages}
-                set={chooseStage}
-              />
+              {list === "all" && (
+                <>
+                  <Filter
+                    label="All services"
+                    value={service}
+                    options={Array.from(new Set(leads.map((l) => l.service))).sort()}
+                    set={chooseService}
+                  />
+                  <Filter label="All sources" value={kind} options={signals} set={chooseKind} />
+                  <Filter
+                    label="Active stages"
+                    value={stage}
+                    options={follow ? stages.filter((s) => !finalStage(s)) : stages}
+                    set={chooseStage}
+                  />
+                </>
+              )}
             </>
           )}
         </div>
@@ -834,10 +897,22 @@ export function OrganizationDesk({ leadTitle, leads, accounts, today, initialVie
                     </span>
                     <span className="od-body">
                       <span className="od-type">
+                        <span className="gl-score">{score(l)}/100</span>{" "}
                         {l.kind === "Permit" ? "Permit prospect" : l.kind} · {l.service} · {l.cities.join(", ")}
                       </span>
                       <strong>{l.name}</strong>
-                      <span>{l.reason}</span>
+                      {list === "calls" ? (
+                        <span>
+                          {l.phone} · {l.person || l.contact || "Business line"}
+                        </span>
+                      ) : (
+                        <span>{l.reason}</span>
+                      )}
+                      {l.review && (
+                        <span className="gl-pending">
+                          {l.review.state === "Review" ? l.review.channel + " for approval" : "Check delivery"}
+                        </span>
+                      )}
                     </span>
                     <When lead={l} today={today} />
                     <Icon name="down" className="size-4 -rotate-90" />
@@ -847,23 +922,17 @@ export function OrganizationDesk({ leadTitle, leads, accounts, today, initialVie
               <div className="od-empty">
                 {follow && !dated.length
                   ? "Set a follow-up date inside a lead to see it here."
-                  : "No matches. Try a different filter."}
+                  : list === "review" && !leads.some((l) => l.review)
+                    ? "No messages waiting for approval."
+                    : list === "calls" && !leads.some(callable)
+                      ? "No new calls or follow-ups due."
+                      : "No matches. Try a different filter."}
               </div>
             )}
           </div>
         </>
       )}
-      {view === "leads" && leads.length > 0 && (
-        <details className="od-import">
-          <summary>Import leads</summary>
-          <LeadImport
-            done={(n) => {
-              clear();
-              notify(n ? n + " new leads imported." : "All leads already on file.");
-            }}
-          />
-        </details>
-      )}
+
       {!clients && leads.length > 0 && (
         <p className="od-foot">
           Select a lead for evidence, contact options and a draft. Confirm availability and any addenda before quoting.
@@ -881,7 +950,7 @@ export function OrganizationDesk({ leadTitle, leads, accounts, today, initialVie
       )}
       {panel?.kind === "lead" && lead && (
         <PanelWindow key={lead.id} title={lead.name} tag={lead.kind} close={() => setPanel(null)}>
-          <LeadDetails l={lead} today={today} accounts={accounts} done={done} />
+          <LeadDetails l={lead} restricted={!allowed(lead)} today={today} accounts={accounts} done={done} />
         </PanelWindow>
       )}
       {panel?.kind === "account" && account && (

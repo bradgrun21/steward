@@ -20,6 +20,7 @@ export default async function OrganizationPage({ searchParams }: { searchParams:
     ...org,
     ...(profiles.get(org.id) ?? { details: blank, revision: 0 }),
   }));
+  const view = (await searchParams).view;
   return (
     <OrganizationDesk
       leadTitle={"Grun Leads"}
@@ -28,7 +29,9 @@ export default async function OrganizationPage({ searchParams }: { searchParams:
       problem={problem}
       discovery={discovery}
       today={todayIn("America/Chicago")}
-      initialView={(await searchParams).view === "clients" ? "clients" : "leads"}
+      initialView={view === "clients" ? "clients" : "leads"}
+      startImport={view === "import"}
+      startCalls={view === "calls"}
     />
   );
 }

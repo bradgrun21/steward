@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const cities = ["McAllen", "Edinburg", "Mission", "Palmview", "Pharr", "Weslaco"] as const;
 export const stages = ["New", "Contacted", "Walkthrough", "Quoted", "Won", "Pass"] as const;
-export const signals = ["Bid", "Subcontract", "Vendor intake", "Project", "Referral", "Permit"] as const;
+export const signals = ["Bid", "Subcontract", "Vendor intake", "Project", "Referral", "Permit", "Prospect"] as const;
 
 const text = (limit: number) => z.string().trim().max(limit);
 const email = z.email().max(254).or(z.literal(""));
@@ -24,6 +24,25 @@ const link = z
     }
   });
 const date = z.iso.date().or(z.literal(""));
+export const segments = [
+  "Property management",
+  "Apartments",
+  "Retail center",
+  "Venue",
+  "Fitness",
+  "Office",
+  "Education",
+  "Clinic",
+  "",
+] as const;
+export const businessContact = z.object({
+  person: text(100),
+  contact: text(140),
+  phone,
+  email,
+  source: link.or(z.literal("")),
+  verifiedOn: date,
+});
 export const opportunity = z
   .object({
     id: z.string().regex(/^[a-z0-9-]{1,72}$/),
@@ -36,6 +55,10 @@ export const opportunity = z
     checked: z.iso.date(),
     deadline: date.default(""),
     target: date.default(""),
+    segment: z.enum(segments).optional(),
+    person: text(100).optional(),
+    verifiedOn: date.optional(),
+    callOn: date.optional(),
     contact: text(140).default(""),
     phone: phone.default(""),
     email: email.default(""),
@@ -48,11 +71,45 @@ export const opportunity = z
     portal: link.or(z.literal("")).default(""),
   })
   .refine((o) => Boolean(o.phone || o.email || o.portal), { message: "Enter a phone, email or secure contact link." });
+export const messageCopy = z.object({
+  channel: z.enum(["Email", "Text"]),
+  to: text(254).min(1),
+  cc: z.array(z.email()).max(4),
+  subject: text(180).refine((s) => !/[\r\n]/.test(s)),
+  body: text(1800).min(1),
+});
+export const review = messageCopy.extend({
+  token: z.uuid(),
+  at: z.iso.datetime(),
+  sender: text(320),
+  state: z.enum(["Review", "Sending", "Uncertain"]),
+});
+export const outcomes = ["Spoke", "Voicemail", "No answer", "Walkthrough booked", "Do not contact"] as const;
+export const touch = z.object({
+  at: z.iso.datetime(),
+  action: z.enum([
+    ...outcomes,
+    "Email accepted",
+    "Email failed",
+    "Email uncertain",
+    "Text approved",
+    "Cleared after check",
+  ]),
+  to: text(254),
+  message: messageCopy.optional(),
+});
+export type MessageCopy = z.infer<typeof messageCopy>;
+export type Review = z.infer<typeof review>;
+export type Touch = z.infer<typeof touch>;
 export const tracking = z.object({
   stage: z.enum(stages),
   next: date,
   notes: text(4000),
   clientId: z.uuid().or(z.literal("")),
+  researched: businessContact.optional(),
+  blocked: z.boolean().optional(),
+  review: review.optional(),
+  history: z.array(touch).max(100).optional(),
 });
 export const profile = z.object({
   contact: text(140),
@@ -96,7 +153,7 @@ export function finalStage(s: Tracking["stage"]) {
   return s === "Pass" || s === "Won";
 }
 export function due(lead: Lead, today: string) {
-  return !finalStage(lead.stage) && !!lead.next && lead.next <= today;
+  return !lead.blocked && !finalStage(lead.stage) && !!lead.next && lead.next <= today;
 }
 export function inquiry(o: Opportunity) {
   const query = new URLSearchParams({

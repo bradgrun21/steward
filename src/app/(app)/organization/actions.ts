@@ -6,6 +6,7 @@ import { getDb, schema } from "@/db";
 import { getSession } from "@/lib/auth";
 import { todayIn } from "@/lib/dates";
 import { opportunity, initial, profile, tracking } from "@/lib/owner-model";
+import { changeLead, type OutreachInput, type OutreachResult } from "@/lib/owner-outreach";
 import { ownerScope } from "@/lib/owner-scope";
 import { ownerBook, saveRecord, importCards } from "@/lib/owner-store";
 
@@ -45,12 +46,22 @@ export async function saveOwner(form: FormData): Promise<{ error?: string; id?: 
     content = { card: card.data, progress: initial };
     key = "lead:" + id;
   } else if (raw.mode === "track") {
-    const progress = tracking.safeParse(raw);
+    const progress = tracking.safeParse({ stage: raw.stage, next: raw.next, notes: raw.notes, clientId: raw.clientId });
     if (!progress.success) return invalid;
     if (progress.data.clientId && !(await validClient(progress.data.clientId))) return invalid;
     const card = (await ownerBook(db, session)).leads.find((l) => l.id === raw.id);
     if (!card || card.revision !== revision) return stale;
-    content = { card: opportunity.parse(card), progress: progress.data };
+    if (card.review && card.review.state !== "Review")
+      return { error: "Check pending delivery before updating this lead." };
+    content = {
+      card: opportunity.parse(card),
+      progress: tracking.parse({
+        ...card,
+        ...progress.data,
+        ...(card.blocked && { next: "" }),
+        ...(["Won", "Pass"].includes(progress.data.stage) && { review: undefined }),
+      }),
+    };
     key = "lead:" + card.id;
   } else if (raw.mode === "profile") {
     const p = profile.safeParse(raw);
@@ -67,6 +78,15 @@ export async function saveOwner(form: FormData): Promise<{ error?: string; id?: 
   if (!(await saveRecord(db, session, key, revision, content))) return stale;
   revalidatePath("/organization");
   return { id: key.slice(key.indexOf(":") + 1) };
+}
+
+export async function updateLead(id: string, revision: number, command: OutreachInput): Promise<OutreachResult> {
+  const session = await getSession();
+  if (!session || !(await ownerScope(session))) return { error: "Access unavailable." };
+  if (typeof id !== "string" || !Number.isSafeInteger(revision)) return { error: "Invalid lead." };
+  const result = await changeLead(await getDb(), session, id, revision, command);
+  revalidatePath("/organization");
+  return result;
 }
 
 export async function importOwnerLeads(data: FormData): Promise<{ error?: string; added?: number }> {
