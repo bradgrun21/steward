@@ -73,6 +73,9 @@ export default async function SettingsPage() {
         {admin && (
           <Card className="p-5">
             <h2 className="font-semibold text-slate-900">Organization</h2>
+            <Link className="mt-3 block border-b border-slate-100 pb-3 text-sm font-semibold text-brand hover:underline" href="/vendors/hours">
+              Office hours and vendor visits
+            </Link>
             <details className="mt-3 border-b border-slate-100 pb-3 text-sm">
               <GroupSummary compact icon="camera" title="Workspace photo" />
               <ActionForm action={updateCover} className="mt-3 space-y-3">

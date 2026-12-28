@@ -1,3 +1,4 @@
+import { needsReview, officeConflicts } from "@/lib/office-store";
 import { myDay } from "@/lib/my-day";
 import { and, asc, eq, gte, lt, lte, sql, type SQL } from "drizzle-orm";
 import { openSuggestions } from "@/components/suggestion-list";
@@ -37,7 +38,7 @@ export default async function Dashboard() {
   );
   const filtered = (where: SQL | undefined) => sql<number>`count(*) filter (where ${where})`.mapWith(Number);
   const jobs = (view: WorkView) => filtered(workFilter(view, today, user.id));
-  const [counts, orders, due, schedule, notes, brief] = await Promise.all([
+  const [counts, orders, due, schedule, notes, brief, visitsToReview] = await Promise.all([
     work
       ? db
           .select({
@@ -79,6 +80,7 @@ export default async function Dashboard() {
       : [],
     admin ? openSuggestions(org.id) : [],
     admin ? buildBrief(org, now) : [],
+    admin ? officeConflicts(org.id, today, 14, false).then(rows => rows.filter(needsReview).length) : 0,
   ]);
   // The active preview is already priority sorted. Only fetch more when
   // priority jobs exceed the preview or are attached to a scheduled visit.
@@ -106,6 +108,12 @@ export default async function Dashboard() {
     {trouble.length > 0 && (
       <Link href="/settings#jobs" data-trouble className="mb-4 block rounded-xl bg-red-50 px-4 py-3 text-sm text-red-900 hover:bg-red-100">
         <strong>{trouble.length === 1 ? "An automatic job needs" : `${trouble.length} automatic jobs need`} a look:</strong> {trouble.join(", ")}
+      </Link>
+    )}
+    {visitsToReview > 0 && (
+      <Link href="/vendors/hours#visits" className="mb-4 flex flex-wrap items-center justify-between gap-1 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-950 hover:bg-amber-100">
+        <strong>{visitsToReview} vendor {visitsToReview === 1 ? "visit needs" : "visits need"} an office hours check in the next 14 days</strong>
+        <span className="font-semibold">Review visits →</span>
       </Link>
     )}
     <Today

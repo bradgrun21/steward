@@ -1529,3 +1529,23 @@ export const contractorReplies = pgTable("contractor_replies", {
   index("contractor_replies_review_idx").on(t.reviewedAt),
   check("reply_scope",sql`(${t.orgId} IS NULL) = (${t.workOrderId} IS NULL)`),
 ]);
+
+// One versioned schedule per client. Office changes never alter work orders.
+export const officeHours = pgTable("office_hours", {
+  orgId: uuid("org_id").primaryKey().references(() => organizations.id, { onDelete: "cascade" }),
+  revision: uuid("revision").notNull().defaultRandom(),
+  settings: jsonb("settings").$type<import("../lib/office-hours").OfficeHours>().notNull(),
+});
+
+export const officeReviews = pgTable("office_reviews", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  key: text("key").notNull(),
+  day: date("day").notNull(),
+  state: text("state", { enum: ["contacted", "access", "sending", "sent", "uncertain", "verified"] }).notNull(),
+  actor: uuid("actor").references(() => users.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  uniqueIndex("office_review_once").on(t.orgId, t.key),
+  index("office_review_day").on(t.orgId, t.day),
+  check("office_review_state", sql`${t.state} IN ('contacted', 'access', 'sending', 'sent', 'uncertain', 'verified')`),
+]);

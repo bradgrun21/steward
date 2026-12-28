@@ -66,6 +66,7 @@ export default async function VendorsPage({ searchParams }: { searchParams: Prom
         action={
           <div className="flex flex-wrap gap-2">
             <Link href="/vendors/new" className={buttonClass}>Add vendor</Link>
+            {user.role === "admin" && <Link href="/vendors/hours" className={secondaryButtonClass}>Office hours</Link>}
             {user.role === "admin" && <Link href="/vendors/import" className={secondaryButtonClass}>Import from a spreadsheet</Link>}
           </div>
         }
