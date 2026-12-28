@@ -127,15 +127,18 @@ export async function operations(db: DB, session: Session | null) {
   const now = Date.now();
   const jobs = orders.map((job) => {
     const texts = threads.get(job.id) ?? [];
-    const reply = texts.find((m) => m.unread) ?? texts.at(0);
     const row = saved.get(job.id);
+    const { advice, conversation } = workConversation(job, texts, row?.data.history ?? []);
+    const reply =
+      texts.find((m) => m.unread) ?? texts.find((m) => m.id === conversation.sourceId) ?? texts.at(0);
     const d = row?.data.draft;
     const follow = row?.data.follow;
     const changed = !!follow && follow.stamp !== job.stamp;
     return {
       ...job,
       reply,
-      ...workConversation(job, texts, row?.data.history ?? []),
+      advice,
+      conversation,
       previousReplies: texts.filter((m) => m.id !== reply?.id),
       revision: row?.revision ?? 0,
       lastSent: row?.data.history.find((item) => item.note === "Accepted by provider"),

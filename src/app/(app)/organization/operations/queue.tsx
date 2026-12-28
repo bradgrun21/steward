@@ -137,7 +137,11 @@ function Compose({ job, role, apply }: { job: Job; role: Coordinator; apply: App
     d?.subject || "Work order #" + job.input.number + " · " + (vendor ? "Service inquiry" : "Quick update"),
   );
   const suggested = (id: string) =>
-    incoming && id && id !== originalRoute?.id ? job.conversation.alternate : advice.message;
+    job.conversation.contacted[role] && !job.conversation.unresolved
+      ? ""
+      : incoming && id && id !== originalRoute?.id
+        ? job.conversation.alternate
+        : advice.message;
   const [body, setBody] = useState(d?.body ?? suggested(to));
   const target = routes.find((r) => r.id === to);
   const [tailored, setTailored] = useState(false);
@@ -275,7 +279,7 @@ function Review({ job, apply }: { job: Job; apply: Apply }) {
   const { contacted, hasContext, verified, unresolved } = job.conversation;
   const [role, setRole] = useState<Coordinator>(
     job.draft?.route.role ??
-      (contacted.vendor && !contacted.facilities
+      (job.conversation.reported && contacted.vendor && !contacted.facilities
         ? "facilities"
         : job.reply?.unread || (job.input.vendorStatus && !job.hold)
           ? "vendor"
@@ -286,6 +290,10 @@ function Review({ job, apply }: { job: Job; apply: Apply }) {
   if (job.draft && (!editing || verified || job.reply?.recover))
     return <Preview job={job} d={job.draft} apply={apply} edit={() => setEditing(true)} />;
   if (verified || job.reply?.recover) return null;
+  // An older unmatched text can be attached after a more recent one was reviewed.
+  // Never put one contact's suggestion in a composer addressed to the other.
+  if (hasContext && job.conversation.sourceId !== job.reply?.id)
+    return <p className="op-warn">Review the earlier text above before replying to the latest update.</p>;
   return (
     <section className="op-card">
       {editing ? (
@@ -660,7 +668,7 @@ export function Queue({
             <Closeout job={job} home={data.home} />
             <Review
               job={job}
-              key={[job.id, job.revision, job.reply?.id, job.reply?.unread].join(":")}
+              key={[job.id, job.revision, job.reply?.id, job.conversation.sourceId, job.reply?.insight.kind].join(":")}
               apply={apply}
             />
           </div>

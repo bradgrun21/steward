@@ -13,6 +13,8 @@ export type ReplyInsight = {
   timing: string | null;
   amounts: { label: string; cents: number }[];
   serviceIncluded?: boolean;
+  onSite?: boolean;
+  timeOnly?: boolean;
   source: "rules" | "ai";
 };
 
@@ -183,7 +185,12 @@ function read(body: string) {
     /\b(?:late|behind|delay\w*|reschedule|running over|atrasad[oa]s?|retras[oa]|voy tarde|demor[ao])\b/i.test(
       text,
     );
+  const onSite =
+    !text.includes("?") &&
+    /(?:^|[.!] )(?:(?:i(?:'m| am)|we(?:'re| are)) (?:here|on[- ]?site)|(?:i|we)(?:'ve| have)? arrived|ya llegue)\b/i.test(text);
   const arriving =
+    onSite ||
+    (!!timing && /\beta(?: is| of)?[ :]+(?:today |tomorrow )?\d/i.test(text) && !text.includes("?")) ||
     /\b(?:on (?:my|our|the) way|(?:min(?:ute)?s?|hours?) (?:away|out)|en route|omw|headed (?:there|over)|arriv(?:ing|ed)|on[- ]?site|i'm here|en camino|voy para alla|ya llegue)\b/i.test(
       text,
     );
@@ -196,12 +203,13 @@ function read(body: string) {
     /\b(?:fixed|repaired|completed|finished|done|(?:repair|work|job|service) (?:is )?complete|issue (?:is )?resolved|(?:working|cooling) again|all set|ya quedo|termine|reparad[oa]|arreglad[oa]|trabajo (?:terminado|completado)|ya (?:funciona|esta funcionando))\b/i.test(
       text,
     );
+  const timeOnly = !!timing && original.replace(/[.!]$/, "") === timing;
   const available =
     !future &&
     (/\b(?:available|can (?:be|come|make|do|stop|take|swing|go|get|send)|works for (?:us|me)|(?:will|'ll) be there|be there|puedo|podemos|disponible|llego|llegamos)\b/i.test(
       text,
     ) ||
-      (!!timing && (/\b(?:eta|at|by|a las|there|tomorrow|manana)\b/i.test(text) || original === timing)));
+      (!!timing && (/\b(?:eta|at|by|a las|there|tomorrow|manana)\b/i.test(text) || timeOnly)));
   const negated =
     unresolved.test(text) || /\b(?:not (?:on|late)|isn'?t|haven'?t|no (?:esta|he terminado))\b/i.test(text);
   const conflictingOffer =
@@ -245,6 +253,8 @@ function read(body: string) {
       source,
       summary: [descriptions[kind], details].filter(Boolean).join(" "),
     };
+    if (kind === "available" && timeOnly) detail.timeOnly = true;
+    if (kind === "arriving" && onSite) detail.onSite = true;
     const included = kind === "estimate" ? feeIncluded(text) : undefined;
     if (included !== undefined) detail.serviceIncluded = included;
     return detail;
@@ -287,15 +297,16 @@ export async function analyzeReply(body: string): Promise<ReplyInsight> {
   return fallback;
 }
 
-function reviewCost(amounts: ReplyInsight["amounts"], nte: number | null) {
+function reviewCost({ amounts, serviceIncluded }: ReplyInsight, nte: number | null) {
   if (!amounts.length) return "";
   const fee = amounts.find((a) => a.label === "service call");
   const total = amounts.some((a) => a.label === "total");
-  const review = fee
-    ? total
-      ? "Check whether the total includes the service call."
-      : "Verify what the " + money(fee.cents) + " service call covers."
-    : "Verify the itemized total.";
+  let review = "Verify the itemized total.";
+  if (serviceIncluded === true) review = "The contractor says the service call is included.";
+  else if (serviceIncluded === false) review = "The service call is separate. Review it before approving any cost.";
+  else if (fee) review = total
+    ? "Check whether the total includes the service call."
+    : "Verify what the " + money(fee.cents) + " service call covers.";
   if (nte === null) return review + " No spending limit is set.";
   const limit = money(nte * 100);
   // When the fee and the total are both high, surface the total first.
@@ -424,6 +435,55 @@ function serviceFee(info: ReplyInsight, context?: ReplyContext) {
   return null;
 }
 
+// Echo only a single unambiguous clock value. A relative delay is not a
+// revised appointment. An elapsed ETA calls for a status check, not a booking.
+function arrivalUpdate(info: ReplyInsight, context?: ReplyContext): [string, string, string] | null {
+  if (info.onSite && info.kind === "arriving")
+    return [
+      "Technician on site",
+      "The technician reports being on site. Please let us know if there are any access issues.",
+      "Thanks for checking in. Please send your findings before starting any repairs.",
+    ];
+  const timing = info.timing;
+  if (!timing) return null;
+  const day = timing.match(dayOnly)?.[0];
+  const time = timing.slice(day?.length ?? 0);
+  if (!oneClock.test(time) || ambiguous.test(time)) return null;
+  const date = proposedDay(day?.trim() ?? "today", time, context);
+  if (day && !date) return null;
+  const eta = day && date ? date.short + " at " + time : time;
+  if (date?.passed)
+    return [
+      "Check arrival",
+      "The technician gave an ETA of " + eta + ". Did they arrive?",
+      "You gave an ETA of " + eta + ". Were you able to get on site?",
+    ];
+  return [
+    "Arrival update",
+    "The technician expects to arrive at " + time + (day && date ? " on " + date.short : "") +
+      ". Please let us know if access will be an issue.",
+    "Thanks for the update. We have your ETA as " + eta + ". Please let us know when you're on site.",
+  ];
+}
+
+function estimateQuestion(info: ReplyInsight, fee: string | null) {
+  const has = (label: string) => info.amounts.some((a) => a.label === label);
+  const missing = ["parts", "labor"].filter((label) => !has(label));
+  const charge = fee ? "the " + fee + " service call" : "the service call";
+  if (missing.length === 2) {
+    if (info.serviceIncluded === true) return "Could you break down the parts and labor for me?";
+    if (info.serviceIncluded === false)
+      return "Could you send a breakdown of parts and labor with the service call shown separately?";
+    return "Could you break down parts and labor and confirm whether the total includes " + charge + "?";
+  }
+  const questions: string[] = [];
+  if (missing.length) questions.push("What is the cost for " + missing[0] + "?");
+  if (!has("total") && !has("estimate")) questions.push("What is the total for the repair?");
+  if (info.serviceIncluded === undefined && (fee || has("service call")))
+    questions.push("Does the total include " + charge + "?");
+  return questions.join(" ") || "We'll review the charges and get back to you.";
+}
+
 export function replyAdvice(
   info: ReplyInsight,
   number: number,
@@ -435,25 +495,25 @@ export function replyAdvice(
   const fee = serviceFee(info, context);
   const charge = fee ? "the " + fee + " service call" : "the service call";
   const onlyFee = info.amounts.length === 1 && info.amounts[0].label === "service call";
-  const quote =
-    info.serviceIncluded === true
-      ? "Could you break down the parts and labor for me?"
-      : info.serviceIncluded === false
-        ? "Could you send a breakdown of parts and labor with the service call shown separately?"
-        : "Could you break down parts and labor and confirm whether the total includes " + charge + "?";
+  // A bare clock can answer the ETA question after a delay. An offer of a
+  // different visit still needs to be handled as a proposal.
+  const revisedTime = info.timeOnly && context?.previous[0]?.kind === "delayed";
+  const arrival = info.kind === "arriving" || info.kind === "delayed" || revisedTime
+    ? arrivalUpdate(info, context)
+    : null;
   const messages: Record<ReplyKind, [string, string, string]> = {
-    available: ["Check the proposed visit", visit.manager, visit.vendor],
+    available: arrival ?? ["Check the proposed visit", visit.manager, visit.vendor],
     declined: [
       "Review alternatives",
       "The contractor may be unavailable. How is this affecting operations now?",
       "Thanks for letting me know. Is there another time that works, or should we find another contractor?",
     ],
-    arriving: [
+    arriving: arrival ?? [
       "Verify arrival",
       "The contractor is on the way or on site. Have you seen them yet?",
       "Thanks for the update. Please let me know when you're on site.",
     ],
-    delayed: [
+    delayed: arrival ?? [
       "Verify the delay",
       "The contractor is running late. How late can you let them in?",
       "Thanks for letting me know. When do you expect to arrive?",
@@ -468,7 +528,7 @@ export function replyAdvice(
     estimate: [
       "Review the estimate",
       "We've heard back from the contractor. Is the issue still affecting operations?",
-      onlyFee ? "Thanks! Does " + charge + " go toward the repair?" : "Thanks for the estimate. " + quote,
+      onlyFee ? "Thanks! Does " + charge + " go toward the repair?" : "Thanks for the estimate. " + estimateQuestion(info, fee),
     ],
     unclear: [
       "Clarify the reply",
@@ -477,19 +537,22 @@ export function replyAdvice(
     ],
   };
   const [headline, manager, question] = messages[info.kind] ?? messages.unclear;
-  const cost = reviewCost(info.amounts, nte);
+  const cost = reviewCost(info, nte);
   const pricing =
     cost && !["estimate", "completed", "declined", "unclear"].includes(info.kind)
       ? onlyFee
         ? " Does " + charge + " go toward the repair?"
         : " Does that total include the service call?"
       : "";
-  const next = info.kind === "estimate" ? "" : descriptions[info.kind];
+  const next = info.kind === "estimate" ? ""
+    : arrival
+      ? "The contractor reported an arrival update. The schedule is unchanged."
+      : descriptions[info.kind];
   const hold = info.kind === "completed" ? "" : " This does not authorize a visit, work or charges.";
   return {
     facilities: {
       headline,
-      reason: descriptions[info.kind] ?? descriptions.unclear,
+      reason: arrival ? next : descriptions[info.kind] ?? descriptions.unclear,
       message: reference + manager,
     },
     vendor: {

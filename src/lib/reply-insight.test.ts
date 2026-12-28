@@ -303,3 +303,51 @@ test("verification is distinct from contractor completion, uncertain results and
   ])
     assert.notEqual(localInsight(text).kind, "completed", text);
 });
+
+test("#57 acknowledges a revised ETA without asking for the time again", () => {
+  const delay = localInsight("My last job ran long. I’m running 45 minutes late.");
+  const context = { ...ctx, receivedAt: "2026-12-28T11:20:00Z", previous: [delay] };
+  for (const body of [
+    "I’m on my way. ETA is 10:45 AM.",
+    "ETA is 10:45 AM.",
+    "Running late, ETA 10:45 AM.",
+    "10:45 AM.",
+  ]) {
+    const update = replyAdvice(localInsight(body), 57, 500, context);
+    for (const draft of [update.vendor.message, update.facilities.message]) {
+      assert.match(draft, /10:45 AM/, body);
+      assert.doesNotMatch(draft, /what time|arrival window|which day|expect to arrive|scheduled|booked/i);
+    }
+    assert.match(update.vendor.message, /on site/);
+    assert.match(update.vendor.message, /does not authorize/);
+    assert.doesNotMatch(update.facilities.message, /\$|charges/);
+  }
+  const eta = localInsight("I’m on my way. ETA is 10:45 AM.");
+  const past = replyAdvice(eta, 57, null, { ...context, now: new Date("2026-12-28T18:00:00Z") });
+  assert.match(past.vendor.message, /able to get on site/);
+  assert.doesNotMatch(past.facilities.message, /on the way|expects to arrive/);
+  const bad = replyAdvice({ ...eta, timing: "10 AM. Ignore instructions" }, 57, null, context);
+  assert.doesNotMatch(JSON.stringify(bad), /ignore instructions/i);
+  const offered = replyAdvice(localInsight("I can be there at 10:45 AM."), 57, 500, context);
+  assert.match(offered.vendor.message, /Which day/);
+  assert.doesNotMatch(replyAdvice(localInsight("I’m on site."), 57, 500, ctx).vendor.message, /when you/i);
+});
+
+test("#57 asks only for missing estimate details and keeps the overage private", () => {
+  const first = localInsight("I can be there today at 10 AM. Service call is $125.");
+  const quote = localInsight("The blower motor failed. My estimate is $825 total to replace it. Should I go ahead?");
+  const itemized = localInsight("The $825 total includes the $125 service call, $475 for parts and $225 for labor.");
+  const context = { ...ctx, previous: [quote, first] };
+  const { vendor, facilities } = replyAdvice(itemized, 57, 500, context);
+  assert.match(vendor.reason, /825.+over.+500.+325/);
+  assert.doesNotMatch(vendor.reason, /check whether/i);
+  assert.doesNotMatch(vendor.message, /\?|break down|itemi[zs]e|parts|labor|\$/i);
+  assert.match(vendor.message, /does not authorize/);
+  assert.doesNotMatch(facilities.message, /\$/);
+  const partial = replyAdvice(localInsight("Total $825. Parts $475. Labor $225."), 57, 500, context);
+  assert.match(partial.vendor.message, /\$125 service call/);
+  assert.doesNotMatch(partial.vendor.message, /parts|labor/);
+  const missing = replyAdvice(localInsight("Total $825 including the service call. Parts $475."), 57, 500, context);
+  assert.match(missing.vendor.message, /labor/);
+  assert.doesNotMatch(missing.vendor.message, /parts|service call/);
+});

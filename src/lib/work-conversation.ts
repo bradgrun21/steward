@@ -6,7 +6,7 @@ import { dollars } from "./money";
 type Activity = {
   at: string;
   note: string;
-  copy?: { route: { role: "vendor" | "facilities"; vendorId: string | null } };
+  copy?: { route: { id: string; role: "vendor" | "facilities"; vendorId: string | null } };
 };
 
 // Rebuild the conversation from durable evidence, not browser state. A visit
@@ -51,17 +51,33 @@ export function workConversation(job: OpsOrder, texts: MatchedReply[], history: 
     .flatMap((m) => m.insight.amounts)
     .find((a) => ["total", "estimate"].includes(a.label));
   const over = estimate && input.nte !== null ? estimate.cents - input.nte * 100 : 0;
+  // Reviewing a text clears the badge, not the facts in the contractor's reply.
+  // A later dispatch, reassignment or final vendor status supersedes visit/quote advice.
+  const hasContext =
+    !!last &&
+    (last.unread ||
+      !!verification ||
+      !!completion ||
+      !!last.recover ||
+      (input.vendorStatus !== "completed" &&
+        input.vendorStatus !== "declined" &&
+        ["available", "arriving", "delayed", "estimate"].includes(last.insight.kind)));
+
+  // A provider-accepted reply already addressed this update. A review, preview
+  // or failed send did not. Keep the two roles independent on a shared phone.
+  const update = completion && !verification ? report : last;
   const requested = (role: "vendor" | "facilities") =>
-    !!completion &&
+    hasContext &&
     history.some(
       (e) =>
         e.note === "Accepted by provider" &&
-        e.at >= report.at &&
+        e.at >= update.at &&
         e.copy?.route.role === role &&
-        (role === "facilities" || e.copy.route.vendorId === report.vendorId),
+        (role === "facilities" ||
+          (completion && e.copy.route.vendorId === update.vendorId) ||
+          e.copy.route.id === update.routeId),
     );
   const contacted = { facilities: requested("facilities"), vendor: requested("vendor") };
-  const hasContext = !!last && (last.unread || !!verification || !!completion || !!last.recover);
   const context = {
     receivedAt: last?.at ?? "",
     timeZone: job.timeZone,
@@ -111,6 +127,7 @@ export function workConversation(job: OpsOrder, texts: MatchedReply[], history: 
     advice,
     conversation: {
       hasContext,
+      sourceId: hasContext ? last.id : null,
       verified,
       unresolved,
       reported,

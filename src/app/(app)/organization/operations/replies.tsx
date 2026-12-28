@@ -106,7 +106,7 @@ export function ReplyThread({ job, resolve }: { job: Job; resolve: Resolve }) {
               insight.source === "ai" && <small>AI-assisted</small>
             )}
           </div>
-          <p>{unread ? job.advice.vendor.reason : insight.summary}</p>
+          <p>{job.conversation.sourceId === reply.id ? job.advice.vendor.reason : insight.summary}</p>
           {(insight.timing || insight.amounts.length > 0) && (
             <dl>
               {insight.timing && (

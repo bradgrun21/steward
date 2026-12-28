@@ -233,6 +233,49 @@ test("simulated contractor texts, private triage and owner-approved delivery", a
       assert.equal(network.mock.callCount(), 0);
     },
   );
+  await t.test("#57 keeps the ETA and itemization after review, until a new dispatch", async () => {
+    const scheduledFor = "2026-12-28T10:00";
+    await db.update(w).set({ number: 57, title: "Lobby AC", category: "HVAC", vendorStatus: "sent", scheduledFor });
+    const review = async () => {
+      const j = await current();
+      assert.ok((await resolveContractor(db, session, j.reply!.id, "review", j.id)).notice);
+      assert.equal(await replyCount(db, session), 0);
+      const refreshed = await current();
+      assert.equal(refreshed.reply?.unread, false);
+      assert.equal(refreshed.conversation.hasContext, true);
+      assert.deepEqual(refreshed.advice, j.advice);
+      return refreshed;
+    };
+    await inbound("I can be there today at 10 AM. Service call is $125.");
+    await inbound("My last job ran long. I’m running 45 minutes late.");
+    await inbound("I’m on my way. ETA is 10:45 AM.");
+    const eta = await review();
+    assert.match(eta.advice.vendor.message, /10:45 AM/);
+    assert.match(eta.advice.facilities.message, /10:45 AM/);
+    assert.equal(eta.conversation.contacted.vendor, false);
+    const { saved, approval } = await preview(eta);
+    assert.ok((await change(saved, approval)).notice);
+    assert.equal((await current()).conversation.contacted.vendor, true);
+    assert.equal((await current()).conversation.contacted.facilities, false);
+    await inbound("The blower motor failed. My estimate is $825 total to replace it. Should I go ahead?");
+    const quote = await review();
+    assert.equal(quote.conversation.contacted.vendor, false);
+    assert.match(quote.advice.vendor.message, /includes the \$125 service call/);
+    await inbound("The $825 total includes the $125 service call, $475 for parts and $225 for labor.");
+    const estimate = await review();
+    assert.match(estimate.advice.vendor.reason, /825.+over.+500.+325/);
+    assert.doesNotMatch(estimate.advice.vendor.message, /\?|arrival window|break down/i);
+    assert.equal(estimate.input.scheduledFor, scheduledFor);
+    assert.equal(estimate.input.nte, 500);
+    assert.equal(estimate.input.status, "open");
+    assert.equal(network.mock.callCount(), 1);
+    await db.update(w).set({ dispatchedAt: new Date(Date.now() + 60000) });
+    const next = await current();
+    assert.equal(next.conversation.hasContext, false);
+    assert.equal(next.conversation.fee, null);
+    assert.equal(next.conversation.estimate, null);
+    assert.match(next.advice.vendor.message, /scheduled arrival window/);
+  });
   await t.test("cross-client ambiguity stays private until attached once by the owner", async () => {
     await db.insert(w).values(another);
     await inbound("Available tomorrow. Private estimate $550.", "SM02");
