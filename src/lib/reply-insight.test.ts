@@ -246,6 +246,33 @@ test("a stated fee inclusion, an ambiguous price or a completed visit changes th
   assert.doesNotMatch(replyAdvice(hostile, 56, 500, context).vendor.message, /ignore|\$|NaN/);
 });
 
+test("Facilities can confirm a specific room and add a second positive sentence", () => {
+  for (const body of [
+    "As facilities: I verified the lobby AC is cooling normally now. Everything is working properly.",
+    "I verified the lobby AC is cooling normally now. Everything is working properly.",
+    "I verified the lobby AC is cooling normally now.",
+    "As facilities: I verified the AC is cooling normally now.",
+    "Facilities: Work order #57. I checked the kitchen A/C is working. Everything’s working well!",
+    "WO #57. From the facilities team, we confirmed the front lobby unit is running again.",
+  ]) assert.equal(verificationIntent(body), "verified", body);
+  for (const body of [
+    "As facilities: AC fixed.",
+    "As facilities: I approve the $825 total. Please proceed with the repair.",
+    "As facilities: I verified the lobby AC is cooling normally now. Is everything working properly?",
+    "As facilities: I verified the lobby AC is cooling normally now. The other unit needs work.",
+    "I verified the lobby AC is cooling normally now. Everything was working earlier.",
+    "I verified the lobby AC is cooling normally now, except in one room.",
+    "I verified the lobby AC is cooling normally now. Everything is working properly. Send an invoice.",
+    "As facilities: The technician says the lobby AC is working now.",
+    "As facilities: I haven't verified the lobby AC is working now.",
+    "I verified the lobby AC is cooling normally now. #18 is still leaking?",
+  ]) assert.equal(verificationIntent(body), null, body);
+  for (const body of [
+    "As facilities: I just checked the lobby. The AC is still not cooling.",
+    "I verified the lobby AC is cooling normally now. The kitchen AC is not working.",
+  ]) assert.equal(verificationIntent(body), "unresolved", body);
+});
+
 test("verification is distinct from contractor completion, uncertain results and requests", () => {
   for (const text of [
     "Just verified the work is complete",

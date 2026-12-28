@@ -9,7 +9,7 @@ import { toE164 } from "./sms";
 import { readPhoto, removeStored, savePhotoBuffer } from "./uploads";
 import { references, replyMatch, type ReplyCandidate } from "./reply-match";
 import { facilitiesMatch, type FacilityCandidate } from "./facilities-match";
-import { analyzeReply, localInsight, verificationIntent, type ReplyInsight } from "./reply-insight";
+import { analyzeReply, detailedConfirmation, localInsight, verificationIntent, type ReplyInsight } from "./reply-insight";
 import type { Route } from "./ops-data";
 
 const {
@@ -85,16 +85,31 @@ function singleReference(body: string) {
   return refs?.size === 1 ? [...refs][0] : null;
 }
 
+// Older callbacks stored [] even when they skipped the lookup entirely. Only
+// retry these newly recognized, still-unmatched replies in private review.
+function canRecheckFacilities(row: Reply) {
+  return (
+    row.facilityCandidates?.length === 0 &&
+    !row.insight.facilitiesChecked &&
+    !row.workOrderId &&
+    !row.reviewedAt &&
+    row.candidates.length > 0 &&
+    detailedConfirmation(row.body)
+  );
+}
+
 function allowedFacility(row: Reply, c: FacilityCandidate) {
   // Legacy rows can be matched against requests actually sent before receipt.
   return (
     row.facilityCandidates === null ||
-    row.facilityCandidates.some((a) => a.id === c.id && a.orgId === c.orgId && a.userId === c.userId)
+    row.facilityCandidates.some((a) => a.id === c.id && a.orgId === c.orgId && a.userId === c.userId) ||
+    (canRecheckFacilities(row) && row.candidates.some((a) => a.id === c.id && a.orgId === c.orgId))
   );
 }
 
 async function facilityOptions(db: DB, row: Reply) {
-  if (row.verification || !verificationIntent(row.body) || row.facilityCandidates?.length === 0) return [];
+  if (row.verification || !verificationIntent(row.body)) return [];
+  if (row.facilityCandidates?.length === 0 && !canRecheckFacilities(row)) return [];
   const current = await facilitiesMatch(db, row.phone, row.body, row.receivedAt);
   return current.candidates.filter((c) => allowedFacility(row, c));
 }
@@ -362,6 +377,8 @@ export async function receiveContractor(
       .update(r)
       .set({
         facilityCandidates,
+        // Preserve a genuine empty lookup even if a contact becomes eligible later.
+        insight: facility ? { ...insight, facilitiesChecked: true } : insight,
         reason: !providerId
           ? "Missing message identifier. Verify this text."
           : facilityCandidates.length && !input.allowFacility

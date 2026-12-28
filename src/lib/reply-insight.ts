@@ -15,6 +15,7 @@ export type ReplyInsight = {
   serviceIncluded?: boolean;
   onSite?: boolean;
   timeOnly?: boolean;
+  facilitiesChecked?: true;
   source: "rules" | "ai";
 };
 
@@ -119,22 +120,7 @@ const correction = /\b(?:correction|actually|instead|scratch that|i meant|quise 
 const unresolved =
   /\b(?:not (?:yet |all |fully |completely )?(?:fixed|done|complete\w*|finished|working|cooling|repaired|resolved|running)|still (?:broken|down|leaking|warm|hot|out|having (?:the )?(?:same )?(?:issue|problem))|(?:isn't|isnt|is not) (?:working|cooling|fixed|resolved|complete)|doesn'?t (?:work|cool|run)|no (?:quedo|funciona|enfria|esta (?:arreglado|reparado|resuelto|listo|terminado|funcionando))|sigue (?:igual|fallando|sin (?:funcionar|enfriar)))\b/i;
 
-// This is only a language signal. A trusted sender, a matching request and a
-// matching job are separate requirements. A contractor saying "fixed" is not
-// independent verification, and neither is an unqualified "yes".
-export function verificationIntent(body: string): "verified" | "unresolved" | null {
-  if (!body || body.length > 500) return null;
-  const text = body
-    .trim()
-    .replace(/[’‘]/g, "'")
-    .replace(/\s+/g, " ")
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .replace(/^(?:(?:wo|work order|job)\s*#?\s*|#)\d+\b[.:,\s-]*/i, "");
-  if (/[?¿“”"<>]|\b(?:if|whether|maybe|might|probably|said|says|reported)\b/i.test(text)) return null;
-  if (unresolved.test(text)) return "unresolved";
-  if (correction.test(text)) return null;
-
+function confirmsResult(text: string) {
   // Require a first-person confirmation or an explicit answer AND a result.
   // Anchoring both fragments keeps quoted, conditional and partial results out.
   const english = text.match(
@@ -147,7 +133,7 @@ export function verificationIntent(body: string): "verified" | "unresolved" | nu
       answer,
     )
   )
-    return "verified";
+    return true;
   const spanish = text.match(
     /^(?:si[,.! ]+)?(?:ya )?(?:verifique|verificamos|verificado|confirme|confirmamos|confirmo|confirmado|revise)[\s,.!:-]+(?:que )?/i,
   );
@@ -157,8 +143,49 @@ export function verificationIntent(body: string): "verified" | "unresolved" | nu
       text.slice(spanish[0].length),
     )
   )
-    return "verified";
-  return null;
+    return true;
+  return false;
+}
+
+const jobPrefix = /^(?:(?:wo|work order|job)\s*#?\s*|#)\d+\b[.:,\s-]*/i;
+const facilitiesPrefix = /^(?:(?:as|from) )?(?:the )?facilities(?: team)?\s*[:,–-]\s*/i;
+const equipmentRoom =
+  /\bthe (?:(?:front|main|back|north|south|east|west) )?(?:lobby|kitchen|office|hallway|auditorium|sanctuary|dining room|classroom|room [a-z]?\d{1,4}) (?=(?:a\/?c|unit|system)\b)/i;
+const positiveClosing = /[.!]+ everything(?:'s| is) (?:working|running|cooling)(?: properly| normally| well| fine)?(?: again)?(?: now)?[.! ]*$/i;
+
+function verificationSignal(body: string) {
+  if (!body || body.length > 500) return null;
+  const normalized = body
+    .trim()
+    .replace(/[’‘]/g, "'")
+    .replace(/\s+/g, " ")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "");
+  const text = normalized.replace(jobPrefix, "");
+  if (/[?¿“”"<>]|\b(?:if|whether|maybe|might|probably|said|says|reported)\b/i.test(text)) return null;
+  if (unresolved.test(text)) return "unresolved";
+  if (correction.test(text)) return null;
+  if (confirmsResult(text)) return "verified";
+
+  // Keep the entire answer anchored. Only remove a known role label, room
+  // qualifier and positive closing, never an arbitrary second sentence.
+  const unlabeled = text.replace(facilitiesPrefix, "");
+  const answer = text === normalized ? unlabeled.replace(jobPrefix, "") : unlabeled;
+  const result = answer.replace(equipmentRoom, "the ").replace(positiveClosing, ".");
+  return result !== text && confirmsResult(result) ? "detailed" : null;
+}
+
+// This is only a language signal. A trusted sender, a matching request and a
+// matching job are separate requirements. A contractor saying "fixed" is not
+// independent verification, and neither is an unqualified "yes".
+export function verificationIntent(body: string): "verified" | "unresolved" | null {
+  const signal = verificationSignal(body);
+  return signal === "detailed" ? "verified" : signal;
+}
+
+// Earlier versions skipped the Facilities lookup for these replies.
+export function detailedConfirmation(body: string) {
+  return verificationSignal(body) === "detailed";
 }
 
 function feeIncluded(text: string) {

@@ -9,6 +9,7 @@ import { schema as s, type DB } from "@/db";
 import { resolveContractor } from "./contractor-replies";
 import { receiveText } from "./inbox";
 import { operations, operate } from "./owner-operations";
+import { localInsight } from "./reply-insight";
 import type { Coordinator } from "./ops-data";
 import type { Session } from "./auth";
 
@@ -224,6 +225,52 @@ test("work order #56 from initial offer through the facilities confirmation, wit
     assert.equal(attached.conversation.verified, true);
     assert.equal(attached.advice.vendor.message, "");
     assert.equal(attached.invoice, false);
+    assert.equal(deliveries.length, 4);
+  });
+  await t.test("a held lobby AC confirmation can be matched privately without another SMS", async () => {
+    const body = "As facilities: I verified the lobby AC is cooling normally now. Everything is working properly.";
+    const pending = await inbound(body);
+    assert.equal(pending.verification, "verified");
+    assert.equal(pending.facilities[0]?.userId, user.id);
+    assert.equal(pending.candidates[0]?.id, order.id);
+    const replies = s.contractorReplies;
+    const target = eq(replies.id, pending.id);
+    const [saved] = await db.select().from(replies).where(target);
+    const options = async () => (await queue()).unmatched.find((m) => m.id === pending.id)!.facilities;
+    const match = (actor = session) => resolveContractor(db, actor, pending.id, "facilities", order.id);
+
+    // A lookup that ran and found no eligible recipient stays empty.
+    await db.update(replies).set({ facilityCandidates: [] }).where(target);
+    assert.deepEqual(await options(), []);
+    assert.ok((await match()).error);
+
+    // The previous parser skipped this lookup. Recheck the request as of
+    // receipt, within the original candidate list and with current consent.
+    await db.update(replies).set({ insight: localInsight(body), receivedAt: new Date(0) }).where(target);
+    assert.deepEqual(await options(), []);
+    assert.ok((await match()).error);
+    const otherOrg = saved.candidates.map((c) => ({ ...c, orgId: randomUUID() }));
+    await db.update(replies).set({ receivedAt: saved.receivedAt, candidates: otherOrg }).where(target);
+    assert.deepEqual(await options(), []);
+    assert.ok((await match()).error);
+    await db.update(replies).set({ candidates: saved.candidates, body: confirmation }).where(target);
+    assert.deepEqual(await options(), []);
+    await db.update(replies).set({ body }).where(target);
+    assert.deepEqual(await options(), pending.facilities);
+    assert.ok((await match(denied)).error);
+    await db.update(s.users).set({ smsConsentAt: null }).where(eq(s.users.id, user.id));
+    assert.ok((await match()).error);
+    await db.update(s.users).set({ smsConsentAt: user.smsConsentAt }).where(eq(s.users.id, user.id));
+    assert.ok((await match()).notice);
+    assert.ok((await match()).error);
+    const logged = await db.select().from(s.smsMessages).where(eq(s.smsMessages.body, body));
+    assert.equal(logged.length, 1);
+    assert.equal(logged[0].userId, user.id);
+    assert.equal(logged[0].vendorId, null);
+    assert.equal(logged[0].workOrderId, order.id);
+    assert.equal((await current()).conversation.verified, true);
+    const [wo] = await db.select().from(s.workOrders);
+    assert.deepEqual([wo.status, wo.completedAt, wo.nte], ["open", null, 500]);
     assert.equal(deliveries.length, 4);
   });
   await t.test(
