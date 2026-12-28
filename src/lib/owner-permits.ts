@@ -17,8 +17,8 @@ function endpoint(source: PermitSource, filter: string) {
 }
 
 const lookback = 21;
-const limit = 1500;
-export function permitsUrl(source: PermitSource, today: string) {
+const pageSize = 1000;
+export function permitsUrl(source: PermitSource, today: string, offset = 0) {
   const venues = source === "TABC";
   const city = venues ? "upper(city)" : "outlet_city";
   const state = venues ? "state" : "outlet_state";
@@ -29,8 +29,9 @@ export function permitsUrl(source: PermitSource, today: string) {
     source,
     state + "='TX' AND " + city + " in (" + names + ") AND " + date + " >= '" + since + "T00:00:00.000'",
   );
-  url.searchParams.set("$order", date + " DESC," + (venues ? "application_id" : "outlet_name") + " ASC");
-  url.searchParams.set("$limit", String(limit));
+  url.searchParams.set("$order", date + " DESC," + (venues ? "application_id" : "outlet_name") + " ASC,:id ASC");
+  url.searchParams.set("$limit", String(pageSize));
+  url.searchParams.set("$offset", String(offset));
   return url.href;
 }
 function stableKey(name: string, address: string, city: string) {
@@ -56,13 +57,46 @@ const quote = (s: string) => "'" + s.replaceAll("'", "''") + "'";
 
 // Select only public premises fields. No proprietor, taxpayer or mailing-address data.
 export function parsePermits(source: PermitSource, body: string, today: string): Opportunity[] {
-  const rows = z
-    .array(z.record(z.string(), z.unknown()))
-    .max(limit - 1)
-    .parse(JSON.parse(body));
+  const rows = permitRows.parse(JSON.parse(body));
+  const result = new Map<string, Opportunity>();
+  collectPermits(source, rows, today, result);
+  return [...result.values()];
+}
+
+const permitRows = z.array(z.record(z.string(), z.unknown()));
+
+// Count raw rows for pagination, even when none on a page match our trades.
+// Fail the source for a retry if pagination stalls instead of reporting a partial scan.
+export async function readPermits(
+  source: PermitSource,
+  day: string,
+  fetchText: (url: string) => Promise<string>,
+): Promise<Opportunity[]> {
+  const result = new Map<string, Opportunity>();
+  const pages = new Set<string>();
+  const deadline = Date.now() + 120_000;
+  for (let offset = 0; ; offset += pageSize) {
+    if (Date.now() >= deadline) throw Error("Permit pagination timed out");
+    const body = await fetchText(permitsUrl(source, day, offset));
+    const rows = permitRows.max(pageSize).parse(JSON.parse(body));
+    if (rows.length === pageSize) {
+      const fingerprint = createHash("sha256").update(JSON.stringify(rows)).digest("hex");
+      if (pages.has(fingerprint)) throw Error("Permit source repeated a page");
+      pages.add(fingerprint);
+    }
+    collectPermits(source, rows, day, result);
+    if (rows.length < pageSize) return [...result.values()];
+  }
+}
+
+function collectPermits(
+  source: PermitSource,
+  rows: z.infer<typeof permitRows>,
+  today: string,
+  result: Map<string, Opportunity>,
+) {
   const venues = source === "TABC";
   const oldest = addDays(today, 1 - lookback);
-  const result = new Map<string, Opportunity>();
   if (
     rows.length &&
     !rows.some((row) => (venues ? row.submission_date && row.city : row.outlet_permit_issue_date && row.outlet_city))
@@ -140,5 +174,4 @@ export function parsePermits(source: PermitSource, body: string, today: string):
     });
     if (card.success) result.set(id, card.data);
   }
-  return [...result.values()];
 }

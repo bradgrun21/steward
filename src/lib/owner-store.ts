@@ -13,6 +13,7 @@ import {
   scanKey,
   type Lead,
   type DailyScan,
+  type Opportunity,
 } from "./owner-model";
 
 const { organizations: orgs, users, ownerRecords: records, locations, workOrders: work, vendors, projects } = schema;
@@ -171,17 +172,33 @@ export async function importCards(db: DB, session: Session | null, raw: string) 
   const seen = new Set(existing.leads.map((l) => l.id));
   const added = feed.cards.filter((card) => !seen.has(card.id));
   if (!added.length) return 0;
-  const rows = await db
-    .insert(records)
-    .values(
-      added.map((card, rank) => ({
-        ...scope,
-        key: "lead:" + card.id,
-        content: { card, progress: initial },
-        updatedAt: new Date(Date.now() - rank),
-      })),
-    )
-    .onConflictDoNothing()
-    .returning({ key: records.key });
-  return rows.length;
+  return db.transaction(async (tx) => (await insertNewCards(tx, scope, added, Date.now())).length);
+}
+
+// Batch the writes so even large scans and imports fit within Postgres
+// parameter limits. Conflicts are always skipped, preserving the owner's work.
+export async function insertNewCards(
+  tx: Pick<DB, "insert">,
+  scope: { ownerId: string; orgId: string },
+  cards: Opportunity[],
+  timestamp: number,
+) {
+  const ids: string[] = [];
+  const batchSize = 200;
+  for (let i = 0; i < cards.length; i += batchSize) {
+    const rows = await tx
+      .insert(records)
+      .values(
+        cards.slice(i, i + batchSize).map((card, rank) => ({
+          ...scope,
+          key: "lead:" + card.id,
+          content: { card, progress: initial },
+          updatedAt: new Date(timestamp - i - rank),
+        })),
+      )
+      .onConflictDoNothing()
+      .returning({ key: records.key });
+    for (const row of rows) ids.push(row.key.slice("lead:".length));
+  }
+  return ids;
 }

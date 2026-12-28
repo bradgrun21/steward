@@ -545,8 +545,8 @@ function MorningScan({
           </p>
         )}
         <p>
-          Daily across six cities. Up to 10 new leads, including up to 5 permit filings from the past 21 days. Permits
-          are prospects only. Verify interest before quoting.
+          Each morning we add every new match across all six cities. Permit filings cover the last 21 days. Verify
+          interest before quoting.
         </p>
       </details>
       {count > 0 && (

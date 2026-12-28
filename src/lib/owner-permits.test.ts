@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { cities } from "./owner-model";
-import { parsePermits, permitsUrl } from "./owner-permits";
+import { parsePermits, permitsUrl, readPermits } from "./owner-permits";
 
 const day = "2026-12-27";
 const record = {
@@ -66,4 +66,46 @@ test("single prospect per venue across permits and applications, no personal fal
   assert.equal(sales[0].id, cards[0].id);
   assert.equal(parsePermits("Texas sales permits", JSON.stringify([outlet]), "2026-12-28").length, 0);
   assert.throws(() => parsePermits("TABC", '[{"changed":true}]', day));
+});
+
+test("pages both public feeds past empty matches and merges duplicate stores across pages", async () => {
+  for (const source of ["TABC", "Texas sales permits"] as const) {
+    const fields = source === "TABC" ? record : outlet;
+    const key = source === "TABC" ? "trade_name" : "outlet_name";
+    const limit = Number(new URL(permitsUrl(source, day)).searchParams.get("$limit"));
+    const offsets: number[] = [];
+    const batch = await readPermits(source, day, async (raw) => {
+      const params = new URL(raw).searchParams;
+      assert.match(params.get("$order")!, /,:id ASC$/);
+      const offset = Number(params.get("$offset"));
+      offsets.push(offset);
+      if (!offset) return JSON.stringify(Array(limit).fill({ ...fields, [key]: "Mobile food truck" }));
+      if (offset === limit) return JSON.stringify(Array(limit).fill(fields));
+      assert.equal(offset, 2 * limit);
+      return JSON.stringify([fields, { ...fields, [key]: "Second shop" }]);
+    });
+    assert.deepEqual(offsets, [0, limit, 2 * limit]);
+    assert.equal(batch.length, 2);
+    assert.equal(batch[1].name, "Second shop");
+  }
+});
+test("repeated full pages and partial network failures reject the scan for retry", async () => {
+  const limit = Number(new URL(permitsUrl("TABC", day)).searchParams.get("$limit"));
+  const full = JSON.stringify(Array(limit).fill(record));
+  let calls = 0;
+  await assert.rejects(
+    readPermits("TABC", day, async () => {
+      assert.ok(++calls <= 2);
+      return full;
+    }),
+    /repeated a page/,
+  );
+  assert.equal(calls, 2);
+  await assert.rejects(
+    readPermits("TABC", day, async (url) => {
+      if (new URL(url).searchParams.get("$offset") !== "0") throw Error("unavailable");
+      return full;
+    }),
+    /unavailable/,
+  );
 });

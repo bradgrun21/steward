@@ -127,8 +127,8 @@ test("private morning discovery", async (t) => {
     assert.deepEqual(await db.select().from(ownerRecords), []);
   });
 
-  await t.test("a retry cannot exceed the daily limits for permits or total additions", async () => {
-    const permits = Array.from({ length: 8 }, (_, i) => ({
+  await t.test("all matching leads survive long lists, overlapping sources and retries", async () => {
+    const permits = Array.from({ length: 251 }, (_, i) => ({
       ...card,
       kind: "Permit" as const,
       id: "permit-" + i,
@@ -137,15 +137,44 @@ test("private morning discovery", async (t) => {
       if (source === "TABC") return permits;
       throw new Error("fixture");
     });
-    assert.equal((await book()).leads.length, 5);
+    assert.equal((await book()).leads.length, 251);
     await runDiscovery(db, new Date(winter.getTime() + 3_600_000), async () => [
       ...permits,
       ...permits.map((_, i) => ({ ...card, id: "project-" + i })),
     ]);
     const { leads, discovery } = await book();
-    assert.equal(leads.filter((l) => l.kind === "Permit").length, 5);
-    assert.equal(leads.length, 10);
+    assert.equal(leads.filter((l) => l.kind === "Permit").length, 251);
+    assert.equal(leads.length, 502);
+    assert.equal(discovery?.ids.length, 502);
     assert.deepEqual(new Set(discovery?.ids), new Set(leads.map((l) => l.id)));
+  });
+
+  await t.test("upgrade backfills once and preserves earlier IDs, notes and stage", async () => {
+    const scope = { ownerId: owner.id, orgId: org.id };
+    await db.insert(ownerRecords).values([
+      {
+        ...scope,
+        key: "lead:" + card.id,
+        content: { card, progress: { ...initial, stage: "Contacted", notes: "Keep" } },
+      },
+      {
+        ...scope,
+        key: "discovery:daily",
+        content: { day: card.checked, at: winter.toISOString(), attempt: 1, ids: [card.id], failed: [], issues: [] },
+      },
+    ]);
+    const incoming = async (source: ScanSource, day: string) => [
+      ...(await read(source, day)),
+      { ...card, id: "extra" },
+    ];
+    await runDiscovery(db, winter, incoming);
+    await runDiscovery(db, winter, incoming);
+    const { leads, discovery } = await book();
+    assert.equal(calls.length, scanSources.length);
+    assert.deepEqual(discovery?.ids, [card.id, "extra"]);
+    assert.equal(leads.find((l) => l.id === card.id)?.notes, "Keep");
+    assert.equal(leads.find((l) => l.id === card.id)?.stage, "Contacted");
+    assert.equal(discovery?.fullScan, true);
   });
 
   await t.test("stops after three failed attempts and resets the next day", async () => {

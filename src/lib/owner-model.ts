@@ -133,7 +133,8 @@ export const dailyScan = z.object({
   day: z.iso.date(),
   at: z.iso.datetime(),
   attempt: z.number().int().positive(),
-  ids: z.array(z.string().max(72)).max(60),
+  ids: z.array(z.string().max(72)),
+  fullScan: z.boolean().default(false),
   failed: z.array(z.enum(scanSources)).max(scanSources.length),
   issues: z.array(z.string().max(60)).max(scanSources.length).default([]),
 });
@@ -142,7 +143,7 @@ export const savedLead = z.object({ card: opportunity, progress: tracking });
 export function readFeed(raw: string | undefined) {
   if (!raw) return { cards: [] as Opportunity[], problem: false };
   try {
-    const parsed = z.array(opportunity).max(500).parse(JSON.parse(raw));
+    const parsed = z.array(opportunity).parse(JSON.parse(raw));
     if (new Set(parsed.map((l) => l.id)).size !== parsed.length) throw new Error("Duplicate opportunity");
     return { cards: parsed, problem: false };
   } catch {

@@ -2,7 +2,6 @@ import { and, eq, sql } from "drizzle-orm";
 import { schema, type DB } from "@/db";
 import {
   dailyScan,
-  initial,
   opportunity,
   readFeed,
   scanKey,
@@ -11,25 +10,18 @@ import {
   type Opportunity,
   type ScanSource,
 } from "./owner-model";
-import { parsePermits, permitsUrl } from "./owner-permits";
+import { readPermits } from "./owner-permits";
+import { insertNewCards } from "./owner-store";
 import { parseEcon, parseFour } from "./owner-portals";
 
 const { ownerRecords: records, ownerBinding: b, users: u } = schema;
 const zone = "America/Chicago";
 const maxAttempts = 3;
-const dailyLimit = 10;
-const permitLimit = 5;
 
 class SourceIssue extends Error {}
 
-async function readSource(source: ScanSource, day: string): Promise<Opportunity[]> {
-  // Only request fixed public endpoints. Never forward cookies, owner IDs or CRM contents.
-  const url =
-    source === "E-CON"
-      ? "https://www.econgroup.us/bid-portal/"
-      : source === "Four Pillars"
-        ? "https://fourpillarsdev.com/subcontractors"
-        : permitsUrl(source, day);
+// Only request fixed public endpoints. No cookies, owner IDs or CRM contents.
+async function fetchText(url: string) {
   const res = await fetch(url, { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(18000) });
   if (!res.ok || !res.body) throw new SourceIssue("HTTP " + res.status);
   const reader = res.body.getReader();
@@ -46,12 +38,21 @@ async function readSource(source: ScanSource, day: string): Promise<Opportunity[
     }
     body += decoder.decode(part.value, { stream: true });
   }
-  body += decoder.decode();
+  return body + decoder.decode();
+}
+
+async function readSource(source: ScanSource, day: string): Promise<Opportunity[]> {
   try {
-    if (source === "E-CON") return parseEcon(body, day);
-    if (source === "Four Pillars") return parseFour(body, day);
-    return parsePermits(source, body, day);
-  } catch {
+    if (source === "E-CON") return parseEcon(await fetchText("https://www.econgroup.us/bid-portal/"), day);
+    if (source === "Four Pillars") return parseFour(await fetchText("https://fourpillarsdev.com/subcontractors"), day);
+    return await readPermits(source, day, fetchText);
+  } catch (error) {
+    if (
+      error instanceof SourceIssue ||
+      error instanceof TypeError ||
+      (error instanceof Error && error.name === "TimeoutError")
+    )
+      throw error;
     throw new SourceIssue("Unexpected format");
   }
 }
@@ -83,19 +84,19 @@ export async function runDiscovery(db: DB, now = new Date(), read = readSource) 
   const previous = dailyScan.safeParse(row?.content).data;
   if (previous && previous.day > day) return;
   const sameDay = previous?.day === day ? previous : null;
-  if (
-    sameDay &&
-    (!sameDay.failed.length || sameDay.attempt >= maxAttempts || now.getTime() - Date.parse(sameDay.at) < 3600000)
-  )
+  // Recheck all sources once when upgrading from a limited scan, even on the same day.
+  const retry = sameDay?.fullScan ? sameDay : null;
+  if (retry && (!retry.failed.length || retry.attempt >= maxAttempts || now.getTime() - Date.parse(retry.at) < 3600000))
     return;
-  const sources = sameDay ? sameDay.failed : scanSources;
+  const sources = retry ? retry.failed : scanSources;
   const results = await Promise.allSettled(
     sources.map(async (source) => (await read(source, day)).map((raw) => opportunity.parse(raw))),
   );
   const report: DailyScan = {
     day,
     at: now.toISOString(),
-    attempt: (sameDay?.attempt ?? 0) + 1,
+    fullScan: true,
+    attempt: (retry?.attempt ?? 0) + 1,
     ids: [...(sameDay?.ids ?? [])],
     failed: [],
     issues: [],
@@ -121,26 +122,13 @@ export async function runDiscovery(db: DB, now = new Date(), read = readSource) 
     const [current] = await tx.select({ revision: records.revision }).from(records).where(marker).limit(1);
     if (current?.revision !== row?.revision) return;
     const seen = new Set(readFeed(process.env.STEWARD_OWNER_FEED).cards.map((c) => c.id));
-    let permits = report.ids.filter((id) => id.startsWith("permit-")).length;
-    for (const card of candidates) {
-      if (report.ids.length >= dailyLimit) break;
-      if (seen.has(card.id) || (card.kind === "Permit" && permits >= permitLimit)) continue;
+    const unique = candidates.filter((card) => {
+      if (seen.has(card.id)) return false;
       seen.add(card.id);
-      const [inserted] = await tx
-        .insert(records)
-        .values({
-          ...scope,
-          key: "lead:" + card.id,
-          content: { card, progress: initial },
-          updatedAt: new Date(now.getTime() - report.ids.length),
-        })
-        .onConflictDoNothing()
-        .returning({ key: records.key });
-      if (inserted) {
-        report.ids.push(card.id);
-        if (card.kind === "Permit") permits++;
-      }
-    }
+      return true;
+    });
+    const added = await insertNewCards(tx, scope, unique, now.getTime());
+    report.ids = Array.from(new Set([...report.ids, ...added]));
     await tx
       .insert(records)
       .values({ ...scope, key: scanKey, content: report, updatedAt: now })

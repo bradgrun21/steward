@@ -127,6 +127,13 @@ test("owner workspace", async (t) => {
     assert.equal(await importCards(db, session, raw), 0);
     assert.equal((await ownerBook(db, session)).leads[0].notes, "Keep");
   });
+  await t.test("large private imports keep all matches and are safe to repeat", async () => {
+    const raw = JSON.stringify(Array.from({ length: 521 }, (_, i) => ({ ...card, id: "example-" + i })));
+    assert.equal(await importCards(db, session, raw), 521);
+    assert.equal(await importCards(db, session, raw), 0);
+    assert.equal((await ownerBook(db, session)).leads.length, 521);
+  });
+
   await t.test("profiles are scoped by owner and home organization, including conflicting keys", async () => {
     const key = "client:" + client.id;
     const details = { ...blank, fee: "125.50", notes: "Private" };
