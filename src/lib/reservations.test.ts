@@ -1,3 +1,4 @@
+import "./test-fixtures/enable-events";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";

@@ -1,3 +1,4 @@
+import { eventsEnabled, eventsPausedMessage } from "./events-switch";
 import { extendSeries } from "./event-series";
 import { scheduledBody } from "./scheduled-delivery";
 import { cleaningText } from "./scheduled-sms";
@@ -96,7 +97,7 @@ async function download(url: string): Promise<string> {
 }
 
 export function feedUrl(s: CleaningSettings): string | null {
-  if (!s.feed) return null;
+  if (!eventsEnabled || !s.feed) return null;
   try {
     return decrypt(s.feed);
   } catch {
@@ -118,6 +119,7 @@ export type SyncResult = { ok: true; events: number; withRooms: number; toCheck:
 
 /** Re-reads the calendar and works out the rooms for every event from yesterday to three weeks out. */
 export async function syncCalendar(org: Pick<Organization, "id" | "timezone" | "cleaning">, feedText?: string): Promise<SyncResult> {
+  if (!eventsEnabled) return { ok: false, error: eventsPausedMessage };
   const url = feedUrl(org.cleaning);
   if (!url && feedText === undefined) return { ok: false, error: "No calendar link is saved yet." };
   let text: string;
@@ -319,6 +321,7 @@ export async function ensureDay(orgId: string, day: string): Promise<CleaningDay
 }
 
 export async function loadDay(token: string): Promise<{ row: CleaningDay; org: Organization } | null> {
+  if (!eventsEnabled) return null;
   if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null;
   const db = await getDb();
   const [r] = await db.select({ row: cleaningDays, org: organizations }).from(cleaningDays).innerJoin(organizations, eq(organizations.id, cleaningDays.orgId)).where(eq(cleaningDays.token, token));
@@ -363,6 +366,7 @@ const emailFailed = "The email didn't go (email isn't set up, or it was refused)
 
 /** A scheduled send can target just one channel. Sending by hand uses live defaults. */
 export async function sendDay(org: Organization, day: string, base: string, scheduled = false, only?: "email" | "sms"): Promise<Sent> {
+  if (!eventsEnabled) return { texted: false, emailed: false, problems: [eventsPausedMessage], rooms: 0 };
   const db = await getDb();
   const out: Sent = { texted: false, emailed: false, problems: [], rooms: 0 };
   const vendorId = org.cleaning.vendorId;
@@ -402,6 +406,7 @@ export async function sendDay(org: Organization, day: string, base: string, sche
 
 /** The week-ahead email: seven days of rooms, each day with its own link. */
 export async function sendWeek(org: Organization, base: string, from = addDays(todayIn(org.timezone), 1), scheduled = false): Promise<{ emailed: boolean; problem: string | null }> {
+  if (!eventsEnabled) return { emailed: false, problem: eventsPausedMessage };
   const db = await getDb();
   const vendorId = org.cleaning.vendorId;
   const [v] = vendorId ? await db.select().from(vendors).where(and(eq(vendors.id, vendorId), eq(vendors.orgId, org.id))) : [];
@@ -423,6 +428,7 @@ export async function sendWeek(org: Organization, base: string, from = addDays(t
 
 /** Marks days as looked over by an admin. */
 export async function approveDays(orgId: string, days: string[]): Promise<void> {
+  if (!eventsEnabled) return;
   const db = await getDb();
   for (const day of days) {
     const row = await ensureDay(orgId, day);
@@ -457,6 +463,7 @@ export async function cleaningReviewEmail(org: Organization, monday: string) {
 }
 
 export async function sendReview(org: Organization, monday: string, base: string): Promise<{ emailed: boolean; problem: string | null }> {
+  if (!eventsEnabled) return { emailed: false, problem: eventsPausedMessage };
   const admins = await reviewRecipients(org.id);
   if (!admins.length) return { emailed: false, problem: "No admin email addresses are available." };
   const slot = emailSlot(org.id, "review", monday, admins.map((a) => a.email));
@@ -467,6 +474,7 @@ export async function sendReview(org: Organization, monday: string, base: string
 
 /** Run every ten minutes: re-reads calendars hourly, asks admins to look over next week, and sends the day's list and the week-ahead when due. Returns what went wrong. */
 export async function cleaningIfDue(base: string): Promise<{ calendar: string[]; sending: string[] }> {
+  if (!eventsEnabled) return { calendar: [], sending: [] };
   const db = await getDb();
   const calendar: string[] = [];
   const sending: string[] = [];

@@ -1,3 +1,4 @@
+import { eventsEnabled } from "@/lib/events-switch";
 import { notFound } from "next/navigation";
 import { toggleCleaned } from "@/app/actions/cleaning";
 import { ActionForm, Submit } from "@/components/action-form";
@@ -14,6 +15,7 @@ export const dynamic = "force-dynamic";
 // What the cleaning vendor's link opens: one day's rooms, shaded on the floor
 // plans, with a tick for each. It shows nothing else about the organisation.
 export default async function CleaningDayPage({ params }: { params: Promise<{ token: string }> }) {
+  if (!eventsEnabled) notFound();
   const { token } = await params;
   const found = await loadDay(token);
   if (!found) notFound();

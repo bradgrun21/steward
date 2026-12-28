@@ -1,3 +1,4 @@
+import { eventsEnabled } from "./events-switch";
 import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { CleaningDay, Organization, Vendor, WorkOrder } from "@/db/schema";
@@ -14,7 +15,7 @@ export const MAX_TEAM = 25;
 
 /** v = one job, visit = the vendor's whole list, c = a day's cleaning list */
 export type TeamKind = "v" | "visit" | "c";
-export const TEAM_KINDS: TeamKind[] = ["v", "visit", "c"];
+export const TEAM_KINDS: TeamKind[] = eventsEnabled ? ["v", "visit", "c"] : ["v", "visit"];
 
 export type TeamMember = { id: string; first: string; last: string; phone: string; has: boolean };
 

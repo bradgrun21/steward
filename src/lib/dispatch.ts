@@ -1,3 +1,4 @@
+import { automaticVendorSends } from "@/lib/vendor-switch";
 import crypto from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
@@ -65,6 +66,7 @@ export async function dispatchWorkOrder(
   opts: { nte: number | null; userId: string | null; base: string; auto?: boolean },
 ): Promise<{ emailed: boolean; texted: boolean }> {
   const db = await getDb();
+  if (!automaticVendorSends && (opts.auto || !opts.userId)) return { emailed: false, texted: false };
   const token = crypto.randomBytes(24).toString("base64url");
   const [updated] = await db
     .update(workOrders)
@@ -107,7 +109,7 @@ export async function dispatchWorkOrder(
 
 /** Auto-dispatch: only when switched on and a vendor fits the trade and site. */
 export async function maybeAutoDispatch(org: Organization, wo: WorkOrder, base: string) {
-  if (!org.autoDispatch || wo.vendorId || !wo.category) return;
+  if (!automaticVendorSends || !org.autoDispatch || wo.vendorId || !wo.category) return;
   if (wo.approvalStatus === "pending" || wo.approvalStatus === "rejected") return;
   const [best] = (await matchVendors(org.id, wo.category, wo.locationId)).filter((v) => v.suggested);
   if (!best) return;

@@ -1,3 +1,5 @@
+import { eventsEnabled } from "@/lib/events-switch";
+import { notFound } from "next/navigation";
 import Link from "next/link";
 import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { addCleanRoom, approveCleaning, setCleanRoom } from "@/app/actions/cleaning";
@@ -18,6 +20,7 @@ export const metadata = { title: "Review cleaning" };
 // Where an admin looks over the rooms Steward suggests for each day, adds or
 // removes rooms, and approves them before anything goes to the vendor.
 export default async function CleaningReviewPage({ searchParams }: { searchParams: Promise<{ week?: string; from?: string; weeks?: string; pick?: string }> }) {
+  if (!eventsEnabled) notFound();
   const { org } = await requireAdmin();
   const sp = await searchParams;
   const s = org.cleaning ?? {};

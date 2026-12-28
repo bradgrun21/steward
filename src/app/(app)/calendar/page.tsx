@@ -1,3 +1,4 @@
+import { eventsEnabled } from "@/lib/events-switch";
 import Link from "next/link";
 import { eq } from "drizzle-orm";
 import { Card, PageHeader, buttonClass, inputClass, secondaryButtonClass } from "@/components/ui";
@@ -100,7 +101,7 @@ export default async function CalendarPage({
     <>
       <PageHeader
         title="Calendar"
-        action={<div className="flex flex-wrap gap-2"><Link href="/events" className={secondaryButtonClass}>Events</Link><Link href="/work-orders/new" className={buttonClass}>+ Work order</Link></div>}
+        action={<div className="flex flex-wrap gap-2">{eventsEnabled && <Link href="/events" className={secondaryButtonClass}>Events</Link>}<Link href="/work-orders/new" className={buttonClass}>+ Work order</Link></div>}
       />
       <form key={JSON.stringify(filter)} method="get" className="no-print mb-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
         <input type="hidden" name="m" value={ym} />

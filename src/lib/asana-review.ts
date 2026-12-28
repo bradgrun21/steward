@@ -1,3 +1,4 @@
+import { eventsEnabled, eventsPausedMessage } from "./events-switch";
 import { requester } from "./requester";
 import { createHash } from "node:crypto";
 import { and, eq } from "drizzle-orm";
@@ -50,6 +51,7 @@ export async function approve(
   org: Organization,
   fd: FormData,
 ) {
+  if (!eventsEnabled) throw new AsanaError(eventsPausedMessage);
   const orgId = c.orgId;
   const kind = kinds.safeParse(str(fd, "kind")).data;
   if (orgId !== org.id || !kind || fd.get("approved") !== "yes")
@@ -232,6 +234,7 @@ export async function deferReview(
   stamp: string,
   dismissed: boolean,
 ) {
+  if (!eventsEnabled) throw new AsanaError(eventsPausedMessage);
   await db.transaction(async (tx) => {
     const [connection] = await tx
       .select()

@@ -1,3 +1,5 @@
+import { eventsEnabled } from "@/lib/events-switch";
+import { notFound } from "next/navigation";
 import Link from "next/link";
 import { asc, eq } from "drizzle-orm";
 import { removeGroup, saveGroup } from "@/app/actions/cleaning";
@@ -51,6 +53,7 @@ function GroupForm({ group, buildings, rooms }: { group: RoomGroup | null; build
 
 // Named sets of rooms. An event on the calendar that names the group uses every room in it.
 export default async function RoomGroupsPage() {
+  if (!eventsEnabled) notFound();
   const { org } = await requireTab("locations");
   const db = await getDb();
   const [all, groups] = await Promise.all([locationOptions(org.id), db.select().from(schema.roomGroups).where(eq(schema.roomGroups.orgId, org.id)).orderBy(asc(schema.roomGroups.name))]);

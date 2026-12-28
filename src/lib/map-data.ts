@@ -1,3 +1,4 @@
+import { eventsEnabled } from "./events-switch";
 import { and, eq, inArray, isNotNull, asc } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Session } from "./auth";
@@ -16,7 +17,7 @@ export function allowedLayers(hidden: Session["hidden"]) {
     if (!hidden.includes("work-orders") && !hidden.includes("invoices")) layers.push("health");
     if (!hidden.includes("maintenance") || !hidden.includes("compliance")) layers.push("service");
   }
-  if (!hidden.includes("calendar") && !hidden.includes("locations")) layers.push("cleaning");
+  if (eventsEnabled && !hidden.includes("calendar") && !hidden.includes("locations")) layers.push("cleaning");
   return layers;
 }
 export async function mapData({ org, hidden }: Session, layer: Layer, today: string, day: string) {

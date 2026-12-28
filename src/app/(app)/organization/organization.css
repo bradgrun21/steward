@@ -697,3 +697,23 @@
     font-size: 0.83rem;
   }
 }
+
+.od-operations {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  padding: .9rem 1rem;
+  margin-top: 1rem;
+  background: #e7f3ed;
+  color: #095b46;
+  border-radius: .85rem;
+  font-weight: 650;
+}
+.od-operations span { margin-left: auto; font-weight: 500; font-size: .85rem; }
+.od-operations svg:last-child { margin-left: auto; }
+.od-operations span + svg:last-child { margin-left: 0; }
+.od-operations:hover { background: #dbeee4; }
+@media(max-width: 36rem) {
+  .od-operations span { display: none; }
+  .od-operations span + svg:last-child { margin-left: auto; }
+}

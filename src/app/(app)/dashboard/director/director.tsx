@@ -210,7 +210,7 @@ export function Director({ people, jobs, today, risks, calendar, work, admin, re
           Calendar refresh failed. Event times may be out of date.
         </p>
       )}
-      <nav className="grid grid-cols-3 gap-2 lg:grid-cols-6" aria-label="Director views">
+      <nav className="grid grid-cols-3 gap-2 lg:grid-cols-[repeat(auto-fit,minmax(8rem,1fr))]" aria-label="Director views">
         {metrics.map((m) => (
           <button
             key={m.label}
@@ -300,7 +300,7 @@ export function Director({ people, jobs, today, risks, calendar, work, admin, re
                   >
                     <option value="All">All types</option>
                     <option value="order">Work orders</option>
-                    <option value="event">Event tasks</option>
+                    {calendar && <option value="event">Event tasks</option>}
                     <option value="schedule">Schedules</option>
                   </select>
                 )}

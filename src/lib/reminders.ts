@@ -1,3 +1,4 @@
+import { automaticVendorSends } from "@/lib/vendor-switch";
 import { deliverMail, deliverText, emailSlot, fillLinks } from "./scheduled-outbox";
 import { scheduledBody } from "./scheduled-delivery";
 import { reminderText } from "./scheduled-sms";
@@ -62,6 +63,7 @@ export async function reminderMessage(org: Organization, wo: WorkOrder, base: st
 export async function sendReminder(org: Organization, wo: WorkOrder, vendor: Vendor, base: string,
   userId: string | null = null, only?: "email" | "sms") {
   const db = await getDb();
+  if (!automaticVendorSends && !userId) return false;
   const scheduled = userId === null || !!only;
   const link = wo.vendorToken && base ? vendorLink(base, wo.vendorToken) : null;
   const msg = await reminderEmail(org, wo, !!base);
@@ -103,6 +105,7 @@ export const REMINDER_HOUR = 7;
  * order is reminded once. Any that couldn't go are added to `problems`.
  */
 export async function sendDueReminders(base: string, orgId?: string, problems: string[] = []): Promise<number> {
+  if (!automaticVendorSends) return 0;
   const db = await getDb();
   const rows = await db
     .select({ wo: workOrders, vendor: vendors, org: organizations })

@@ -1,3 +1,4 @@
+import { eventsEnabled } from "./events-switch";
 import { and, desc, eq, gt, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Organization } from "@/db/schema";
@@ -33,6 +34,7 @@ export async function billsAddress(org: Organization): Promise<string | null> {
 }
 
 export async function eventsAddress(org: Organization): Promise<string | null> {
+  if (!eventsEnabled) return null;
   if (!inboundConfigured()) return null;
   let token = org.eventsToken;
   if (!token) {
@@ -89,6 +91,7 @@ export async function takeEmail(emailId: string): Promise<{ kept: number; reason
   const addresses = mail.received_for?.length ? mail.received_for : [...mail.to ?? [], ...mail.cc ?? [], ...mail.bcc ?? []];
   const recipients = [...new Set(addresses.map(plainAddress).filter(a=>a.startsWith("events-") && a.endsWith("@"+process.env.INBOUND_EMAIL_DOMAIN?.toLowerCase())))];
   if (recipients.length) {
+    if (!eventsEnabled) return { kept: 0, reason: "events paused" };
     const token = /^events-([a-z0-9]{12})@/.exec(recipients[0])?.[1];
     if (!token || recipients.length !== 1) return { kept:0 };
     const db=await getDb(), m=schema.eventMessages;

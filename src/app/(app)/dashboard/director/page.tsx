@@ -1,3 +1,4 @@
+import { eventsEnabled } from "@/lib/events-switch";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db";
 import { requireSession } from "@/lib/auth";
@@ -14,7 +15,7 @@ export default async function DirectorPage() {
   if (user.role !== "admin" && !user.canDirect) redirect("/dashboard");
   const db = await getDb(),
     today = todayIn(org.timezone);
-  const calendar = !hidden.includes("calendar");
+  const calendar = eventsEnabled && !hidden.includes("calendar");
   const [people, items, overview] = await Promise.all([
     roster(db, org.id),
     teamAssignments(db, session, today, new Date()),
@@ -42,7 +43,7 @@ export default async function DirectorPage() {
       work={!hidden.includes("work-orders")}
       admin={user.role === "admin"}
       readOnly={!!home}
-      stale={!!org.cleaning?.syncError}
+      stale={calendar && !!org.cleaning?.syncError}
     />
   );
 }

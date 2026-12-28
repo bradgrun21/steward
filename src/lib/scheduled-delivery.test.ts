@@ -1,3 +1,5 @@
+import "./test-fixtures/enable-events";
+import { automaticVendorSends } from "@/lib/vendor-switch";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
@@ -83,7 +85,16 @@ test("individual scheduled edits reach the right SMS and leave manual sends unch
   assert.equal(texts.length, 0);
 
   await t.test("the reminder includes the job link, consent footer and correct vendor", async () => {
-    assert.ok(await sendReminder(org, job, vendor, base));
+    if (automaticVendorSends) {
+      assert.ok(await sendReminder(org, job, vendor, base));
+    } else {
+      assert.equal(await sendReminder(org, job, vendor, base), false);
+      assert.equal(texts.length, 0);
+      const row = refreshed.find(m => m.kind === "Vendor reminder");
+      assert.ok(row?.sms);
+      const { sendNow } = await import("./scheduled-mail");
+      assert.ok((await sendNow(org, admin.id, base, "sms", row.sms.id, row.sms.custom)).ok);
+    }
     const sent = texts.shift()!;
     assert.equal(sent.to, vendorPhone);
     assert.match(sent.body, /^North: .*#1042 Meet at the west entrance\./);

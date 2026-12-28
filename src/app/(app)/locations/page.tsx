@@ -1,3 +1,4 @@
+import { eventsEnabled } from "@/lib/events-switch";
 import { addLocation, deleteLocation } from "@/app/actions/settings";
 import { GroupSummary } from "@/components/nested-list";
 import { Icon } from "@/components/icon";
@@ -23,7 +24,7 @@ export default async function LocationsPage() {
         title="Locations"
         action={
           <span className="flex flex-wrap gap-2">
-            <Link href="/locations/groups" data-groups-link className={secondaryButtonClass}>Room groups</Link>
+            {eventsEnabled && <Link href="/locations/groups" data-groups-link className={secondaryButtonClass}>Room groups</Link>}
             <Link href="/locations/signs" data-signs className={secondaryButtonClass}>Print text-in signs</Link>
           </span>
         }

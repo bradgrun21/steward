@@ -161,7 +161,7 @@ export async function receiveText(params: Record<string, string>, base: string):
     return null;
   }
 
-  if (providerId && await receiveEventReply(db, sender.orgId, number, body, providerId)) {
+  if (await receiveEventReply(db, sender.orgId, number, body, providerId)) {
     await keep();
     return null;
   }

@@ -1,3 +1,4 @@
+import { automaticVendorSends } from "@/lib/vendor-switch";
 import Link from "next/link";
 import { approveWorkOrder, rejectWorkOrder } from "@/app/actions/approvals";
 import type { Organization, WorkOrder } from "@/db/schema";
@@ -88,8 +89,13 @@ export function ApprovalCard({
             >
               <input name="nte" inputMode="numeric" defaultValue={suggested} className={inputClass} />
             </Field>
-            <Field label="Send to" hint={options[0]?.suggested ? "Suggested vendors match this job's trade and site." : undefined}>
-              <select name="vendorId" defaultValue={options[0]?.suggested ? options[0].id : ""} className={inputClass}>
+            <Field
+              label="Send to"
+              hint={!automaticVendorSends
+                ? "Choosing a vendor sends the work order when you approve it."
+                : options[0]?.suggested ? "Suggested vendors match this job's trade and site." : undefined}
+            >
+              <select name="vendorId" defaultValue={automaticVendorSends && options[0]?.suggested ? options[0].id : ""} className={inputClass}>
                 <option value="">Don&apos;t send yet</option>
                 {options.map((v) => (
                   <option key={v.id} value={v.id}>

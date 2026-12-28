@@ -138,8 +138,16 @@ export async function recordOptOut(phone: string): Promise<number> {
     changed++;
   }
   const w=schema.workOrders;
-  const revoked=await db.update(w).set({reporterSmsConsent:false}).where(and(isNotNull(w.asanaItemId),eq(w.reporterContact,number),eq(w.reporterSmsConsent,true))).returning({id:w.id});
-  changed+=revoked.length;
+  // Public requesters may have entered a formatted phone number. Honor STOP
+  // for every matching request, even when the Events integration is paused.
+  const requests = await db.select({ id: w.id, phone: w.reporterContact }).from(w)
+    .where(and(isNotNull(w.reporterContact), eq(w.reporterSmsConsent, true)));
+  for (const row of requests.filter(r => toE164(r.phone) === number)) {
+    const revoked = await db.update(w).set({ reporterSmsConsent: false })
+      .where(and(eq(w.id, row.id), eq(w.reporterContact, row.phone!), eq(w.reporterSmsConsent, true)))
+      .returning({ id: w.id });
+    changed += revoked.length;
+  }
   const gone = await db.delete(smsSignups).where(and(eq(smsSignups.phone, number.slice(1)))).returning({ id: smsSignups.id });
   return changed + gone.length;
 }

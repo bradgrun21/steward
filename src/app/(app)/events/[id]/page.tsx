@@ -1,3 +1,4 @@
+import { eventsEnabled } from "@/lib/events-switch";
 import {EventVisibility} from "@/components/event-visibility";
 import {facilitiesBlocker} from "@/lib/event-rules";
 import { EventType } from "@/components/event-type";
@@ -43,6 +44,7 @@ function section(icon: IconName, title: string, summary: string, children: React
 }
 
 export default async function EventPage({ params,searchParams }: { searchParams:Promise<{equipment?:string;room?:string;need?:string}>; params: Promise<{ id: string }> }) {
+  if (!eventsEnabled) notFound();
   const session=await requireTab("calendar");
   const { org, user, hidden, home } = session;
   const { id } = await params;

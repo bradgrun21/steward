@@ -1,3 +1,4 @@
+import { eventsEnabled, eventsPausedMessage } from "./events-switch";
 import { materials } from "./room-layout";
 import { createHash } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
@@ -43,6 +44,7 @@ const Brief = z.object({
 });
 
 export async function generateBrief(orgId: string, data: ReturnType<typeof briefInput>, files: NonNullable<EventDetails["files"]>) {
+  if (!eventsEnabled) throw new Error(eventsPausedMessage);
   const text = JSON.stringify(data.input);
   if (text.length > 80000 || files.length > 5) throw new Error("limit");
   const content: Anthropic.ContentBlockParam[] = [];

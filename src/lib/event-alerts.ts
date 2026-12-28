@@ -1,3 +1,4 @@
+import { eventsEnabled } from "./events-switch";
 import { createHash } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb, schema, type DB } from "@/db";
@@ -27,6 +28,7 @@ export function dueAlert(org: Organization, e: CalendarEventRow, plan: EventPlan
 }
 
 export async function deliverAlerts(db: DB, org: Organization, send = sendSmsDetailed, now = Date.now()) {
+  if (!eventsEnabled) return;
   const { plans, current, tasksByPlan } = await schedule(org.id, db);
   for (const plan of plans) {
     const e = current.get(plan.key), a = plan.details.alerts;
@@ -50,7 +52,7 @@ export async function deliverAlerts(db: DB, org: Organization, send = sendSmsDet
 }
 
 export async function eventAlerts(): Promise<string[]> {
-  if (!smsConfigured()) return [];
+  if (!eventsEnabled || !smsConfigured()) return [];
   const problems: string[] = [];
   const db = await getDb();
   const orgs = await db.select().from(o).where(inArray(o.id, db.select({ id: p.orgId }).from(p).where(sql`${p.details}->'alerts' is not null`)));
@@ -62,7 +64,10 @@ export async function eventAlerts(): Promise<string[]> {
   return problems;
 }
 
-export async function receiveEventReply(db: DB, orgId: string, phone: string, body: string, sid: string) {
+export async function receiveEventReply(db: DB, orgId: string, phone: string, body: string, sid: string | null) {
+  // Keep replies to old alerts in the SMS inbox. Do not turn them into work orders.
+  if (!eventsEnabled) return /^EV[A-F0-9]{8}\b/i.test(body);
+  if (!sid) return false;
   const match = /^EV([A-F0-9]{8})\b[\s:,-]*([\s\S]+)$/i.exec(body);
   if (!match) return false;
   const rows = await db.select().from(m).where(and(eq(m.orgId, orgId), eq(m.sender, phone), eq(m.subject, match[1].toUpperCase()), inArray(m.kind, ["ready", "missing"]), inArray(m.state, ["sending", "sent", "uncertain"])));

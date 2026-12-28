@@ -81,7 +81,7 @@ export function SendConfirmation({ id, channel, expected, to, when, blocked, clo
     className="mt-2 space-y-2 rounded-xl border border-amber-200 bg-amber-50/50 p-3 sm:p-4"
     onKeyDown={e => { if (e.key === "Escape") cancel(); }}>
     <h3 className="font-semibold tracking-tight" ref={heading} tabIndex={-1}>Send this {label} now?</h3>
-    <p className="text-sm text-slate-600">Scheduled for {when}. This sends the saved {label} immediately.</p>
+    <p className="text-sm text-slate-600">Planned for {when}. This sends the saved {label} immediately.</p>
     <Recipients to={to}/>
     {children}
     {error && <p role="alert" className="text-sm font-medium text-red-800">{error}</p>}

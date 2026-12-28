@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cleaningSpot, dueSpot } from "./map-layer";
+import { eventsEnabled } from "./events-switch";
 import { allowedLayers } from "./map-data";
 test("map layers require access to their underlying screens", () => {
-  assert.deepEqual(allowedLayers([]), ["health", "service", "cleaning"]);
-  assert.deepEqual(allowedLayers(["assets"]), ["cleaning"]);
+  const cleaning = eventsEnabled ? ["cleaning"] : [];
+  assert.deepEqual(allowedLayers([]), ["health", "service", ...cleaning]);
+  assert.deepEqual(allowedLayers(["assets"]), cleaning);
   assert.deepEqual(allowedLayers(["calendar", "invoices", "maintenance"]), ["service"]);
   assert.deepEqual(allowedLayers(["locations", "compliance", "maintenance"]), ["health"]);
   assert.deepEqual(allowedLayers(["calendar", "work-orders", "maintenance", "compliance"]), []);

@@ -1,3 +1,4 @@
+import { automaticVendorSends } from "@/lib/vendor-switch";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, desc, eq, inArray, isNotNull, or } from "drizzle-orm";
@@ -77,7 +78,7 @@ export default async function ThreadPage({ params }: { params: Promise<{ phone: 
   const avg = gaps.length ? gaps.reduce((a, b) => a + b, 0) / gaps.length : null;
   const avgLabel = avg == null ? null : avg < 1 ? "under a minute" : avg < 90 ? `${Math.round(avg)} min` : `${Math.round(avg / 60)} hr`;
 
-  // reminders that will go out on their own
+  // Planned reminders for this vendor.
   const today = todayIn(org.timezone);
   const coming = vendor?.smsConsentAt
     ? open
@@ -250,7 +251,10 @@ export default async function ThreadPage({ params }: { params: Promise<{ phone: 
 
         {vendor && (
           <section>
-            <h3 className={heading}>Upcoming automatic texts</h3>
+            <h3 className={heading}>{automaticVendorSends ? "Upcoming automatic texts" : "Planned reminders"}</h3>
+            {!automaticVendorSends && coming.length > 0 && (
+              <Link href="/messages/scheduled" className="st-link text-sm">Review and send manually ›</Link>
+            )}
             <div className="mt-2 space-y-2">
               {coming.map(({ w, on }) => (
                 <div key={w.id} className="rounded-xl border border-slate-200 p-3">

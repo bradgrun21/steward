@@ -1,3 +1,5 @@
+import { eventsEnabled } from "@/lib/events-switch";
+import { notFound } from "next/navigation";
 import { teamOptions } from "@/lib/queries";
 import { taskTime } from "@/lib/event-timing";
 import { eventDay } from "@/lib/event-rules";
@@ -14,6 +16,7 @@ import { Directory } from "./directory";
 export const metadata = { title: "Events" };
 
 export default async function Events() {
+  if (!eventsEnabled) notFound();
   const session=await requireTab("calendar");
   const { org, user, home } = session;
   const m=schema.eventMessages;

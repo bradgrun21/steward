@@ -1,3 +1,4 @@
+import { eventsEnabled, eventsPausedMessage } from "./events-switch";
 import { and, eq, asc, inArray, isNull, sql } from "drizzle-orm";
 import { schema, type DB } from "@/db";
 import type { Session } from "./auth";
@@ -29,6 +30,7 @@ export type Change = {
 export async function assign(db: DB, session: Session, change: Change): Promise<{ error?: string; ok?: string }> {
   const { org, user, home, hidden } = session;
   const { kind, id, owner, previous } = change;
+  if (!eventsEnabled && kind !== "order") return { error: eventsPausedMessage };
   const tab = kind === "event" ? "calendar" : "work-orders";
   if (
     home ||

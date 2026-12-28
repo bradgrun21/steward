@@ -1,4 +1,5 @@
 "use server";
+import { eventsEnabled, eventsPausedMessage } from "@/lib/events-switch";
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
@@ -11,6 +12,7 @@ import { snapshot } from "@/lib/event-plans";
 import { str, type ActionState } from "@/lib/form";
 
 export async function reviewMail(id: string, _: ActionState, fd: FormData): Promise<ActionState> {
+  if (!eventsEnabled) return { error: eventsPausedMessage };
   const { org, user, home } = await requireAdmin();
   const db = await getDb(), orgId = org.id;
   const { eventMessages: m, eventPlans: p, calendarEvents: c } = schema;

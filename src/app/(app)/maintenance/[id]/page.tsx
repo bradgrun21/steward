@@ -107,8 +107,8 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
             requests
               ? `${requests} ${requests === 1 ? "request is" : "requests are"} waiting for this visit. Check each off once it's done and its work order closes.`
               : open
-              ? `Work order #${open.number} is open for this round, so anything you add goes on it and the vendor sees it right away.`
-              : "Add things to pay attention to as you notice them. They go on the next work order and to the vendor with the reminder."
+              ? `Anything you add goes on work order #${open.number}. Vendors with the job link can see it right away.`
+              : "Add things to pay attention to as you notice them. They go on the next work order and appear in any reminder you send."
           }
         />
       </div>

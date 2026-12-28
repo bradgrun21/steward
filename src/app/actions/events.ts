@@ -1,5 +1,6 @@
 "use server";
 
+import { eventsEnabled, eventsPausedMessage } from "@/lib/events-switch";
 import { facilitiesBlocker } from "@/lib/event-rules";
 import { or } from "drizzle-orm";
 import { ACTIVE_STATUSES } from "@/lib/constants";
@@ -35,6 +36,7 @@ class Invalid extends Error { }
 const stale = "This event changed. Refresh Events and try again.";
 
 export async function updateEvent(id: string, key: string, op: string, _: ActionState, fd: FormData): Promise<ActionState> {
+  if (!eventsEnabled) return { error: eventsPausedMessage };
   const session=await requireTab("calendar");
   const { org, user, hidden, home } = session;
   const orgId = org.id;
@@ -293,6 +295,7 @@ export async function updateEvent(id: string, key: string, op: string, _: Action
 }
 
 export async function saveManualEvent(id: string | null, _: ActionState, fd: FormData): Promise<ActionState> {
+  if (!eventsEnabled) return { error: eventsPausedMessage };
   const { org } = await requireTab("calendar");
   if (id !== null && !valid(id)) return { error: stale };
   const result = await saveManual(await getDb(), org, id, {

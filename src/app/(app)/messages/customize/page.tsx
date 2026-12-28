@@ -1,3 +1,4 @@
+import { automaticVendorSends } from "@/lib/vendor-switch";
 import { saveSmsName, saveSmsTemplates } from "@/app/actions/messages";
 import { ActionForm, Submit } from "@/components/action-form";
 import { TemplateField } from "@/components/template-field";
@@ -24,7 +25,7 @@ export default async function CustomizeMessagesPage() {
           <Card className="p-5">
             <h2 className="font-semibold text-slate-900">Name on your texts</h2>
             <p className="mt-1 text-sm text-slate-600">
-              Every automatic text starts with this name and a colon, so people know who is texting. Right now they start with{" "}
+              Every text template starts with this name and a colon, so people know who is texting. Right now they start with{" "}
               <strong data-current-name>{name}:</strong>
             </p>
             <ActionForm action={saveSmsName} className="mt-3">
@@ -36,8 +37,9 @@ export default async function CustomizeMessagesPage() {
           </Card>
 
           <Card className="p-5">
-            <h2 className="font-semibold text-slate-900">Automatic texts</h2>
+            <h2 className="font-semibold text-slate-900">Text templates</h2>
             <p className="mt-1 text-sm text-slate-600">
+              {!automaticVendorSends && "Staff must send vendor work orders and reminders manually. "}
               Reword any of these. Words in curly brackets are blanks Steward fills in. Clear a box and save to go back to the standard wording.
             </p>
             <ActionForm action={saveSmsTemplates} className="mt-4">

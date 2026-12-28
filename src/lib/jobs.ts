@@ -16,7 +16,7 @@ const started = new Date();
 
 /** Runs a job and records how it went. `fn` returns what went wrong, or throws. */
 export async function runJob(key: JobKey, fn: () => Promise<string[] | void>): Promise<void> {
-  if (running.has(key)) return; // the last round is still going
+  if (!jobFor(key) || running.has(key)) return; // disabled or the last round is still going
   running.add(key);
   try {
     let problems: string[];
@@ -36,8 +36,9 @@ export async function runJob(key: JobKey, fn: () => Promise<string[] | void>): P
 }
 
 export async function recordJob(key: JobKey, problems: string[], now = new Date(), ran = true): Promise<void> {
+  const job = jobFor(key);
+  if (!job) return;
   const db = await getDb();
-  const job = jobFor(key)!;
   const [before] = await db.select().from(jobRuns).where(eq(jobRuns.job, key));
   const set = (v: Partial<JobRun>) => db.insert(jobRuns).values({ job: key, ...v }).onConflictDoUpdate({ target: jobRuns.job, set: v });
   if (!problems.length) {

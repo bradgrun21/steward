@@ -715,6 +715,11 @@ export function OrganizationDesk({
           </button>
         )}
       </header>
+      <Link className="od-operations" href="/organization/operations" prefetch={false}>
+        <Icon name="work" /> Steward Operations
+        <span>Review work orders</span>
+        <Icon name="down" className="size-4 -rotate-90" />
+      </Link>
       <nav aria-label="Organization views">
         {tabs.map(([v, label, n]) => (
           <button key={v} aria-pressed={view === v} onClick={() => switchView(v)}>

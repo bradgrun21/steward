@@ -1,5 +1,6 @@
 "use server";
 
+import { automaticVendorSends } from "@/lib/vendor-switch";
 import { EXTRAS } from "@/lib/tabs";
 import bcrypt from "bcryptjs";
 import { sendSms, toE164, WELCOME_SMS } from "@/lib/sms";
@@ -79,7 +80,7 @@ export async function updateOrg(_prev: ActionState, fd: FormData): Promise<Actio
     .set({
       name,
       timezone,
-      autoDispatch: fd.get("autoDispatch") === "on",
+      autoDispatch: automaticVendorSends ? fd.get("autoDispatch") === "on" : undefined,
       requireApproval: fd.get("requireApproval") === "on",
       defaultNte: int(fd, "defaultNte"),
       extras: EXTRAS.map((e) => e.key).filter((k) => fd.getAll("extra").includes(k)),

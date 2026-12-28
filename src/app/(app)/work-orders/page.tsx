@@ -1,3 +1,4 @@
+import { eventsEnabled } from "@/lib/events-switch";
 import Link from "next/link";
 import { and, asc, eq } from "drizzle-orm";
 import { WorkFilters, WorkHeader, VIEWS } from "@/components/work-views";
@@ -40,7 +41,7 @@ export default async function WorkOrdersPage({
   if (q) query.set("q", q);
   const listUrl = query.size ? `/work-orders?${query}` : "/work-orders";
   const header = <><WorkHeader board={board} listUrl={listUrl} />
-    {user.role==="admin"&&!home&&<Link className="st-link mb-3 inline-block text-sm" href="/events/asana">Asana inbox ›</Link>}</>;
+    {eventsEnabled && user.role==="admin"&&!home&&<Link className="st-link mb-3 inline-block text-sm" href="/events/asana">Asana inbox ›</Link>}</>;
   if (board) {
     return (
       <div className="st-board">

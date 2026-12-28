@@ -1,3 +1,5 @@
+import { eventsEnabled } from "@/lib/events-switch";
+import { notFound } from "next/navigation";
 import { GroupSummary } from "@/components/nested-list";
 import Link from "next/link";
 import { and, asc, eq, gte } from "drizzle-orm";
@@ -63,6 +65,7 @@ function RoomPicker({ e, places, groups, remember }: { e: CalendarEventRow; plac
 }
 
 export default async function CleaningPage({ searchParams }: { searchParams: Promise<{ day?: string; weeks?: string }> }) {
+  if (!eventsEnabled) notFound();
   const { org, user } = await requireTab("calendar");
   const admin = user.role === "admin";
   const sp = await searchParams;

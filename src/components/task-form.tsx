@@ -1,3 +1,4 @@
+import { automaticVendorSends } from "@/lib/vendor-switch";
 import { WorkLocations } from "./work-locations";
 import { GroupSummary } from "@/components/nested-list";
 import { saveTask } from "@/app/actions/maintenance";
@@ -91,7 +92,7 @@ export function TaskForm({
             ))}
           </div>
         </details>
-        <Field label="Trade" hint="Used to route the work order to a vendor.">
+        <Field label="Trade" hint="Used to suggest vendors for the work order.">
           <select name="category" defaultValue={v?.category ?? ""} className={inputClass}>
             <option value="">Use the asset&apos;s category</option>
             {trades.map((c) => (
@@ -99,7 +100,7 @@ export function TaskForm({
             ))}
           </select>
         </Field>
-        <Field label="Vendor" hint="If set, each work order goes straight to this vendor.">
+        <Field label="Vendor" hint={automaticVendorSends ? "If set, each work order goes straight to this vendor." : "Saved with the task. Choose a vendor and send each work order manually."}>
           <select name="vendorId" defaultValue={v?.vendorId ?? ""} className={inputClass}>
             <option value="">None (our team, or choose each time)</option>
             {vendors.map((x) => (
@@ -107,7 +108,10 @@ export function TaskForm({
             ))}
           </select>
         </Field>
-        <Field label="Remind the vendor" hint="An email with the scope, focus items and photos.">
+        <Field
+          label={automaticVendorSends ? "Remind the vendor" : "Vendor reminder date"}
+          hint={automaticVendorSends ? "An email with the scope, focus items and photos." : "For planning only. Reminders must be sent manually."}
+        >
           <select name="reminderDays" defaultValue={v?.reminderDays?.toString() ?? ""} className={inputClass}>
             {REMINDER_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>{o.label}</option>

@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { eventsEnabled } from "./events-switch";
 import { navFor, onScreen, tabOf, quickActions, shortcuts, mobileShortcuts, moreTools } from "./nav";
 
+const upkeep = eventsEnabled ? "Maintenance: Tasks & inspections, Cleaning" : "Maintenance: Tasks & inspections";
 const labels = (hidden: string[], siteAdmin = false) =>
   navFor({ hidden, siteAdmin }).map((t) => `${t.label}: ${t.screens.map((s) => s.label).join(", ")}`);
 
 test("everyone with full access gets all sections", () => {
   assert.deepEqual(labels([]), [
     "Home: Home",
-    "Work: Work orders, Calendar, Events, Walkthroughs",
+    eventsEnabled ? "Work: Work orders, Calendar, Events, Walkthroughs" : "Work: Work orders, Calendar, Walkthroughs",
     "Locations: Locations, Equipment, Map, Thermostats",
-    "Maintenance: Tasks & inspections, Cleaning",
+    upkeep,
     "Expenses: Invoices, Utilities",
     "Planning: Projects, Capital plan",
     "Vendors: Vendors",
@@ -35,7 +37,7 @@ test("a tab disappears when every screen in it is switched off", () => {
   ];
   assert.deepEqual(labels(all), ["Home: Home", "Work: Work orders"]);
   // Upkeep stays while either half of it is on
-  assert.ok(labels(["maintenance"]).includes("Maintenance: Tasks & inspections, Cleaning"));
+  assert.ok(labels(["maintenance"]).includes(upkeep));
   assert.ok(!labels(["maintenance", "compliance", "calendar"]).some((l) => l.startsWith("Maintenance")));
 });
 
@@ -67,7 +69,7 @@ test("shortcuts follow role and enabled screens", () => {
     quickActions(tabs, true).map((a) => a.href),
     ["/work-orders/new", "/walkthroughs", "/invoices/upload"],
   );
-  assert.equal(tabOf(tabs, "/cleaning")?.key, "upkeep");
+  assert.equal(tabOf(tabs, "/cleaning")?.key, eventsEnabled ? "upkeep" : undefined);
 });
 
 test("shortcuts respect individual screen access even when sibling screens remain", () => {
@@ -77,10 +79,26 @@ test("shortcuts respect individual screen access even when sibling screens remai
   });
   assert.deepEqual(
     shortcuts(tabs).flatMap((g) => g.items.map((i) => i.href)),
-    ["/dashboard", "/calendar", "/events"],
+    eventsEnabled ? ["/dashboard", "/calendar", "/events"] : ["/dashboard", "/calendar"],
   );
-  assert.ok(tabOf(tabs, "/cleaning"));
+  assert.equal(!!tabOf(tabs, "/cleaning"), eventsEnabled);
   assert.ok(tabOf(tabs, "/map"));
+});
+
+test("the Events pause applies to staff, administrators and More without hiding the work calendar", () => {
+  for (const siteAdmin of [false, true]) {
+    const tabs = navFor({ hidden: [], siteAdmin });
+    const tools = moreTools(tabs, siteAdmin, []);
+    for (const path of ["/events", "/events/asana", "/cleaning/review"]) {
+      assert.equal(!!tabOf(tabs, path), eventsEnabled);
+    }
+    for (const term of ["events", "cleaning"]) {
+      assert.equal(tools.search(term).length > 0, eventsEnabled);
+    }
+    for (const path of ["/calendar", "/work-orders", "/maintenance", "/compliance", "/vendors"]) {
+      assert.ok(tabOf(tabs, path), path);
+    }
+  }
 });
 
 test("authorized inventory users can find both pages and add an item directly", () => {

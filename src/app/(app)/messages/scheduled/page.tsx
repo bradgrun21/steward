@@ -1,3 +1,5 @@
+import { automaticVendorSends } from "@/lib/vendor-switch";
+import { eventsEnabled } from "@/lib/events-switch";
 import Link from "next/link";
 import { Card, Empty, Segmented, Tag, secondaryButtonClass } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
@@ -12,14 +14,16 @@ export const metadata = { title: "Scheduled messages" };
 export const dynamic = "force-dynamic";
 
 const KIND_HELP: Record<Scheduled["kind"], string> = {
-  "Vendor reminder": "Set on the work order under “Remind the vendor”.",
+  "Vendor reminder": "Choose the reminder date on the work order.",
   "Morning brief": "Set under the morning brief settings.",
   "Cleaning list": "Set under Cleaning › Settings.",
   "Week ahead": "Set under Cleaning › Settings.",
   "Review notice": "Set under Cleaning › Settings.",
 };
 
-// Everything Steward is set to send on its own: when, to whom and what.
+const manual = (message: Scheduled) => !automaticVendorSends && message.kind === "Vendor reminder";
+const time = (message: Scheduled) => manual(message) ? "Manual send" : hourLabel(message.hour);
+
 export default async function ScheduledMessagesPage() {
   const { org } = await requireAdmin();
   const list = await scheduledMessages(org);
@@ -32,7 +36,11 @@ export default async function ScheduledMessagesPage() {
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Inbox</h1>
-          <p className="text-sm text-slate-600">What Steward is set to send on its own, soonest first.</p>
+          <p className="text-sm text-slate-600">
+            {automaticVendorSends
+              ? "What Steward is set to send on its own, soonest first."
+              : "Vendor reminders are manual. Review each reminder and choose Send now to deliver it."}
+          </p>
         </div>
         <Link href="/messages/customize" className={secondaryButtonClass}>Customize messages</Link>
       </div>
@@ -41,7 +49,9 @@ export default async function ScheduledMessagesPage() {
       <ScheduleFeedback key={org.id}>
         {list.length === 0 ? (
           <Empty title="Nothing is scheduled">
-            Messages show here when a work order has a vendor reminder set, the morning brief is switched on, or the cleaning list is set to send on its own.
+            {eventsEnabled
+              ? "Messages appear here for vendor reminders, the morning brief and scheduled cleaning lists."
+              : "Messages appear here for vendor reminders and the morning brief."}
           </Empty>
         ) : (
           <div data-scheduled>
@@ -58,8 +68,8 @@ export default async function ScheduledMessagesPage() {
                     {list.filter((m) => m.day === day).map((m) => (
                       <div key={m.key} data-scheduled-item={m.kind} className="grid gap-x-4 gap-y-1 px-4 py-3 sm:grid-cols-[6.5rem_minmax(0,1fr)_auto]">
                         <p className="text-sm font-semibold tabular-nums text-slate-900">
-                          {hourLabel(m.hour)}
-                          {m.day === today && <span className="block text-xs font-normal text-slate-500">or the next check</span>}
+                          {time(m)}
+                          {!manual(m) && m.day === today && <span className="block text-xs font-normal text-slate-500">or the next check</span>}
                         </p>
                         <div className="min-w-0 wrap-anywhere">
                           <p className="text-sm text-slate-900">
@@ -79,11 +89,11 @@ export default async function ScheduledMessagesPage() {
                         </div>
                         {m.sms && m.via.includes("Text") && (
                           <ScheduledText key={"text-" + m.sms.id} sms={m.sms} date={dayLabel(day, true)}
-                            time={hourLabel(m.hour)} blocked={!!(m.hold || m.problem)} brief={m.kind === "Morning brief"} />
+                            time={time(m)} blocked={!!(m.hold || m.problem)} brief={m.kind === "Morning brief"} />
                         )}
                         {m.email && m.via.includes("Email") && (
                           <ScheduledEmail key={"email-" + m.email.id} email={m.email} date={dayLabel(day, true)}
-                            time={hourLabel(m.hour)} blocked={!!(m.hold || m.problem)} />
+                            time={time(m)} blocked={!!(m.hold || m.problem)} />
                         )}
                       </div>
                     ))}
@@ -92,7 +102,7 @@ export default async function ScheduledMessagesPage() {
               ))}
             </div>
             <p className="mt-5 text-xs text-slate-500">
-              Times are {org.timezone.replace(/_/g, " ")}. Steward checks every ten minutes to an hour, so a message goes shortly after its time. Texts sent in reply to something that happens, such as a job being finished or a new request coming in, aren&apos;t scheduled ahead and aren&apos;t listed here.
+              Times are {org.timezone.replace(/_/g, " ")}. Steward checks for automatic messages every ten minutes to an hour. Texts sent in reply to something that happens, such as a job being finished or a new request coming in, aren&apos;t scheduled ahead and aren&apos;t listed here.
             </p>
           </div>
         )}

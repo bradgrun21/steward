@@ -1,5 +1,6 @@
 "use server";
 
+import { eventsEnabled, eventsPausedMessage } from "@/lib/events-switch";
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
@@ -19,6 +20,7 @@ const readOut = (r: Awaited<ReturnType<typeof syncCalendar>>): ActionState =>
     : { error: r.error };
 
 export async function saveCleaning(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  if (!eventsEnabled) return { error: eventsPausedMessage };
   const { org } = await requireAdmin();
   const db = await getDb();
   const link = str(fd, "feed", 1000);
@@ -45,6 +47,7 @@ export async function saveCleaning(_prev: ActionState, fd: FormData): Promise<Ac
 }
 
 export async function disconnectCalendar(_prev: ActionState): Promise<ActionState> {
+  if (!eventsEnabled) return { error: eventsPausedMessage };
   const { org } = await requireAdmin();
   const db = await getDb();
   await changeCleaning(org.id, (s) => ({ ...s, feed: undefined, auto: false, weekly: false, syncedAt: undefined, syncError: null }));
@@ -54,6 +57,7 @@ export async function disconnectCalendar(_prev: ActionState): Promise<ActionStat
 }
 
 export async function readCalendarNow(_prev: ActionState): Promise<ActionState> {
+  if (!eventsEnabled) return { error: eventsPausedMessage };
   const { org } = await requireTab("calendar");
   if (await rateLimited(`calendar:${org.id}`, 12, 60 * 60 * 1000)) return { error: "It has been read a lot this hour. It re-reads on its own every hour." };
   const db = await getDb();
@@ -65,6 +69,7 @@ export async function readCalendarNow(_prev: ActionState): Promise<ActionState> 
 
 /** A person says which rooms an event uses (or that none need cleaning). A re-read of the calendar keeps it. */
 export async function setEventRooms(eventId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  if (!eventsEnabled) return { error: eventsPausedMessage };
   const { org } = await requireTab("calendar");
   if (!UUID.test(eventId)) return { error: "That event is no longer on the calendar." };
   const db = await getDb();
@@ -97,6 +102,7 @@ export async function setEventRooms(eventId: string, _prev: ActionState, fd: For
 }
 
 export async function sendCleaningDay(day: string, _prev: ActionState): Promise<ActionState> {
+  if (!eventsEnabled) return { error: eventsPausedMessage };
   const { org } = await requireAdmin();
   if (!isValidDate(day)) return { error: "Choose a day." };
   if (await rateLimited(`cleaning-send:${org.id}`, 10, 60 * 60 * 1000)) return { error: "That's a lot of sends this hour. Try again later." };
@@ -110,6 +116,7 @@ export async function sendCleaningDay(day: string, _prev: ActionState): Promise<
 }
 
 export async function sendCleaningWeek(_prev: ActionState): Promise<ActionState> {
+  if (!eventsEnabled) return { error: eventsPausedMessage };
   const { org } = await requireAdmin();
   if (await rateLimited(`cleaning-send:${org.id}`, 10, 60 * 60 * 1000)) return { error: "That's a lot of sends this hour. Try again later." };
   const db = await getDb();
@@ -120,6 +127,7 @@ export async function sendCleaningWeek(_prev: ActionState): Promise<ActionState>
 
 /** Other names the calendar uses for a room. */
 export async function saveAliases(locationId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  if (!eventsEnabled) return { error: eventsPausedMessage };
   const { org } = await requireTab("locations");
   if (!UUID.test(locationId)) return { error: "That room no longer exists." };
   const db = await getDb();
@@ -190,6 +198,7 @@ export async function removeCleanOption(name: string, _prev: ActionState): Promi
 
 /** The cleaning vendor ticks a room off (or un-ticks it) from their link. */
 export async function toggleCleaned(token: string, roomId: string, _prev: ActionState): Promise<ActionState> {
+  if (!eventsEnabled) return { error: eventsPausedMessage };
   if (await rateLimited("cleaning-tick", 600, 60 * 60 * 1000)) return { error: "Too many attempts. Try again later." };
   const found = await loadDay(token);
   if (!found || !UUID.test(roomId)) return { error: "This link is no longer active." };
@@ -203,6 +212,7 @@ export async function toggleCleaned(token: string, roomId: string, _prev: Action
 
 /** Adds or changes a named set of rooms. */
 export async function saveGroup(id: string | null, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  if (!eventsEnabled) return { error: eventsPausedMessage };
   const { org } = await requireTab("locations");
   const name = str(fd, "name", 60);
   if (plain(name).length < 2) return { error: "Give the group a name, like “Kids wing”." };
@@ -224,6 +234,7 @@ export async function saveGroup(id: string | null, _prev: ActionState, fd: FormD
 }
 
 export async function removeGroup(id: string, _prev: ActionState): Promise<ActionState> {
+  if (!eventsEnabled) return { error: eventsPausedMessage };
   const { org } = await requireTab("locations");
   if (!UUID.test(id)) return { error: "That group no longer exists." };
   const db = await getDb();
@@ -236,6 +247,7 @@ const editable = (day: string, tz: string) => isValidDate(day) && day >= todayIn
 
 /** An admin adds a room to a day's cleaning that the calendar didn't suggest. */
 export async function addCleanRoom(day: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  if (!eventsEnabled) return { error: eventsPausedMessage };
   const { org } = await requireAdmin();
   if (!editable(day, org.timezone)) return { error: "That day can't be changed." };
   const roomId = str(fd, "room");
@@ -252,6 +264,7 @@ export async function addCleanRoom(day: string, _prev: ActionState, fd: FormData
 
 /** Takes a room off a day's cleaning, or puts a removed one back. */
 export async function setCleanRoom(day: string, roomId: string, keep: boolean, _prev: ActionState): Promise<ActionState> {
+  if (!eventsEnabled) return { error: eventsPausedMessage };
   const { org } = await requireAdmin();
   if (!editable(day, org.timezone) || !UUID.test(roomId)) return { error: "That day can't be changed." };
   const db = await getDb();
@@ -266,6 +279,7 @@ export async function setCleanRoom(day: string, roomId: string, keep: boolean, _
 
 /** Approves one day, or seven days from `from`. Approving a whole week also emails the week ahead to the vendor when that is switched on. */
 export async function approveCleaning(from: string, count: number, _prev: ActionState): Promise<ActionState> {
+  if (!eventsEnabled) return { error: eventsPausedMessage };
   const { org } = await requireAdmin();
   const n = count === 1 ? 1 : 7;
   const days = Array.from({ length: n }, (_, i) => addDays(from, i)).filter((d) => editable(d, org.timezone));
@@ -290,6 +304,7 @@ export async function approveCleaning(from: string, count: number, _prev: Action
 
 /** A click on a room on the map: adds it to the day if it isn't on the list, takes it off if it is. */
 export async function toggleCleanRoomOnMap(day: string, roomId: string): Promise<ActionState> {
+  if (!eventsEnabled) return { error: eventsPausedMessage };
   const { org } = await requireAdmin();
   if (!editable(day, org.timezone) || !UUID.test(roomId)) return { error: "That day can't be changed." };
   const db = await getDb();

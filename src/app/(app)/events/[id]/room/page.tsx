@@ -1,3 +1,4 @@
+import { eventsEnabled } from "@/lib/events-switch";
 import { notFound } from "next/navigation";
 import { requireTab } from "@/lib/auth";
 import { schedule } from "@/lib/event-plans";
@@ -8,6 +9,7 @@ import { Editor } from "./editor";
 
 export const metadata = { title: "Room layout" };
 export default async function Room({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ from?: string }> }) {
+  if (!eventsEnabled) notFound();
   const { org } = await requireTab("calendar");
   const { id } = await params, { from } = await searchParams;
   const { events, plans, byKey, current } = await schedule(org.id);

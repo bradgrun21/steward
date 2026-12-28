@@ -74,21 +74,21 @@ test("a failing job emails the site administrator once, then says when it works 
   assert.deepEqual(await jobsToCheck(), []);
 
   // a crash is recorded, not lost
-  await runJob("events", async () => {
+  await runJob("thermostats", async () => {
     throw new Error("broke");
   });
-  const [row] = await db.select().from(schema.jobRuns).where(eq(schema.jobRuns.job, "events"));
+  const [row] = await db.select().from(schema.jobRuns).where(eq(schema.jobRuns.job, "thermostats"));
   assert.equal(row.lastError, "broke");
 
   // a job that stops running is noticed, and its last real run isn't overwritten
   await db.delete(schema.jobRuns);
-  await recordJob("reminders", [], at(0));
+  await recordJob("backup", [], at(0));
   mail.length = 0;
   await checkQuietJobs(at(100), at(0));
-  assert.ok(!mail.some((m) => /reminders/i.test(m.subject)));
+  assert.ok(!mail.some((m) => /Nightly copy of records/.test(m.subject)));
   await checkQuietJobs(at(200), at(0));
-  assert.ok(mail.some((m) => /Vendor reminders/.test(m.subject)));
-  const [quiet] = await db.select().from(schema.jobRuns).where(eq(schema.jobRuns.job, "reminders"));
+  assert.ok(mail.some((m) => /Nightly copy of records/.test(m.subject)));
+  const [quiet] = await db.select().from(schema.jobRuns).where(eq(schema.jobRuns.job, "backup"));
   assert.equal(+quiet.lastRunAt!, +at(0));
 
   // a client with no admin of its own: its news reaches whoever runs the site, and never the client's login

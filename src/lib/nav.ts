@@ -1,3 +1,4 @@
+import { eventsEnabled } from "./events-switch";
 export type NavScreen = { href: string; label: string; also?: string[]; exact?: boolean };
 export type NavTab = { key: string; label: string; icon: string; href: string; screens: NavScreen[] };
 
@@ -17,7 +18,7 @@ const ALL: {
     screens: [
       { href: "/work-orders", label: "Work orders", needs: ["work-orders"] },
       { href: "/calendar", label: "Calendar", needs: ["calendar"] },
-      { href: "/events", label: "Events", needs: ["calendar"] },
+      ...(eventsEnabled ? [{ href: "/events", label: "Events", needs: ["calendar"] }] : []),
       { href: "/walkthroughs", label: "Walkthroughs", needs: ["walkthroughs"] },
     ],
   },
@@ -52,7 +53,7 @@ const ALL: {
         needs: ["maintenance", "compliance"],
         also: ["/maintenance", "/compliance"],
       },
-      { href: "/cleaning", label: "Cleaning", needs: ["calendar"] },
+      ...(eventsEnabled ? [{ href: "/cleaning", label: "Cleaning", needs: ["calendar"] }] : []),
     ],
   },
   {

@@ -1,3 +1,4 @@
+import { eventsEnabled } from "@/lib/events-switch";
 import {equipment} from "@/lib/reservation-data";
 import {schedule} from "@/lib/event-plans";
 import {formatDateTime} from "@/lib/dates";
@@ -28,7 +29,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   const selected = places.find(p => p.id === storage);
   const context = at ? locations.find(l => l.id === at) : undefined;
   const building = selected?.buildingId ?? context?.buildingId ?? "";
-  const data=session.hidden.includes("calendar")?null:await equipment(db,session,await schedule(s.orgId,db),items);
+  const data = !eventsEnabled || session.hidden.includes("calendar") ? null : await equipment(db,session,await schedule(s.orgId,db),items);
   const bookings=data?.upcoming.map(h=>({
     id:h.plan+"/"+h.key,item:h.booking.item,plan:h.plan,title:h.title,when:formatDateTime(new Date(h.start),session.org.timezone),
     equipment:[h.booking.quantity,h.booking.unit,h.pool?.name??"Check item",h.pool?.origin].filter(Boolean).join(" · "),

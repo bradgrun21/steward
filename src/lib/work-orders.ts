@@ -1,3 +1,4 @@
+import { automaticVendorSends } from "@/lib/vendor-switch";
 import { and, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { getDb, schema, type DB } from "@/db";
 import type { Organization, WorkOrder } from "@/db/schema";
@@ -101,7 +102,7 @@ export async function createWorkOrder(
     }
     return wo;
   });
-  if (task?.vendorId && base && wo.approvalStatus !== "pending") {
+  if (automaticVendorSends && task?.vendorId && base && wo.approvalStatus !== "pending") {
     // a recurring task with its own vendor skips matching
     const [vendor] = await db.select().from(vendors).where(and(eq(vendors.id, task.vendorId), eq(vendors.active, true)));
     if (vendor) {

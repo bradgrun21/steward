@@ -1,3 +1,5 @@
+import { eventsEnabled } from "@/lib/events-switch";
+import { notFound } from "next/navigation";
 import { RecurringReviews } from "./recurring";
 import { reviewChoices } from "@/lib/asana-series";
 import { option } from "@/lib/event-series";
@@ -59,6 +61,7 @@ export default async function AsanaPage({
 }: {
   searchParams: Promise<{ item?: string; event?: string; view?: string }>;
 }) {
+  if (!eventsEnabled) notFound();
   const { org, user, home } = await requireAdmin();
   const db = await getDb();
   const c = await connection(db, org.id);
@@ -88,6 +91,7 @@ export default async function AsanaPage({
         <Card className="p-5">{connect()}</Card>
       </div>
     );
+  const { revision } = c;
   const records = await db
     .select({
       approval: items.approval,
@@ -115,7 +119,7 @@ export default async function AsanaPage({
   function form(op: string, children: ReactNode) {
     return (
       <ActionForm action={asanaAction.bind(null, op)} className="space-y-3">
-        <input type="hidden" name="revision" value={c.revision} />
+        <input type="hidden" name="revision" value={revision} />
         {item && <input name="item" type="hidden" value={item.id} />}
         {children}
       </ActionForm>
@@ -284,7 +288,7 @@ export default async function AsanaPage({
             : "Choose import rules or paste a task link below."}
         </p>
       </header>
-      <RecurringReviews rows={reviews} choices={available} workspace={c.workspace} revision={c.revision} zone={org.timezone}/>
+      <RecurringReviews rows={reviews} choices={available} workspace={c.workspace} revision={revision} zone={org.timezone}/>
       {c.warning&&legacy.test(c.warning)&&!reviews.length&&<div className="mb-4 rounded-xl bg-amber-50 p-4">
         <p className="mb-2">The last sync counted recurring tasks without saving their details.</p>
         {form("sync",<Submit variant="secondary">Sync to identify tasks</Submit>)}
@@ -308,7 +312,7 @@ export default async function AsanaPage({
                 <Field label="Facilities project link or ID" hint="Leave blank to skip project imports.">
                   <input name="project" defaultValue={c.rules.project} className={inputClass} />
                 </Field>
-                <People key={c.revision} {...peopleRules(c.rules, c.actor)} />
+                <People key={revision} {...peopleRules(c.rules, c.actor)} />
                 <p className="text-sm text-teal-800">New tasks stay private unless they match a recurring assignment you approved.</p>
                 <label className="block text-sm">
                   <input name="write" type="checkbox" defaultChecked={c.rules.write} /> Allow me to confirm

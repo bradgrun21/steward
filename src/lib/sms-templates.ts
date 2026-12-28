@@ -1,3 +1,4 @@
+import { automaticVendorSends } from "@/lib/vendor-switch";
 // The wording of automatic texts. Each organisation can put its own name in
 // front and reword each message; anything left blank uses the wording here.
 // Pure, so the edit screen can show a live preview.
@@ -38,7 +39,9 @@ export const TEMPLATES: Template[] = [
     key: "reminder",
     label: "Reminder",
     to: "Vendors",
-    when: "Sent before a scheduled job, or when you press Send reminder.",
+    when: automaticVendorSends
+      ? "Sent before a scheduled job, or when you press Send reminder."
+      : "Sent only when you send a reminder from a work order or the Scheduled tab.",
     text: "Reminder, work order #{number} {when}. Details, and where to add the technician who needs them: {link}.",
     fields: [number, { name: "when", means: "when it is scheduled", sample: "is scheduled for Tue, Jan 5 at 9:00 AM" }, link],
     required: ["number"],

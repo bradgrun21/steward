@@ -1,3 +1,5 @@
+import { eventsEnabled } from "@/lib/events-switch";
+import { notFound } from "next/navigation";
 import {option} from "@/lib/event-series";
 import Link from "next/link";
 import { and, eq, asc } from "drizzle-orm";
@@ -14,6 +16,7 @@ import { Picker } from "../asana/picker";
 
 export const metadata = { title: "Event inbox" };
 export default async function Inbox() {
+  if (!eventsEnabled) notFound();
   const { org, home } = await requireAdmin();
   if (home) return <p>Open the inbox from a local administrator account.</p>;
   const db = await getDb(), m = schema.eventMessages;

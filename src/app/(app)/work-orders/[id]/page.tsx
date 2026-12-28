@@ -1,3 +1,5 @@
+import { automaticVendorSends } from "@/lib/vendor-switch";
+import { eventsEnabled } from "@/lib/events-switch";
 import {randomUUID} from "node:crypto";
 import {updateRequester} from "@/app/actions/requester";
 import {Requester,Compose} from "@/components/requester";
@@ -143,7 +145,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
             remaining={focus.filter(f => !f.done).length}
             maps={maps}
             hint={vendor && wo.vendorToken
-              ? `${vendor.name} can see these notes and photos on the job link${active && wo.reminderDays !== null && !wo.reminderSentAt ? " and in the reminder email" : ""}.`
+              ? `${vendor.name} can see these notes and photos on the job link${automaticVendorSends && active && wo.reminderDays !== null && !wo.reminderSentAt ? " and in the reminder email" : ""}.`
               : "Vendors can see notes and photos when you share this job."}
             context={!active ? "Adding an item won’t reopen this order." : waitingOn ? "This item stays on this order, separate from the recurring visit." : undefined}
           >
@@ -159,7 +161,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
           </span>
         }
       />
-      {wo.asanaItemId&&user.role==="admin"&&!home&&<details className="mb-4 rounded-xl bg-white p-4">
+      {eventsEnabled && wo.asanaItemId&&user.role==="admin"&&!home&&<details className="mb-4 rounded-xl bg-white p-4">
         <summary className="cursor-pointer font-semibold">Requester updates · {wo.reporterName||wo.reporterContact||wo.reporterEmail||"Add contact"}</summary>
         <Link className="st-link my-3 inline-block text-sm" href={"/events/asana?item="+wo.asanaItemId}>View Asana request ›</Link>
         <details className="mb-3" open={!wo.reporterContact&&!wo.reporterEmail}>
@@ -265,7 +267,12 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               <Field label="Due date">
                 <input name="dueDate" type="date" defaultValue={wo.dueDate ?? ""} className={inputClass} />
               </Field>
-              <Field label="Remind the vendor" hint={wo.reminderSentAt ? `Sent ${formatDateTime(wo.reminderSentAt, org.timezone)}` : undefined}>
+              <Field
+                label={automaticVendorSends ? "Remind the vendor" : "Vendor reminder date"}
+                hint={wo.reminderSentAt
+                  ? `Sent ${formatDateTime(wo.reminderSentAt, org.timezone)}`
+                  : automaticVendorSends ? undefined : "For planning only. Send reminders manually."}
+              >
                 <select name="reminderDays" defaultValue={wo.reminderDays?.toString() ?? ""} className={inputClass}>
                   {REMINDER_OPTIONS.map((o) => (
                     <option key={o.value} value={o.value}>{o.label}</option>

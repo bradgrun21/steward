@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, notLike, sql } from "drizzle-orm";
 import { schema, type DB } from "@/db";
 import type { Session } from "./auth";
 import { ownerScope } from "./owner-scope";
@@ -29,7 +29,7 @@ async function access(db: DB, session: Session | null) {
 export async function ownerBook(db: DB, session: Session | null) {
   const { where } = await access(db, session);
   const feed = readFeed(process.env.STEWARD_OWNER_FEED);
-  const rows = await db.select().from(records).where(where).orderBy(desc(records.updatedAt));
+  const rows = await db.select().from(records).where(and(where, notLike(records.key, "ops:%"))).orderBy(desc(records.updatedAt));
   const cards = new Map<string, Lead>(feed.cards.map((o) => [o.id, { ...o, ...initial, revision: 0 }]));
   const profiles = new Map<string, { details: typeof blank; revision: number }>();
   let problem = feed.problem;

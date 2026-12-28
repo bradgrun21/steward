@@ -1,3 +1,4 @@
+import { eventsEnabled } from "@/lib/events-switch";
 import { notFound } from "next/navigation";
 import { PageHeader, Card } from "@/components/ui";
 import { requireTab } from "@/lib/auth";
@@ -11,6 +12,7 @@ import { EventForm } from "./form";
 export const metadata = { title: "Manual event" };
 
 export default async function ManualEvent({ searchParams }: { searchParams: Promise<{ edit?: string }> }) {
+  if (!eventsEnabled) notFound();
   const { org } = await requireTab("calendar");
   const { edit } = await searchParams;
   const data = edit ? await schedule(org.id) : null;

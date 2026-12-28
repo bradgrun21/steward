@@ -1,3 +1,4 @@
+import { eventsEnabled } from "./events-switch";
 import type { DB } from "@/db";
 import type { Session } from "./auth";
 import { inventoryScope, type Item } from "./inventory";
@@ -6,7 +7,7 @@ import { assess, poolKey, pools, windowFor, type Hold } from "./reservations";
 import { schedule } from "./event-plans";
 
 export async function equipment(db: DB, session: Session, data: Awaited<ReturnType<typeof schedule>>, items?: Item[]) {
-  if (session.hidden.includes("calendar")) return null;
+  if (!eventsEnabled || session.hidden.includes("calendar")) return null;
   const scope = await verifiedInventory(db, inventoryScope(session));
   if (!scope) return null;
   const catalog = pools(items ?? await listItems(db, scope), scope.buildings);

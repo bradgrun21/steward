@@ -1,3 +1,4 @@
+import { eventsEnabled } from "./events-switch";
 import { and, eq, inArray, lte, sql, isNull } from "drizzle-orm";
 import { schema, type DB } from "@/db";
 import { ACTIVE_STATUSES, PRIORITY_LABEL, STATUS_LABEL } from "./constants";
@@ -157,7 +158,7 @@ async function assignments(
         detail: [r.code ? "Inspection" : "Maintenance", r.room].filter(Boolean).join(" · "),
       });
   }
-  if (!hidden.includes("calendar")) {
+  if (eventsEnabled && !hidden.includes("calendar")) {
     const jobs = await assignedEvents(orgId, userId, today, zone, db, through);
     const shared = jobs.length
       ? await db

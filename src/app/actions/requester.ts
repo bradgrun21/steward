@@ -1,4 +1,5 @@
 "use server";
+import { eventsEnabled, eventsPausedMessage } from "@/lib/events-switch";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
@@ -17,6 +18,7 @@ export async function updateRequester(
   _: ActionState,
   fd: FormData,
 ): Promise<ActionState> {
+  if (!eventsEnabled) return { error: eventsPausedMessage };
   const { org, user, home } = await requireAdmin();
   if (home || !z.uuid().safeParse(id).success) return { error: "Use your own organization." };
   const db = await getDb(),

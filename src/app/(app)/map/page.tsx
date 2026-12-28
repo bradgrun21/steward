@@ -37,6 +37,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
   const sp = await searchParams;
   const layers = allowedLayers(hidden);
   const layer = layers.find(l=>l===sp.type);
+  if (sp.type === "cleaning" && !layer) notFound();
   const labels = {health:"Health",service:"Maintenance",cleaning:"Cleaning"};
   const today = todayIn(org.timezone);
   const min = addDays(today,-1), max = addDays(today,DAYS_AHEAD);

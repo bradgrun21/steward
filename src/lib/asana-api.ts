@@ -1,3 +1,4 @@
+import { eventsEnabled, eventsPausedMessage } from "./events-switch";
 import type { AsanaData, AsanaConnection } from "@/db/schema";
 import { decrypt } from "./secrets";
 
@@ -27,6 +28,7 @@ type Query = Record<string, string>;
 
 export function api(token: string) {
   async function request<T>(path: string, params: Query = {}, method = "GET", body?: object) {
+    if (!eventsEnabled) throw new AsanaError(eventsPausedMessage);
     const url = new URL("https://app.asana.com/api/1.0/" + path);
     url.search = new URLSearchParams(params).toString();
     const response = await fetch(url, {

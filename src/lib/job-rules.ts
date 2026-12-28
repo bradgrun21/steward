@@ -1,3 +1,6 @@
+import { eventsEnabled } from "./events-switch";
+import { automaticVendorSends } from "./vendor-switch";
+
 // Which automatic jobs exist and when someone should be told about them.
 // Kept free of the database so it can be checked on its own.
 
@@ -5,6 +8,7 @@ export type JobKey = "backup" | "offsite" | "reminders" | "brief" | "calendar" |
 
 type Job = {
   key: JobKey;
+  enabled?: boolean;
   label: string;
   /** minutes between runs */
   every: number;
@@ -14,18 +18,19 @@ type Job = {
   once?: boolean;
 };
 
-export const JOBS: Job[] = [
+const allJobs: Job[] = [
   { key: "backup", label: "Nightly copy of records", every: 60, patience: 0 },
   { key: "offsite", label: "Copy to off-server storage", every: 60, patience: 110 },
-  { key: "reminders", label: "Vendor reminders", every: 60, patience: 0, once: true },
+  { key: "reminders", enabled: automaticVendorSends, label: "Vendor reminders", every: 60, patience: 0, once: true },
   { key: "brief", label: "Morning brief", every: 10, patience: 0, once: true },
-  { key: "cleaning", label: "Cleaning lists", every: 10, patience: 0, once: true },
-  { key: "calendar", label: "Reading the calendar", every: 10, patience: 180 },
-  { key: "events", label: "Event text alerts", every: 2, patience: 30 },
-  { key: "asana", label: "Asana", every: 10, patience: 180 },
+  { key: "cleaning", enabled: eventsEnabled, label: "Cleaning lists", every: 10, patience: 0, once: true },
+  { key: "calendar", enabled: eventsEnabled, label: "Reading the calendar", every: 10, patience: 180 },
+  { key: "events", enabled: eventsEnabled, label: "Event text alerts", every: 2, patience: 30 },
+  { key: "asana", enabled: eventsEnabled, label: "Asana", every: 10, patience: 180 },
   { key: "thermostats", label: "Thermostats", every: 5, patience: 180 },
 ];
 
+export const JOBS = allJobs.filter((j) => j.enabled !== false);
 export const jobFor = (key: string) => JOBS.find((j) => j.key === key);
 
 const MIN = 60_000;

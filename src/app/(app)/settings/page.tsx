@@ -1,3 +1,4 @@
+import { automaticVendorSends } from "@/lib/vendor-switch";
 import { GroupSummary } from "@/components/nested-list";
 import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import { updateCover } from "@/app/actions/home-cover";
@@ -100,15 +101,25 @@ export default async function SettingsPage() {
                   </span>
                 </span>
               </label>
-              <label className="flex items-start gap-2 text-sm text-slate-700">
-                <input type="checkbox" name="autoDispatch" defaultChecked={org.autoDispatch} className="mt-0.5 h-4 w-4 rounded border-slate-300" />
-                <span>
-                  <span className="font-medium">Send work orders to vendors automatically</span>
-                  <span className="block text-xs text-slate-500">
-                    When a new work order has a trade and a vendor covers that trade and site, it goes straight to them.
+              {automaticVendorSends ? (
+                <label className="flex items-start gap-2 text-sm text-slate-700">
+                  <input type="checkbox" name="autoDispatch" defaultChecked={org.autoDispatch} className="mt-0.5 h-4 w-4 rounded border-slate-300" />
+                  <span>
+                    <span className="font-medium">Send work orders to vendors automatically</span>
+                    <span className="block text-xs text-slate-500">
+                      When a new work order has a trade and a vendor covers that trade and site, it goes straight to them.
+                    </span>
                   </span>
-                </span>
-              </label>
+                </label>
+              ) : (
+                <div className="text-sm text-slate-700">
+                  <input type="hidden" name="autoDispatch" value={org.autoDispatch ? "on" : "off"} />
+                  <p className="font-medium">Manual vendor messages</p>
+                  <p className="text-xs text-slate-600">
+                    Automatic dispatch and visit reminders are paused for everyone. Send jobs and reminders from the work order.
+                  </p>
+                </div>
+              )}
               <fieldset data-extras>
                 <legend className="text-sm font-medium text-slate-900">Extra screens</legend>
                 <p className="text-xs text-slate-500">Off until you need them. Switching one off hides the screen; nothing is deleted.</p>
@@ -373,7 +384,7 @@ export default async function SettingsPage() {
           <Card className="h-fit p-5">
             <h2 className="font-semibold text-slate-900">Text message wording</h2>
             <p className="mt-1 text-sm text-slate-600">
-              Choose the name texts from {org.name} start with, and reword the automatic texts sent to vendors and staff.
+              Choose the name texts from {org.name} start with, and edit the text templates for vendors and staff.
             </p>
             <Link href="/messages/customize" data-customize className={`${secondaryButtonClass} mt-3 inline-flex`}>
               Customize messages

@@ -1,3 +1,4 @@
+import { eventsEnabled } from "./events-switch";
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Organization } from "@/db/schema";
@@ -126,7 +127,7 @@ export async function scheduledMessages(org: Organization, showBrief = true): Pr
 
   // 3. cleaning: each day's list, the week ahead, and the note asking admins to look it over
   const s = org.cleaning ?? {};
-  const [vendor] = s.vendorId ? await db.select().from(vendors).where(and(eq(vendors.id, s.vendorId), eq(vendors.orgId, org.id))) : [];
+  const [vendor] = eventsEnabled && s.vendorId ? await db.select().from(vendors).where(and(eq(vendors.id, s.vendorId), eq(vendors.orgId, org.id))) : [];
   if (s.feed && vendor) {
     const review = reviewOn(s);
     const tm = timing(s);

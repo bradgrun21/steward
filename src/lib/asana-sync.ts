@@ -1,3 +1,4 @@
+import { eventsEnabled, eventsPausedMessage } from "./events-switch";
 import { mappingFor, sameSource, reconcileSeries } from "./asana-series";
 import { distribute, taskPayload, SeriesError, seriesId } from "./event-series";
 import { and, eq, isNotNull, asc } from "drizzle-orm";
@@ -13,6 +14,7 @@ export function failure(e: unknown) {
 }
 
 export async function connection(db: DB, orgId: string) {
+  if (!eventsEnabled) return undefined;
   return (await db.select().from(connections).where(eq(connections.orgId, orgId)))[0];
 }
 export const current = (c: AsanaConnection) => and(eq(connections.orgId, c.orgId), eq(connections.revision, c.revision));
@@ -24,6 +26,7 @@ async function check(tx: DB, c: AsanaConnection) {
 }
 
 export async function receive(db: DB, c: AsanaConnection, gid: string, data: AsanaData, started = new Date()) {
+  if (!eventsEnabled) throw new AsanaError(eventsPausedMessage);
   return db.transaction(async tx => {
     await check(tx, c);
     const orgId = c.orgId;
@@ -53,6 +56,7 @@ export async function receive(db: DB, c: AsanaConnection, gid: string, data: Asa
 export async function linkTask(tx: DB, c: AsanaConnection, item: typeof items.$inferSelect,
   eventId:string, teardown:boolean, category:string|null, bulk:{fd:FormData;zone:string},
   draft?: {title:string;due:string|null;assignedToId:string|null}) {
+    if (!eventsEnabled) throw new AsanaError(eventsPausedMessage);
     const {orgId}=c;
     const [event] = await tx.select().from(events).where(and(eq(events.orgId, orgId), eq(events.id, eventId))).for("share");
     if (!event) throw new AsanaError("The event moved or was removed. Refresh and select again.");
@@ -129,6 +133,7 @@ const TOO_MANY = "Only the first 500 matches per rule were checked. Narrow the s
 const active = new Set<string>();
 // Use the same campus overrides as the Events directory when choosing between sites.
 export async function matchCalendar(db: DB, orgId: string) {
+  if (!eventsEnabled) return [];
   const rows = await db.select({ event: events, details: plans.details }).from(events)
     .leftJoin(plans, and(eq(plans.orgId, orgId), eq(plans.key, events.key)))
     .where(eq(events.orgId, orgId)).orderBy(events.startsAt);
@@ -136,6 +141,7 @@ export async function matchCalendar(db: DB, orgId: string) {
 }
 
 export async function syncAsana(db: DB, c: AsanaConnection, zone: string) {
+  if (!eventsEnabled) return eventsPausedMessage;
   if (active.has(c.orgId)) throw new AsanaError("A refresh is already running.");
   active.add(c.orgId);
   const started = new Date();
@@ -192,6 +198,7 @@ export async function syncAsana(db: DB, c: AsanaConnection, zone: string) {
 
 /** Refreshes every connected organisation. Returns what is currently wrong with any of them. */
 export async function refreshAsana(): Promise<string[]> {
+  if (!eventsEnabled) return [];
   const db = await getDb();
   const { organizations, users } = schema;
   const all = await db.select({ c: connections, zone: organizations.timezone }).from(connections)

@@ -1,5 +1,6 @@
 "use server";
 
+import { eventsEnabled, eventsPausedMessage } from "@/lib/events-switch";
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { approve, version, deferReview } from "@/lib/asana-review";
@@ -20,6 +21,7 @@ const uuid = (x: string) => z.uuid().safeParse(x).success;
 const inbox = "/events/asana";
 
 export async function asanaAction(op: string, _: ActionState, fd: FormData): Promise<ActionState> {
+  if (!eventsEnabled) return { error: eventsPausedMessage };
   const { org, user, home } = await requireAdmin();
   if (home) return { error: "Connect from the organization’s own administrator account." };
   const db = await getDb();
@@ -192,6 +194,7 @@ export async function asanaAction(op: string, _: ActionState, fd: FormData): Pro
 
 // A suggestion has no write access. Use the private source, never comments or client-provided text.
 export async function suggestAsana(item: string, stamp: string) {
+  if (!eventsEnabled) return null;
   const { org, user, home } = await requireAdmin();
   const db = await getDb();
   const c = await connection(db, org.id);
@@ -231,6 +234,7 @@ export async function suggestAsana(item: string, stamp: string) {
   }
 }
 export async function asanaPeople() {
+  if (!eventsEnabled) return null;
   const { org, user, home } = await requireAdmin();
   const c = await connection(await getDb(), org.id);
   if (home || !c || c.owner !== user.id) return null;

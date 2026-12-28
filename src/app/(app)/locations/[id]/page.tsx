@@ -1,3 +1,4 @@
+import { eventsEnabled } from "@/lib/events-switch";
 import { GroupSummary } from "@/components/nested-list";
 import { Icon } from "@/components/icon";
 import { StoragePanel } from "@/components/storage-panel";
@@ -234,7 +235,7 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
             )}
           </Card>
           </div>
-          {!hidden.includes("calendar") && (
+          {eventsEnabled && !hidden.includes("calendar") && (
             <div data-aliases>
               <Card className="p-5">
                 <h2 className="font-semibold text-slate-900">Also called</h2>
@@ -248,10 +249,13 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
             </div>
           )}
           {!hidden.includes("calendar") && (
-            <div data-clean-tasks>
-              <Card className="p-5">
-                <h2 className="font-semibold text-slate-900">Cleaning</h2>
-                <p className="mt-1 text-sm text-slate-600">Tick what needs doing here each time it&apos;s cleaned. The cleaning vendor sees this under the room on their list.</p>
+            <details data-clean-tasks className="st-tree st-branch" open={eventsEnabled}>
+              <GroupSummary icon="check" title="Cleaning tasks" count={ticked.length} />
+              <div className="st-contents p-5">
+                <p className="text-sm text-slate-600">
+                  Choose the cleaning tasks for this room.
+                  {eventsEnabled && " The cleaning vendor sees these under the room on their list."}
+                </p>
                 <ActionForm action={saveCleanTasks.bind(null, here.id)} className="mt-3 space-y-3">
                   <div className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
                     {options.map((o) => (
@@ -287,8 +291,8 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
                     </ul>
                   </details>
                 )}
-              </Card>
-            </div>
+              </div>
+            </details>
           )}
           {rooms.length > 0 && (
             <details className="st-tree st-branch" open>

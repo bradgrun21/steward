@@ -1,3 +1,5 @@
+import "./test-fixtures/enable-events";
+import { automaticVendorSends } from "@/lib/vendor-switch";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
@@ -157,6 +159,10 @@ test("scheduled mail previews, edits and immediate sends agree with the automati
     await sendDueReminders(base, org.id);
     await sendDueReminders(base, org.id);
     assert.equal(mail.splice(0).length, 1);
+    if (!automaticVendorSends) {
+      assert.equal(sms.length, 0);
+      assert.ok((await sendText(remaining)).ok);
+    }
     assert.deepEqual(sms.splice(0).map(s => s.to), [vendorPhone]);
   });
 
