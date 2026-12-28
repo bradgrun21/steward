@@ -1,9 +1,11 @@
+import { AwaitingInvoices } from "@/components/awaiting-invoices";
 import { eq } from "drizzle-orm";
 import Form from "next/form";
 import Link from "next/link";
 import { getDb, schema } from "@/db";
 import { markExported } from "@/app/actions/invoices";
 import { ActionForm, Submit } from "@/components/action-form";
+import { Icon } from "@/components/icon";
 import { Card, Empty, Field, PageHeader, Tag, buttonClass, inputClass, secondaryButtonClass } from "@/components/ui";
 import { INVOICE_SORTS, NO_VENDOR, filterInvoices, filterQuery, isFiltered, readFilter } from "@/lib/invoice-filter";
 import { requireTab } from "@/lib/auth";
@@ -38,28 +40,24 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
           user.role === "admin" && (
             <div className="flex flex-wrap gap-2">
               <Link href="/invoices/upload" data-add-invoices className={buttonClass}>
-                Add invoices
+                <Icon name="inbox" /> Invoice inbox
               </Link>
             </div>
           )
         }
       />
-      {waitingDrafts > 0 && (
-        <Link href="/invoices/upload" data-drafts-waiting className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-950 hover:bg-amber-100">
-          <span>
-            {waitingDrafts} uploaded invoice{waitingDrafts === 1 ? " is" : "s are"} waiting to be checked and saved.
+      {user.role === "admin" && (
+        <Link href="/invoices/upload" data-drafts-waiting={waitingDrafts || undefined} data-emailed-waiting={emailed || undefined}
+          className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm hover:bg-brand-soft">
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {waitingDrafts > 0 && <strong className="text-brand">{waitingDrafts} ready for review</strong>}
+            {emailed > 0 && <span>{emailed} incoming email attachment{emailed === 1 ? "" : "s"}</span>}
+            {!waitingDrafts && !emailed && <span>Add invoices and quotes by email or upload</span>}
           </span>
-          <span aria-hidden>→</span>
+          <Icon name="down" className="size-4 -rotate-90 text-brand" />
         </Link>
       )}
-      {emailed > 0 && (
-        <Link href="/invoices/upload" data-emailed-waiting className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-medium text-sky-950 hover:bg-sky-100">
-          <span>
-            {emailed} file{emailed === 1 ? "" : "s"} came in by email and {emailed === 1 ? "is" : "are"} waiting to be checked.
-          </span>
-          <span aria-hidden>→</span>
-        </Link>
-      )}
+      {user.role === "admin" && <AwaitingInvoices orgId={org.id} zone={org.timezone} />}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Link href={`/invoices${filterQuery(filter)}`} className={tab(!all)}>Not yet sent to accounting</Link>
         <Link href={`/invoices${filterQuery(filter, { show: "all" })}`} className={tab(all)}>All</Link>
@@ -107,11 +105,13 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
         </Form>
       </section>
       {rows.length === 0 ? (
-        <Empty title={filtered ? "No matches" : all ? "No invoices yet" : "Nothing waiting"}>
+        <Empty title={filtered ? "No matches" : all ? "No invoices yet" : "Nothing to export"}>
           {filtered
             ? "No invoices match those filters. Change them or clear them."
             : all
             ? "Invoices appear here when a vendor bills a job or you add one to a work order."
+            : waitingDrafts || emailed
+            ? "Review incoming documents in the invoice inbox."
             : "Every invoice has been sent to accounting."}
         </Empty>
       ) : (

@@ -1,5 +1,7 @@
+import { after } from "next/server";
 import { inboundConfigured, takeEmail } from "@/lib/inbound";
 import { validSignature } from "@/lib/inbound-mail";
+import { processWaitingInvoices } from "@/lib/invoice-intake";
 
 // The mail service calls this address when an email arrives at one of our
 // invoice addresses. Anything not signed with our secret is turned away. The
@@ -20,9 +22,11 @@ export async function POST(req: Request) {
   if (event.type !== "email.received" || !event.data?.email_id) return Response.json({ ok: true });
   try {
     const result = await takeEmail(String(event.data.email_id));
+    // The files are durable. Don't hold the webhook open for AI extraction.
+    if (result.kept) after(() => processWaitingInvoices());
     return Response.json({ ok: true, ...result });
-  } catch (e) {
-    console.error("Incoming email failed", e);
+  } catch {
+    console.error("Incoming email could not be saved. Requesting redelivery.");
     // ask the mail service to try again later
     return new Response("Try again", { status: 500 });
   }

@@ -40,7 +40,7 @@ Postgres database, uploaded photos and the session secret). Back that folder up.
 | `DATABASE_URL` | Use a hosted Postgres (e.g. Supabase) instead of the embedded one. Tables are created on first start. |
 | `SESSION_SECRET` | Long random string that signs login cookies. Required with `DATABASE_URL` in production. |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Turn on email through Resend: job links to vendors, and alerts to staff for new reports and vendor updates. Without them, links are copied or sent from your own mail app. |
-| `INBOUND_EMAIL_DOMAIN`, `RESEND_WEBHOOK_SECRET` | Turn on invoices by email (also needs `RESEND_API_KEY`, with full access rather than sending only). Each organisation gets an address like `bills-xxxxxxxxxxxx@<INBOUND_EMAIL_DOMAIN>`; PDFs and pictures sent to it wait on the Upload invoices screen to be checked. In Resend, turn on receiving for the domain and add a webhook for the `email.received` event pointing at `<APP_URL>/integrations/resend/inbound`; the webhook's signing secret is `RESEND_WEBHOOK_SECRET`. |
+| `INBOUND_EMAIL_DOMAIN`, `RESEND_WEBHOOK_SECRET` | Enable receiving on the domain in Resend, give `RESEND_API_KEY` read access, and subscribe to `email.received` at `<APP_URL>/integrations/resend/inbound`. Set the webhook signing secret in `RESEND_WEBHOOK_SECRET`. Each client has a private forwarding address in the Invoice inbox. |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER` | Turn on text messages through Twilio: a welcome text when someone opts in, and job links and visit reminders to vendors who agreed to texts. The phone number is written like `+19565550100`. In Twilio, point the number's incoming-message webhook at `/integrations/twilio/inbound` (POST) so replies reach the Messages screen, staff can text in work orders, and STOP replies are recorded. Without them no texts are sent. |
 | `HONEYWELL_CLIENT_ID`, `HONEYWELL_CLIENT_SECRET` | From your Honeywell developer app. Its redirect address must be `<APP_URL>/integrations/honeywell/callback`. |
 | `THERMOSTAT_OFFLINE_MINUTES`, `THERMOSTAT_DEVIATION_MINUTES` | Optional. How long a problem must last before a work order opens (defaults 30 and 60). |
@@ -96,8 +96,7 @@ No AI diagnosis and no QR room scanning yet; photos need a signal to upload.
 - **Utilities**: one account per meter, bills entered by hand or imported from CSV, a use-per-bill chart, and a flag when
   use per day is 25% above the same month last year (or 40% above the previous three bills when there is no last year).
 
-Not built: reading invoices from an email inbox and a direct QuickBooks connection. Both need outside accounts
-(an inbound-email address on your domain; an Intuit developer app) and a hosted address for them to call.
+There is no direct QuickBooks connection.
 
 ## Nameplate scan and map pins
 
@@ -108,7 +107,10 @@ Not built: reading invoices from an email inbox and a direct QuickBooks connecti
 
 ## Bulk invoices and vendor import
 
-- **Invoices > Upload invoices** takes many PDFs or pictures at once. With `ANTHROPIC_API_KEY` set each file is read into lines to check (a PDF holding several bills becomes several lines); without it the details are typed. Each line is saved onto an open work order or as a new finished one, with the file attached.
+- Open **Invoices → Invoice inbox** for the correct client. Select **Copy address** and forward an email with a PDF, JPEG, PNG or WebP attachment. A subject like `Work order #57` helps identify the job. Download and attach files from payment links first. You can also upload multiple files directly.
+- With `ANTHROPIC_API_KEY` set, Steward reads attachments automatically and prepares drafts. Check the original file and edit any missing details. If the work order is ambiguous, pick it yourself. No forwarded invoice is recorded until an admin reviews it.
+- Check totals, duplicate warnings and spending limits. Unknown costs do not count as zero. Select a reason for accepting a discrepancy so the work order history explains the decision.
+- **Approve invoice** records the bill without paying it. **File quote** keeps proposed work separate from actual costs and grants no spending approval. A $100 service bill and a $10,000 replacement quote can share a job. Each job holds one recorded invoice, so use a separate work order if the replacement is later billed separately.
 - **Vendors > Import from a spreadsheet** loads companies from a CSV, one row per person. The first person is the main contact; the rest become extra contacts with notes.
 
 ## Invoice lines and the capital plan

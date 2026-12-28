@@ -1,16 +1,15 @@
 import { eventsEnabled } from "./events-switch";
-import { and, desc, eq, gt, sql } from "drizzle-orm";
-import { getDb, schema } from "@/db";
+import { and, desc, eq, gt, notExists, sql } from "drizzle-orm";
+import { getDb, schema, type DB } from "@/db";
 import type { Organization } from "@/db/schema";
 import { newToken, plainAddress, tokenFrom, worthKeeping } from "./inbound-mail";
-import { saveDocumentBuffer } from "./uploads";
+import { removeStored, saveDocumentBuffer } from "./uploads";
 
 // Invoices by email. Each organisation gets its own address; a PDF or picture
-// forwarded to it waits on the Upload invoices screen to be checked, exactly
-// like a file chosen there. Nothing is recorded until a person saves it.
+// forwarded to it becomes a review draft. Only a person may record a bill.
 //
 // It is on when RESEND_API_KEY, RESEND_WEBHOOK_SECRET and INBOUND_EMAIL_DOMAIN
-// are set. Without them the screens simply don't mention it.
+// are set.
 
 const { organizations, inboundFiles } = schema;
 const API = () => process.env.RESEND_API_BASE ?? "https://api.resend.com";
@@ -47,13 +46,20 @@ export async function eventsAddress(org: Organization): Promise<string | null> {
   return `events-${token}@${process.env.INBOUND_EMAIL_DOMAIN}`;
 }
 
+export function withoutDraft(db: DB) {
+  const drafts = schema.billDrafts;
+  return notExists(db.select({ id: drafts.id }).from(drafts)
+    .where(and(eq(drafts.orgId, inboundFiles.orgId), eq(drafts.inboundId, inboundFiles.id))));
+}
+
 export async function waitingFiles(orgId: string) {
   const db = await getDb();
   return db
     .select()
     .from(inboundFiles)
     .where(and(eq(inboundFiles.orgId, orgId), eq(inboundFiles.status, "new")))
-    .orderBy(desc(inboundFiles.createdAt))
+    // Keep unprocessed files reachable even when most mail already has drafts.
+    .orderBy(desc(withoutDraft(db)), desc(inboundFiles.createdAt))
     .limit(200);
 }
 
@@ -63,16 +69,13 @@ export async function waitingCount(orgId: string): Promise<number> {
   const [r] = await db
     .select({ n: sql<number>`count(*)` })
     .from(inboundFiles)
-    .where(and(eq(inboundFiles.orgId, orgId), eq(inboundFiles.status, "new")));
+    .where(and(eq(inboundFiles.orgId, orgId), eq(inboundFiles.status, "new"), withoutDraft(db)));
   return Number(r?.n ?? 0);
 }
 
-async function api<T>(path: string): Promise<T | null> {
+async function api<T>(path: string): Promise<T> {
   const res = await fetch(`${API()}${path}`, { headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` }, signal: AbortSignal.timeout(15_000) });
-  if (!res.ok) {
-    console.error("Incoming email: mail service said", res.status, path);
-    return null;
-  }
+  if (!res.ok) throw new Error(`Mail service unavailable (${res.status})`);
   return (await res.json()) as T;
 }
 
@@ -87,9 +90,12 @@ type Attachment = { id: string; filename?: string | null; size?: number; content
 export async function takeEmail(emailId: string): Promise<{ kept: number; reason?: string }> {
   if (!/^[\w-]{6,80}$/.test(emailId)) return { kept: 0, reason: "bad id" };
   const mail = await api<Received>(`/emails/receiving/${emailId}`);
-  if (!mail) return { kept: 0, reason: "message not found" };
-  const addresses = mail.received_for?.length ? mail.received_for : [...mail.to ?? [], ...mail.cc ?? [], ...mail.bcc ?? []];
-  const recipients = [...new Set(addresses.map(plainAddress).filter(a=>a.startsWith("events-") && a.endsWith("@"+process.env.INBOUND_EMAIL_DOMAIN?.toLowerCase())))];
+  const domain = process.env.INBOUND_EMAIL_DOMAIN?.trim().toLowerCase();
+  if (!domain) return { kept: 0, reason: "missing receiving domain" };
+  const addresses = [...mail.received_for ?? [], ...mail.to ?? [], ...mail.cc ?? [], ...mail.bcc ?? []];
+  const local = [...new Set(addresses.map(plainAddress).filter(a => a.endsWith("@" + domain)))];
+  const recipients = local.filter(a => a.startsWith("events-"));
+  if (recipients.length && local.some(a => a.startsWith("bills-"))) return { kept: 0, reason: "mixed destinations" };
   if (recipients.length) {
     if (!eventsEnabled) return { kept: 0, reason: "events paused" };
     const token = /^events-([a-z0-9]{12})@/.exec(recipients[0])?.[1];
@@ -101,7 +107,7 @@ export async function takeEmail(emailId: string): Promise<{ kept: number; reason
     const rows=await db.insert(m).values({orgId:org.id,kind:"email",source:"email-"+emailId,sender:plainAddress(mail.from??""),subject:mail.subject?.slice(0,250)||"Forwarded email",body:body.slice(0,12000)}).onConflictDoNothing().returning({id:m.id});
     return {kept:rows.length};
   }
-  const token = tokenFrom([...(mail.received_for ?? []), ...(mail.to ?? []), ...(mail.cc ?? []), ...(mail.bcc ?? [])]);
+  const token = tokenFrom(addresses, domain);
   if (!token) return { kept: 0, reason: "not one of our addresses" };
   const db = await getDb();
   const [org] = await db.select({ id: organizations.id }).from(organizations).where(eq(organizations.billsToken, token));
@@ -115,26 +121,40 @@ export async function takeEmail(emailId: string): Promise<{ kept: number; reason
   if (room <= 0) return { kept: 0, reason: "too many files today" };
   const list = await api<{ data?: Attachment[] }>(`/emails/receiving/${emailId}/attachments`);
   let kept = 0;
-  for (const a of (list?.data ?? []).filter(worthKeeping).slice(0, 20)) {
+  let retry = false;
+  if (!Array.isArray(list.data)) throw new Error("Could not list mail attachments");
+  for (const a of list.data.filter(worthKeeping).slice(0, 20)) {
     if (room <= 0) break;
-    if (!a.download_url?.startsWith("https://") && !(process.env.RESEND_API_BASE && a.download_url?.startsWith(process.env.RESEND_API_BASE))) continue;
     const [seen] = await db.select({ id: inboundFiles.id }).from(inboundFiles).where(and(eq(inboundFiles.emailId, emailId), eq(inboundFiles.attachmentId, a.id)));
     if (seen) continue;
-    try {
-      const res = await fetch(a.download_url!, { signal: AbortSignal.timeout(30_000) });
-      if (!res.ok) continue;
-      const buf = Buffer.from(await res.arrayBuffer());
-      const file = await saveDocumentBuffer(org.id, buf, a.filename || "invoice");
-      await db
-        .insert(inboundFiles)
-        .values({ orgId: org.id, emailId, attachmentId: a.id, storedName: file.storedName, filename: file.filename, fromEmail: plainAddress(mail.from ?? "") || null, subject: (mail.subject ?? "").slice(0, 200) || null })
-        .onConflictDoNothing();
-      kept++;
-      room--;
-    } catch (e) {
-      // not a PDF or picture after all, or the download failed
-      console.error("Incoming email: attachment skipped", (e as Error).message);
+    const url = a.download_url;
+    if (!url || !(url.startsWith("https://") || (process.env.RESEND_API_BASE && url.startsWith(API() + "/")))) {
+      retry = true;
+      continue;
     }
+    let file;
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+      if (!res.ok) throw new Error("Could not retrieve attachment");
+      const buf = Buffer.from(await res.arrayBuffer());
+      file = await saveDocumentBuffer(org.id, buf, a.filename || "invoice");
+    } catch (e) {
+      // Invalid file formats are permanent. A failed download must not lose
+      // the rest of this email. Redelivery skips already stored attachments.
+      if (!(e instanceof Error && e.message.startsWith("Files must be "))) retry = true;
+      continue;
+    }
+    const [added] = await db.insert(inboundFiles)
+      .values({ orgId: org.id, emailId, attachmentId: a.id, storedName: file.storedName, filename: file.filename, fromEmail: plainAddress(mail.from ?? "") || null, subject: (mail.subject ?? "").slice(0, 200) || null })
+      .onConflictDoNothing()
+      .returning({ id: inboundFiles.id });
+    if (!added) {
+      await removeStored(org.id, file.storedName);
+      continue;
+    }
+    kept++;
+    room--;
   }
+  if (retry) throw new Error("One or more attachments could not be saved");
   return { kept };
 }

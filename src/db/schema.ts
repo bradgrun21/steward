@@ -412,6 +412,9 @@ export const documents = pgTable(
       .notNull()
       .references(() => workOrders.id, { onDelete: "cascade" }),
     kind: text("kind", { enum: ["invoice", "report", "other"] }).notNull().default("other"),
+    // A filed quote is a reference for later review, never an invoice or authorization.
+    quoteCents: integer("quote_cents"),
+    quoteScope: text("quote_scope", { enum: ["service", "work", "unknown"] }),
     filename: text("filename").notNull(), // the name the uploader gave it
     storedName: text("stored_name").notNull(),
     mime: text("mime").notNull(),
@@ -893,6 +896,7 @@ export const inboundFiles = pgTable(
       .references(() => organizations.id, { onDelete: "cascade" }),
     emailId: text("email_id").notNull(), // the mail service's id for the message
     attachmentId: text("attachment_id").notNull(),
+    readingAt: timestamp("reading_at", { withTimezone: true }),
     storedName: text("stored_name").notNull(),
     filename: text("filename").notNull(),
     fromEmail: text("from_email"),

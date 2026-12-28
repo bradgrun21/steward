@@ -17,6 +17,12 @@ export async function register() {
   const base = (process.env.APP_URL ?? "").replace(/\/$/, "");
   const every = (minutes: number, run: () => Promise<void>) => void setInterval(() => void run(), minutes * 60 * 1000).unref();
 
+  const { inboundConfigured } = await import("@/lib/inbound");
+  if (inboundConfigured() && process.env.NEXT_PHASE !== "phase-production-build") {
+    const { processWaitingInvoices } = await import("@/lib/invoice-intake");
+    every(1, () => processWaitingInvoices());
+  }
+
   if (process.env.NODE_ENV === "production" && process.env.RENDER === "true" && process.env.NEXT_PHASE !== "phase-production-build") {
     const scan = async () => {
       try {

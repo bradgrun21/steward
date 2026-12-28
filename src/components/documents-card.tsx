@@ -148,7 +148,9 @@ export function DocumentsCard({
               <a href={`/docs/${d.id}`} target="_blank" rel="noreferrer" className="min-w-0 text-sm">
                 <span className="block truncate font-medium text-brand hover:underline">{d.filename}</span>
                 <span className="block text-xs text-slate-500">
-                  {KIND_LABEL[d.kind]}
+                  {d.quoteCents != null
+                    ? `${d.quoteScope === "service" ? "Service quote" : d.quoteScope === "work" ? "Work quote" : "Quote"} · ${dollars(d.quoteCents)} · Reference only`
+                    : KIND_LABEL[d.kind]}
                   {d.byVendor && " · from vendor"}
                 </span>
               </a>

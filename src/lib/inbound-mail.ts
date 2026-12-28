@@ -3,13 +3,14 @@ import crypto from "node:crypto";
 // The pure parts of receiving invoices by email: the address each organisation
 // forwards to, and checking that a delivery really came from the mail service.
 
-/** Picks the organisation token out of the addresses a message was sent to: bills-<token>@… */
-export function tokenFrom(addresses: string[]): string | null {
-  for (const a of addresses) {
-    const m = /(?:^|<|\s)bills-([a-z0-9]{12})@/i.exec(a.trim());
-    if (m) return m[1].toLowerCase();
+/** Duplicate copies of one route are fine. Never choose between two clients. */
+export function tokenFrom(addresses: string[], domain?: string): string | null {
+  const tokens = new Set<string>();
+  for (const address of addresses) {
+    const match = /^bills-([a-z0-9]{12})@([^@<>\s,]+)$/.exec(plainAddress(address));
+    if (match && (domain === undefined || match[2] === domain.trim().toLowerCase())) tokens.add(match[1]);
   }
-  return null;
+  return tokens.size === 1 ? [...tokens][0] : null;
 }
 
 export function newToken(): string {
