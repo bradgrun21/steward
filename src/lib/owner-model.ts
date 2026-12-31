@@ -173,10 +173,14 @@ export const tracking = z.object({
   notes: text(4000),
   clientId: z.uuid().or(z.literal("")),
   researched: businessContact.optional(),
+  businessName: text(140).min(1).optional(),
+  removedSources: z.array(link).optional(),
+  rejectedNumbers: z.array(z.string().regex(/^\d{7,10}$/)).optional(),
   findings: marketFacts.optional(),
   rankKeyword: rankKeyword.optional(),
   rankDomain: rankDomain.optional(),
   blocked: z.boolean().optional(),
+  removed: z.boolean().optional(),
   review: review.optional(),
   history: z.array(touch).max(100).optional(),
 });
@@ -196,9 +200,20 @@ export type Lead = Opportunity & Tracking & { revision: number; lookup?: Lookup;
 export function decisionFor(l: Lead) {
   return l.lookup?.result ?? l.decision;
 }
+export const numberKey = (n: string) => n.replace(/\D/g, "").slice(-10);
+
+// A single listing can supply the portal, the contact evidence and a card link.
+export function leadReferences(l: Lead) {
+  const refs = new Map<string, string>();
+  for (const s of l.sources) refs.set(s.href, s.label || "Business source");
+  if (l.portal) refs.set(l.portal, "Business link");
+  for (const href of decisionFor(l)?.sources ?? []) if (!refs.has(href)) refs.set(href, "Research");
+  if (l.researched?.source) refs.set(l.researched.source, "Saved contact");
+  return refs;
+}
 export function leadNumbers(l: Lead) {
   const d = decisionFor(l);
-  return [l.phone, d?.direct, d?.office].filter((s): s is string => !!s).map(s => s.replace(/\D/g, "").slice(-10));
+  return [l.phone, d?.direct, d?.office].filter((s): s is string => !!s).map(numberKey);
 }
 export function leadEmails(l: Lead) {
   const d = decisionFor(l);

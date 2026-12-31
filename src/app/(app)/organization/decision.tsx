@@ -25,7 +25,7 @@ export function ContactBrief({ lead: l }: { lead: Lead }) {
   ];
   return (
     <div className="gl-contact">
-      <div className="od-kicker">{l.researched ? "Public research · Saved contact below" :
+      <div className="od-kicker">{l.researched ? "Public research · Saved contact above" :
         d.person ? "Who to ask for" : "Name unconfirmed · Ask for"}</div>
       <h3>{d.person || d.role}</h3>
       {d.person && <div className="od-sub">{d.role}</div>}

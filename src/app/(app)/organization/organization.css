@@ -988,3 +988,27 @@
   .wc-list .gl-client-types button { flex-direction: column; justify-content: center; text-align: center; gap: .15rem; }
   .wc-heading h3 { font-size: 1.06rem; }
 }
+
+.gl-edit-lead > summary { font-size: 1rem; }
+.gl-reference {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .8rem;
+  align-items: center;
+  padding: .42rem 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.gl-reference small, .gl-reference a { display: block; }
+.gl-reference a {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.od .gl-unlink {
+  min-height: 2.6rem;
+  font-weight: 600;
+  font-size: .87rem;
+  color: #9c3825;
+  cursor: pointer;
+}

@@ -62,6 +62,9 @@ export async function installDecisions(db: DB, session: Session | null, data: un
 
 function eligible(l: Lead, now: Date) {
   if (l.blocked || finalStage(l.stage) || l.review) return false;
+  // A dismissed lookup has no remaining evidence. Don't keep fetching it
+  // again on every worker tick. The owner can still search manually.
+  if (l.removedSources?.length && !decisionFor(l)) return false;
   const job = l.lookup;
   if (decisionFor(l)) {
     // A new storefront may have no listing yet. Recheck an empty automated

@@ -6,7 +6,7 @@ import { openClient } from "@/app/actions/access";
 import { Icon, type IconName } from "@/components/icon";
 import { useBackLayer } from "@/components/workspace-back";
 import { formatDate, formatDateTime } from "@/lib/dates";
-import { decisionFor, leadNumbers, leadCities as cities, stages, signals, due, finalStage, type Lead, type DailyScan, scanSources } from "@/lib/owner-model";
+import { decisionFor, leadNumbers, numberKey, leadCities as cities, stages, signals, due, finalStage, type Lead, type DailyScan, scanSources } from "@/lib/owner-model";
 import type { Account } from "@/lib/owner-store";
 import { WebsiteContenders } from "./website-contenders";
 import { websiteVendors } from "@/lib/owner-contenders";
@@ -17,7 +17,7 @@ import { GoogleLinks } from "./google-links";
 import { RankFields, RankStrip, rankOrders, rankPriority } from "./google-rank";
 import { leadGoogleLinks } from "@/lib/owner-google";
 import { priority } from "@/lib/owner-priority";
-import { saveOwner, importOwnerLeads } from "./actions";
+import { saveOwner, importOwnerLeads, updateLead } from "./actions";
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const short = (s: string) => formatDate(s).split(",")[0];
@@ -30,6 +30,7 @@ const clientHints: Record<ClientType, string> = {
 type Props = {
   leadTitle: string;
   leads: Lead[];
+  removed: Pick<Lead, "id" | "revision" | "name" | "cities" | "service">[];
   accounts: Account[];
   today: string;
   initialView: View;
@@ -235,12 +236,14 @@ function Editor({
     </form>
   );
 }
-function PersonFields({ contact = "", email = "", phone = "" }: { contact?: string; email?: string; phone?: string }) {
+function PersonFields({ contact = "", email = "", phone = "", lead = false }: {
+  contact?: string; email?: string; phone?: string; lead?: boolean;
+}) {
   return (
     <>
       <label>
         Contact name
-        <input name="contact" maxLength={140} defaultValue={contact} />
+        <input name={lead ? "person" : "contact"} maxLength={lead ? 100 : 140} defaultValue={contact} />
       </label>
       <div className="od-pair">
         <label>
@@ -255,8 +258,47 @@ function PersonFields({ contact = "", email = "", phone = "" }: { contact?: stri
     </>
   );
 }
+function LeadRemoval({
+  lead, restore = false, done,
+}: {
+  lead: Pick<Lead, "id" | "revision" | "name" | "review">;
+  restore?: boolean;
+  done: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function change() {
+    if (busy) return;
+    if (!restore && !window.confirm(
+      "Remove " + lead.name + " from Grun Leads? " +
+      (lead.review ? "The pending draft will be discarded. " : "") +
+      "You can restore this lead with its notes and history from Removed.",
+    )) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await updateLead(lead.id, lead.revision, restore ? { mode: "restoreLead" } : { mode: "remove" });
+      if (result.error) setError(result.error);
+      else done();
+    } catch {
+      setError("Unable to confirm the change. Refresh and check Removed before trying again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <button type="button" className="od-btn" onClick={change} disabled={busy}
+        aria-label={restore ? "Restore " + lead.name : undefined}>
+        {busy ? "Saving…" : restore ? "Restore" : "Remove lead"}
+      </button>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+}
 function LeadDetails({
   l,
+  leads,
   city,
   accounts,
   today,
@@ -264,6 +306,7 @@ function LeadDetails({
   restricted,
 }: {
   l: Lead;
+  leads: Lead[];
   city: string;
   accounts: Account[];
   today: string;
@@ -271,9 +314,17 @@ function LeadDetails({
   restricted: boolean;
 }) {
   const rank = priority(l, today);
+  const d = decisionFor(l);
+  const numbers = new Map([l.phone, d?.direct, d?.office].filter((n): n is string => !!n).map(n => [numberKey(n), n]));
+  const shared = [...numbers].flatMap(([digits, label]) => {
+    const others = leads.filter(other => other.id !== l.id && leadNumbers(other).includes(digits));
+    if (!others.length) return [];
+    const names = others.slice(0, 2).map(other => other.name).join(", ");
+    return [label + " is also listed for " + names + (others.length > 2 ? " and others." : ".")];
+  });
   return (
     <>
-      <Outreach l={l} city={city} restricted={restricted} />
+      <Outreach l={l} city={city} restricted={restricted} shared={shared} />
       <section>
         <When lead={l} today={today} />
         <h3>
@@ -374,7 +425,7 @@ function AddLead({ done }: { done: (id: string) => void }) {
         <textarea name="reason" maxLength={380} required rows={2} />
       </label>
       <p className="od-sub">Add at least one way to reach them.</p>
-      <PersonFields />
+      <PersonFields lead />
       <FitFields />
       <RankFields />
       <label>
@@ -583,6 +634,7 @@ function MorningScan({
 export function OrganizationDesk({
   leadTitle,
   leads,
+  removed,
   accounts,
   today,
   initialView,
@@ -594,25 +646,26 @@ export function OrganizationDesk({
   startWebsites,
   startLead,
 }: Props) {
-  const [list, selectList] = useState<"all" | "calls" | "picks" | "websites" | "review" | "blocked">(startWebsites ? "websites" : startPicks ? "picks" : startCalls ? "calls" : "all");
+  const [list, selectList] = useState<"all" | "calls" | "picks" | "websites" | "review" | "blocked" | "removed">(startWebsites ? "websites" : startPicks ? "picks" : startCalls ? "calls" : "all");
   const [showImport, toggleImport] = useState(startImport);
   const [order, sortBy] = useState(startPicks ? "Best fit" : "Priority");
   const [angle, chooseAngle] = useState("");
   const [clientType, chooseClientType] = useState<ClientType | "">("");
   const [contactFilter, chooseContact] = useState("");
   const contactMatch = (l: Lead) => {
-    const d = decisionFor(l);
+    const d = l.researched ? undefined : decisionFor(l);
     if (contactFilter === "Named contact") return !!(l.person || d?.person);
     if (contactFilter === "Direct phone") return !!d?.direct;
     if (contactFilter === "Direct email") return !!d?.email;
     if (contactFilter === "Name needed") return !(l.person || d?.person);
-    if (contactFilter === "Research pending") return !d;
+    if (contactFilter === "Research pending") return !l.researched && !d;
     return true;
   };
   const assessments = useMemo(() => new Map(leads.map(l => [l.id, assess(l)])), [leads]);
   const fit = (l: Lead) => assessments.get(l.id)!;
   const vendors = websiteVendors(leads, today, fit);
   const websites = list === "websites";
+  const standardList = !websites && list !== "removed";
   const byRank = rankOrders.includes(order);
   const byMetric = (l: Lead) => byRank ? rankPriority(l, order)
     : fit(l).scores[order as keyof ReturnType<typeof assess>["scores"]]?.score ?? 0;
@@ -698,7 +751,7 @@ export function OrganizationDesk({
         l.cities,
         l.contact,
         l.person,
-        decisionFor(l)?.person, decisionFor(l)?.role, decisionFor(l)?.direct, decisionFor(l)?.office,
+        !l.researched && decisionFor(l)?.person, !l.researched && decisionFor(l)?.role, decisionFor(l)?.direct, decisionFor(l)?.office,
         decisionFor(l)?.email, decisionFor(l)?.officeEmail,
         l.segment,
         l.phone,
@@ -840,9 +893,10 @@ export function OrganizationDesk({
                 ["websites", "Website contenders", vendors.filter(e => e.group === "Ranked").length],
                 ["review", "Review", leads.filter((l) => l.review).length],
                 ["blocked", "Blocked", leads.filter((l) => l.blocked).length],
+                ["removed", "Removed", removed.length],
               ] as const
             ).map(([value, label, n]) =>
-              value === "blocked" && !n ? null : (
+              !n && (value === "blocked" || (value === "removed" && list !== value)) ? null : (
                 <button
                   type="button"
                   key={value}
@@ -885,7 +939,23 @@ export function OrganizationDesk({
         </>
       )}
       {websites && <WebsiteContenders entries={vendors} open={id => open("lead", id)} />}
-      {!websites && !clients && leads.length > 0 && (
+      {list === "removed" && (
+        <div className="od-list" role="region" aria-label="Removed leads">
+          {removed.map(item => (
+            <div className="od-row" key={item.id}>
+              <div className="od-body" style={{ gridColumn: "1 / -1" }}>
+                <strong>{item.name}</strong>
+                <span>{item.service} · {item.cities.join(", ")}</span>
+                <div className="od-line">
+                  <LeadRemoval lead={item} restore done={() => notify(item.name + " restored.")} />
+                </div>
+              </div>
+            </div>
+          ))}
+          {!removed.length && <div className="od-empty">No removed leads.</div>}
+        </div>
+      )}
+      {standardList && !clients && leads.length > 0 && (
         <div className="gl-client-types" role="group" aria-label="Potential client type">
           {(["", ...clientTypes] as const).map(type => (
             <button
@@ -901,7 +971,7 @@ export function OrganizationDesk({
         </div>
       )}
       {!clients && clientType && <p className="gl-hint">{clientHints[clientType]}</p>}
-      {!websites && (clients || leads.length > 0) && (
+      {standardList && (clients || leads.length > 0) && (
         <div className="od-filters">
           <label className="od-search">
             <Icon name="search" />
@@ -952,7 +1022,7 @@ export function OrganizationDesk({
           )}
         </div>
       )}
-      {!websites && (clients || leads.length > 0 || follow) && (
+      {standardList && (clients || leads.length > 0 || follow) && (
         <>
           <div className="od-meta">
             <span aria-live="polite">
@@ -1007,16 +1077,16 @@ export function OrganizationDesk({
                       <strong>
                         <button type="button" className="gl-open" onClick={() => open("lead", l.id)}>{l.name}</button>
                       </strong>
-                      {allowed(l) && decisionFor(l) && <span className="gl-person">
+                      {allowed(l) && (l.person || (!l.researched && decisionFor(l))) && <span className="gl-person">
                         {l.person || decisionFor(l)?.person || "Ask for " + decisionFor(l)?.role}
-                        {decisionFor(l)?.direct && " · Direct phone"}
-                        {decisionFor(l)?.email && " · Direct email"}
+                        {!l.researched && decisionFor(l)?.direct && " · Direct phone"}
+                        {!l.researched && decisionFor(l)?.email && " · Direct email"}
                       </span>}
                       <ScoreStrip fit={fit(l)} hold={status(l)} />
                       <RankStrip rank={l.rank} />
                       {list === "calls" || list === "picks" ? (
                         <span>
-                          {decisionFor(l)?.direct && !l.researched ? "Direct " + decisionFor(l)?.direct : l.phone} · {l.researched?.contact || decisionFor(l)?.role || l.person || l.contact || "Business line"}
+                          {decisionFor(l)?.direct && !l.researched ? "Direct " + decisionFor(l)?.direct : l.phone} · {l.contact || (!l.researched && decisionFor(l)?.role) || l.person || "Business line"}
                         </span>
                       ) : (
                         <span>{l.reason}</span>
@@ -1049,7 +1119,7 @@ export function OrganizationDesk({
         </>
       )}
 
-      {!websites && !clients && leads.length > 0 && (
+      {standardList && !clients && leads.length > 0 && (
         <p className="od-foot">
           Select a lead for evidence, contact options and a draft. Confirm availability and any addenda before quoting.
         </p>
@@ -1066,7 +1136,17 @@ export function OrganizationDesk({
       )}
       {panel?.kind === "lead" && lead && (
         <PanelWindow key={lead.id} title={lead.name} tag={lead.kind} close={() => setPanel(null)}>
-          <LeadDetails l={lead} city={city} restricted={!allowed(lead)} today={today} accounts={accounts} done={done} />
+          <LeadDetails l={lead} leads={leads} city={city} restricted={!allowed(lead)} today={today} accounts={accounts} done={done} />
+          {!lead.blocked && (!lead.review || lead.review.state === "Review") && (
+            <section>
+              <div className="od-line">
+                <LeadRemoval lead={lead} done={() => {
+                  setPanel(null);
+                  notify(lead.name + " moved to Removed in Grun Leads.");
+                }} />
+              </div>
+            </section>
+          )}
         </PanelWindow>
       )}
       {panel?.kind === "account" && account && (

@@ -11,11 +11,13 @@ import {
   readFeed,
   savedLead,
   decisionFor,
+  numberKey,
   lookup,
   opportunity,
   dailyScan,
   scanKey,
   type Lead,
+  type Decision,
   type Lookup,
   type DailyScan,
   type Opportunity,
@@ -74,19 +76,31 @@ export function assembleBook(rows: Pick<typeof records.$inferSelect, "content" |
         continue;
       }
       const { card, progress } = p.data;
-      const override = progress.researched;
-      cards.set(card.id, {
-        ...(cards.get(card.id) ?? card),
-        ...progress,
-        ...(override && {
-          contact: override.contact,
-          person: override.person,
-          phone: override.phone,
-          email: override.email,
-          verifiedOn: override.verifiedOn,
-        }),
-        revision: r.revision,
-      });
+      const base = cards.get(card.id) ?? card;
+      const lead: Lead = { ...base, ...progress, revision: r.revision };
+      // The underlying imported card must still validate if its last route is
+      // removed. Keep corrections in private progress, even for feed-only rows.
+      originals.set(lead, opportunity.parse(base));
+      const saved = progress.researched;
+      if (saved) {
+        lead.contact = saved.contact;
+        lead.person = saved.person;
+        lead.phone = saved.phone;
+        lead.email = saved.email;
+        lead.verifiedOn = saved.verifiedOn;
+      }
+      if (lead.businessName && lead.name !== lead.businessName) {
+        lead.name = lead.businessName;
+        delete lead.decision;
+      }
+      if (lead.removedSources?.length) {
+        lead.sources = lead.sources.filter(s => !lead.removedSources!.includes(s.href));
+        if (lead.removedSources.includes(lead.portal)) lead.portal = "";
+      }
+      if (lead.rejectedNumbers?.includes(numberKey(lead.phone))) lead.phone = "";
+      if (lead.businessName || lead.rejectedNumbers?.length || (saved && saved.person !== base.person))
+        lead.draft = "";
+      cards.set(card.id, lead);
     }
   }
   const calls = readFeed(process.env.STEWARD_OWNER_CALLS);
@@ -95,7 +109,15 @@ export function assembleBook(rows: Pick<typeof records.$inferSelect, "content" |
     const rank = projectRank(l, ranks.get(l.id));
     if (rank) l.rank = rank;
     const found = research.get(l.id);
-    if (found?.name === l.name && found.cities.some(c => l.cities.includes(c))) l.lookup = found;
+    if (l.decision) l.decision = correctedResearch(l, l.decision);
+    if (found?.name === l.name && found.cities.some(c => l.cities.includes(c))) {
+      if (!found.result) l.lookup = found;
+      else {
+        const result = correctedResearch(l, found.result);
+        if (result) l.lookup = { ...found, result };
+        else delete l.decision;
+      }
+    }
     const d = decisionFor(l);
     if (!d || l.researched || l.blocked || (l.person && d.person && l.person !== d.person)) continue;
     // Only fill gaps. Preserve designated procurement channels, manually edited
@@ -104,7 +126,7 @@ export function assembleBook(rows: Pick<typeof records.$inferSelect, "content" |
     const phone = l.phone || d.direct || d.office;
     const email = l.email || d.email || d.officeEmail;
     if (l.review && l.review.to !== (l.review.channel === "Email" ? email : phone)) continue;
-    originals.set(l, opportunity.parse(l));
+    if (!originals.has(l)) originals.set(l, opportunity.parse(l));
     l.phone = phone;
     l.email = email;
     if (d.person && !l.person) {
@@ -112,7 +134,25 @@ export function assembleBook(rows: Pick<typeof records.$inferSelect, "content" |
       l.contact = d.role;
     }
   }
-  return { leads: [...cards.values()], profiles, problem: problem || calls.problem, discovery, ...matches };
+  // Match staged calls against all cards before excluding removed leads from active work.
+  const leads: Lead[] = [];
+  const removed: Lead[] = [];
+  for (const lead of cards.values()) (lead.removed ? removed : leads).push(lead);
+  return { leads, removed, profiles, problem: problem || calls.problem, discovery, ...matches };
+}
+
+// Research can come from a feed card or a separate lookup. Never put a
+// discarded number back into the dialer via a differently formatted copy.
+function correctedResearch(l: Lead, d: Decision): Decision | undefined {
+  if (!l.removedSources?.length && !l.rejectedNumbers?.length) return d;
+  const sources = d.sources.filter(url => !l.removedSources?.includes(url));
+  if (d.sources.length && !sources.length) return;
+  const allowed = (value: string) => l.rejectedNumbers?.includes(numberKey(value)) ? "" : value;
+  const direct = allowed(d.direct), office = allowed(d.office);
+  // Routing instructions and notes may quote the invalid line verbatim.
+  const changed = direct !== d.direct || office !== d.office || sources.length !== d.sources.length ||
+    l.rejectedNumbers?.some(n => [d.best, d.note].some(s => s.replace(/\D/g, "").includes(n)));
+  return changed ? { ...d, direct, office, sources, best: "Verify the remaining contact details before reaching out.", note: "" } : d;
 }
 
 // Server-side projection only. Never copy an automatic suggestion into a
@@ -247,7 +287,7 @@ export async function importCards(db: DB, session: Session | null, raw: string) 
   const feed = readFeed(raw);
   if (feed.problem || !feed.cards.length) return null;
   const existing = await ownerBook(db, session);
-  const seen = new Set(existing.leads.map((l) => l.id));
+  const seen = new Set([...existing.leads, ...existing.removed].map((l) => l.id));
   const added = feed.cards.filter((card) => !seen.has(card.id));
   if (!added.length) return 0;
   return db.transaction(async (tx) => (await insertNewCards(tx, scope, added, Date.now())).length);

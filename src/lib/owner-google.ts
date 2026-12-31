@@ -17,7 +17,7 @@ export function leadGoogleLinks(lead: Lead, selectedCity = "") {
 
   // A saved place or permit address belongs to the original location.
   // Searching a different city should not force that same branch.
-  if (city === lead.cities[0]) {
+  if (city === lead.cities[0] && !lead.businessName && !lead.rejectedNumbers?.length) {
     const address = portal?.get("query");
     if (address) params.set("query", address);
     const sources = [lead.portal, lead.researched?.source, ...lead.sources.map(s => s.href),

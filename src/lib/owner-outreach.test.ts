@@ -7,9 +7,10 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { schema } from "@/db";
 import type { Session } from "./auth";
 import { todayIn } from "./dates";
-import { opportunity, type Review } from "./owner-model";
+import { installDecisions } from "./owner-enrichment";
+import { leadNumbers, leadReferences, opportunity, tracking, type Review } from "./owner-model";
 import { changeLead, type Delivery } from "./owner-outreach";
-import { importCards, ownerBook } from "./owner-store";
+import { importCards, ownerBook, savedCard, saveRecord } from "./owner-store";
 
 const card = opportunity.parse({
   id: "sample",
@@ -75,7 +76,7 @@ test("owner outreach with in-memory data and injected delivery", async (t) => {
     return { revision: saved.revision, confirmation: approve(saved.review!.token) };
   };
   t.beforeEach(async () => {
-    process.env = { ...previous, STEWARD_OWNER_FEED: "", EMAIL_FROM: "sender@example.org", RESEND_API_KEY: "fixture" };
+    process.env = { ...previous, STEWARD_OWNER_FEED: "", STEWARD_OWNER_CALLS: "", EMAIL_FROM: "sender@example.org", RESEND_API_KEY: "fixture" };
     sent.length = 0;
     result = "accepted";
     await db.delete(ownerRecords);
@@ -176,6 +177,139 @@ test("owner outreach with in-memory data and injected delivery", async (t) => {
     assert.ok((await change(saved.revision, confirmation)).error);
     await draft();
     assert.equal((await current()).review?.to, details.email);
+  });
+
+  await t.test("a feed-only lead can lose its last phone and portal and retain corrections across progress edits", async () => {
+    await db.delete(ownerRecords);
+    const portal = "https://example.org/listing";
+    const feed = JSON.stringify([{ ...card, portal, email: "", cc: [], draft: "Contact " + card.name }]);
+    process.env.STEWARD_OWNER_FEED = feed;
+    assert.equal((await current()).revision, 0);
+    const edit = {
+      mode: "contact", businessName: "Updated complex", checked: false,
+      details: { person: "", contact: "", phone: card.phone, email: "", source: portal, verifiedOn: "" },
+      removePhones: ["+1 956 555 0100"], removeSources: [portal],
+    };
+    assert.ok((await change(0, edit)).notice);
+    assert.ok((await change(0, { ...edit, businessName: "Stale" })).error);
+    const saved = await current();
+    assert.equal(saved.name, edit.businessName);
+    assert.equal(saved.phone, "");
+    assert.equal(saved.portal, "");
+    assert.equal(saved.draft, "");
+    assert.equal(saved.researched?.source, "");
+    assert.ok(await saveRecord(db, session, "lead:" + card.id, saved.revision, {
+      card: savedCard(saved), progress: tracking.parse({ ...saved, notes: "Check address" }),
+    }));
+    for (const source of ["", feed]) {
+      process.env.STEWARD_OWNER_FEED = source;
+      const reloaded = await current();
+      assert.equal(reloaded.name, edit.businessName);
+      assert.equal(reloaded.notes, "Check address");
+      assert.equal(reloaded.phone, "");
+      assert.equal(reloaded.email, "");
+      assert.equal(reloaded.portal, "");
+      assert.equal(leadReferences(reloaded).size, 0);
+      assert.ok((await change(reloaded.revision, sms)).error);
+    }
+  });
+
+  await t.test("removing a shared number and link clears all roles on this lead only and invalidates approval", async () => {
+    const source = "https://example.org/contact";
+    const keep = "https://example.org/staff";
+    const result = {
+      person: "Jamie Example", role: "Manager", checked: card.checked,
+      direct: "+1 956 555 0100", office: "956-555-0100", best: "Call " + card.phone, note: card.phone,
+      sources: [source, keep],
+    };
+    process.env.STEWARD_OWNER_FEED = JSON.stringify([
+      { ...card, portal: source, sources: [{ label: "Listing", href: source }], decision: result },
+      { ...card, id: "shared", name: "Neighbor", portal: source },
+    ]);
+    assert.equal((await installDecisions(db, session, [{ ...card, result }]))?.added, 1);
+    const details = { person: result.person, contact: result.role, email: card.email, phone: card.phone, source, verifiedOn: "" };
+    assert.ok((await change((await current()).revision, { mode: "contact", checked: true, details })).notice);
+    const { revision, confirmation } = await draft();
+    const edit = { mode: "contact", checked: false, details, removePhones: [result.office], removeSources: [source] };
+    assert.ok((await change(revision - 1, edit)).error);
+    assert.ok((await change(revision, { ...edit, removePhones: ["956-555-0199"] })).error);
+    assert.ok((await change(revision, { ...edit, removeSources: ["https://example.org/other"] })).error);
+    assert.equal((await current()).review?.token, confirmation.token);
+    assert.ok((await change(revision, edit)).notice);
+    const saved = await current();
+    assert.deepEqual(leadNumbers(saved), []);
+    assert.deepEqual([...leadReferences(saved).keys()], [keep]);
+    assert.equal(saved.researched?.source, "");
+    assert.equal(saved.verifiedOn, "");
+    for (const research of [saved.decision, saved.lookup?.result]) {
+      assert.ok(research);
+      assert.deepEqual(research.sources, [keep]);
+      assert.equal(research.direct, "");
+      assert.equal(research.office, "");
+      assert.doesNotMatch(research.best + research.note, /555/);
+    }
+    const neighbor = (await ownerBook(db, session)).leads.find(l => l.id === "shared");
+    assert.equal(neighbor?.phone, card.phone);
+    assert.equal(neighbor?.portal, source);
+    assert.equal(saved.review, undefined);
+    assert.ok((await change(saved.revision, confirmation)).error);
+    assert.equal(sent.length, 0);
+  });
+
+  await t.test("replacing the saved line retires the old directory match and stale text approval", async () => {
+    const result = {
+      person: "Jo Example", role: "Owner", checked: card.checked, direct: "+1 956 555 0100",
+      office: "956-555-0110", best: "Call the owner", sources: ["https://example.org/staff"],
+    };
+    await installDecisions(db, session, [{ ...card, result }]);
+    const { revision, confirmation } = await draft(sms);
+    const details = { person: "Jordan", contact: "Owner", email: "", phone: "956-555-0155", source: "", verifiedOn: "" };
+    const edit = { mode: "contact", checked: false, details };
+    assert.ok((await change(revision, { ...edit, businessName: "  " })).error);
+    assert.ok((await change(revision, edit)).notice);
+    const corrected = await current();
+    assert.equal(corrected.person, details.person);
+    assert.deepEqual(leadNumbers(corrected), ["9565550155", "9565550110"]);
+    assert.ok((await change(corrected.revision, confirmation)).error);
+    assert.ok((await change(corrected.revision, { ...stop, outcome: "Spoke", line: "direct" })).error);
+    await draft(sms);
+    assert.equal((await current()).review?.to, details.phone);
+  });
+
+  await t.test("removal prevents outreach and reimport until restoration, preserving progress but discarding drafts", async () => {
+    const call = { ...stop, outcome: "Spoke" };
+    assert.ok((await change((await current()).revision, call)).notice);
+    const { revision, confirmation } = await draft();
+    const remove = { mode: "remove" };
+    const restore = { mode: "restoreLead" };
+    assert.ok((await change(revision - 1, remove)).error);
+    assert.ok((await change(revision, remove)).notice);
+    assert.equal(await importCards(db, session, JSON.stringify([card])), 0);
+    const book = await ownerBook(db, session);
+    assert.equal(book.leads.length, 0);
+    assert.deepEqual(book.removed.map(l => l.id), [card.id]);
+    const removed = book.removed[0];
+    assert.equal(removed.review, undefined);
+    for (const action of [confirmation, email, sms, call, { mode: "restore" }])
+      assert.ok((await change(removed.revision, action)).error);
+    assert.ok((await change(revision, restore)).error);
+    assert.ok((await change(removed.revision, restore)).notice);
+    const restored = await current();
+    assert.equal((await ownerBook(db, session)).removed.length, 0);
+    assert.equal(restored.stage, "Contacted");
+    assert.equal(restored.next, call.next);
+    assert.equal(restored.history?.[0].action, call.outcome);
+    assert.equal(restored.review, undefined);
+    assert.ok((await change(restored.revision, confirmation)).error);
+    await draft();
+  });
+
+  await t.test("removing or restoring a lead cannot bypass a do-not-contact block", async () => {
+    assert.ok((await change((await current()).revision, stop)).notice);
+    const blocked = await current();
+    for (const mode of ["remove", "restoreLead"]) assert.ok((await change(blocked.revision, { mode })).error);
+    assert.ok((await current()).blocked);
+    assert.equal((await ownerBook(db, session)).removed.length, 0);
   });
 
   await t.test("ambiguous delivery locks the lead until an explicit check without retry", async () => {

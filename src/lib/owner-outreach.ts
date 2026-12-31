@@ -7,6 +7,8 @@ import {
   businessContact,
   decisionFor,
   leadNumbers,
+  leadReferences,
+  numberKey,
   leadEmails,
   finalStage,
   messageCopy,
@@ -53,7 +55,14 @@ async function deliver(copy: Review): Promise<Delivery> {
 }
 
 const input = z.discriminatedUnion("mode", [
-  z.object({ mode: z.literal("contact"), details: businessContact, checked: z.boolean() }),
+  z.object({
+    mode: z.literal("contact"), details: businessContact, checked: z.boolean(),
+    businessName: z.string().trim().min(1).max(140).optional(),
+    removeSources: z.array(z.string().max(2048)).max(16).optional(),
+    removePhones: z.array(z.string().max(30)).max(3).optional(),
+  }),
+  z.object({ mode: z.literal("remove") }),
+  z.object({ mode: z.literal("restoreLead") }),
   z.object({ mode: z.literal("call"), outcome: z.enum(outcomes), next: z.iso.date().or(z.literal("")),
     line: z.enum(["saved", "direct", "office"]).optional() }),
   z.object({
@@ -97,8 +106,8 @@ export async function changeLead(
   const parsed = input.safeParse(raw);
   if (!parsed.success) return { error: "Check the fields and confirm permission before approval." };
   const action = parsed.data;
-  const { leads } = await ownerBook(db, session);
-  const lead = leads.find((l) => l.id === id);
+  const { leads, removed } = await ownerBook(db, session);
+  const lead = (action.mode === "restoreLead" ? removed : leads).find((l) => l.id === id);
   if (!lead || lead.revision !== revision) return stale;
   const l = lead;
   const now = new Date().toISOString();
@@ -128,11 +137,32 @@ export async function changeLead(
     return commit({ blocked: false, review: undefined }, "Contact block removed.");
   if (action.mode === "cancel") return commit({ review: undefined }, "Draft discarded.");
   if (l.blocked) return { error: "Marked do not contact." };
+  if (action.mode === "remove")
+    return commit({ removed: true, review: undefined }, "Lead removed.");
+  if (action.mode === "restoreLead")
+    return commit({ removed: false, review: undefined }, "Lead restored.");
   if (action.mode === "contact") {
+    const refs = leadReferences(l);
+    const numbers = leadNumbers(l);
+    if (action.removeSources?.some(url => !refs.has(url)) ||
+      action.removePhones?.some(value => !numbers.includes(numberKey(value)))) return stale;
+    const removedSources = new Set([...(l.removedSources ?? []), ...(action.removeSources ?? [])]);
+    const rejected = new Set([...(l.rejectedNumbers ?? []), ...(action.removePhones ?? []).map(numberKey)]);
     const details = { ...action.details, verifiedOn: action.checked ? day : "" };
-    if (!details.phone && !details.email && !l.portal) return { error: "Keep at least one contact route." };
+    if (l.phone && numberKey(l.phone) !== numberKey(details.phone)) rejected.add(numberKey(l.phone));
+    if (action.removePhones?.some(n => numberKey(n) === numberKey(details.phone))) details.phone = "";
+    if (action.removeSources?.includes(details.source)) details.source = "";
+    // Explicitly re-entering a previously removed value restores it on this lead alone.
+    if (details.phone) rejected.delete(numberKey(details.phone));
+    if (details.source) removedSources.delete(details.source);
+    if (!details.phone && !details.email) details.verifiedOn = "";
     if (action.checked && !details.source) return { error: "Link the source before marking the contact checked." };
-    return commit({ researched: details, review: undefined }, "Contact saved. Review any new message separately.");
+    return commit({
+      businessName: action.businessName && action.businessName !== l.name ? action.businessName : l.businessName,
+      rejectedNumbers: rejected.size ? [...rejected] : undefined,
+      removedSources: removedSources.size ? [...removedSources] : undefined,
+      researched: details, review: undefined,
+    }, draft ? "Lead saved. Previous draft discarded." : "Lead saved.");
   }
   if (finalStage(l.stage)) return { error: "Reopen this lead first." };
   if (action.mode === "call") {

@@ -70,7 +70,7 @@ export function WebsiteContenders({ entries, open }: {
   const [query, search] = useState("");
   const cities = [...new Set(entries.flatMap(e => e.lead.cities))].sort();
   const matches = entries.filter(({ lead }) => (!city || lead.cities.some(c => c === city)) &&
-    [lead.name, lead.service, ...lead.cities, lead.phone, lead.person, decisionFor(lead)?.person, lead.rank?.keyword]
+    [lead.name, lead.service, ...lead.cities, lead.phone, lead.person, !lead.researched && decisionFor(lead)?.person, lead.rank?.keyword]
       .join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   const filtered = matches.filter(e => e.group === group);
   return (

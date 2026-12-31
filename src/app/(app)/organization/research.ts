@@ -3,6 +3,7 @@
 import { searchBusiness } from "@/lib/owner-search";
 import { getDb } from "@/db";
 import { getSession } from "@/lib/auth";
+import { numberKey } from "@/lib/owner-model";
 import { matchesSite, readCandidates, type Candidate } from "@/lib/owner-research";
 import { ownerScope } from "@/lib/owner-scope";
 import { ownerBook } from "@/lib/owner-store";
@@ -20,7 +21,8 @@ export async function searchContacts(id: string): Promise<{ error?: string; resu
   try {
     const blocks = await searchBusiness(lead);
     if (!(await ownerScope(session, db))) return denied;
-    const results = readCandidates(blocks).filter(c => matchesSite(lead, c));
+    const results = readCandidates(blocks).filter(c => matchesSite(lead, c) &&
+      !lead.removedSources?.includes(c.href) && !lead.rejectedNumbers?.includes(numberKey(c.phone)));
     return results.length ? { results } : { error: "No public business contact could be confirmed from a cited page." };
   } catch {
     return { error: "Contact research failed. Check search availability and try again." };
