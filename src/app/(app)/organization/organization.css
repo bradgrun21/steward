@@ -717,3 +717,49 @@
   .od-operations span { display: none; }
   .od-operations span + svg:last-child { margin-left: auto; }
 }
+
+.gl-fit {
+  display: flex;
+  gap: .35rem .65rem;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: .18rem 0;
+}
+.gl-recommend {
+  font-size: .86rem;
+  font-weight: 650;
+  color: var(--ink);
+}
+.gl-marks {
+  display: flex;
+  gap: .25rem;
+  flex-wrap: wrap;
+  color: #41534c;
+  font-size: .8rem;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.gl-marks > span {
+  border-radius: .38rem;
+  padding: .12rem .42rem;
+  background: #eff3f1;
+  white-space: nowrap;
+}
+.gl-marks > span[data-top="true"] {
+  background: #d7f2e4;
+  color: #07543b;
+}
+.gl-brief {
+  background: #f7faf8;
+  border: 1px solid #d9e7df;
+  border-radius: .85rem;
+  margin-block: .75rem;
+  padding: .8rem;
+}
+.gl-brief small {
+  display: block;
+  color: var(--muted);
+  margin: .5rem 0;
+}
+.gl-brief .gl-fold > summary { padding-bottom: 0; }
+.od .gl-fold .gl-flow { margin-top: .55rem; }

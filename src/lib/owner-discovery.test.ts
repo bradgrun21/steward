@@ -5,7 +5,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { schema } from "@/db";
 import type { Session } from "./auth";
-import { runDiscovery } from "./owner-discovery";
+import { installOwnerCalls, runDiscovery } from "./owner-discovery";
 import { initial, opportunity, scanSources, type ScanSource } from "./owner-model";
 import { ownerBook, saveRecord } from "./owner-store";
 
@@ -47,7 +47,7 @@ test("private morning discovery", async (t) => {
   };
   const winter = new Date("2026-12-27T12:30:00Z");
   const original = process.env;
-  process.env = { ...original, STEWARD_OWNER_FEED: "" };
+  process.env = { ...original, STEWARD_OWNER_FEED: "", STEWARD_OWNER_CALLS: "" };
   t.after(() => {
     process.env = original;
   });
@@ -57,6 +57,45 @@ test("private morning discovery", async (t) => {
     await db.delete(ownerBinding);
     await db.update(users).set({ active: true });
     await db.insert(ownerBinding).values({ orgId: org.id, ownerId: owner.id });
+  });
+
+  await t.test("private call batches honor owner scope, existing notes, blocks and client visibility", async () => {
+    const pick = { ...card, name: "Example trade", id: "trade", kind: "Prospect", cities: ["Harlingen"],
+      phone: "(956) 555-0111", callBatch: "2026-12-30", market: { site: "Unknown", web: "Social only", trade: "Trade" } };
+    const calls = [
+      pick, { ...pick, name: "Repeat trade", id: "again", phone: "1-956-555-0111" },
+      { ...pick, name: "Blocked duplicate", id: "another", phone: "9565550112" },
+      { ...pick, name: "Existing LLC", id: "new-id", phone: "9565550113" },
+    ];
+    process.env.STEWARD_OWNER_CALLS = JSON.stringify(calls);
+    try {
+      await db.update(users).set({ active: false });
+      assert.equal(await installOwnerCalls(db), undefined);
+      await db.update(users).set({ active: true });
+      await saveRecord(db, session, "lead:sample", 0, {
+        card: { ...card, phone: "+1 956 555 0112" }, progress: { ...initial, blocked: true },
+      });
+      await saveRecord(db, session, "lead:existing", 0, {
+        card: { ...pick, id: "existing", name: "Existing", market: undefined, callBatch: undefined, phone: "956-555-0113" },
+        progress: { ...initial, notes: "Keep", stage: "Quoted", next: "2027-03-01" },
+      });
+      const first = await installOwnerCalls(db, winter);
+      assert.deepEqual(first, { added: 1, ready: 1, scored: 3, problem: false });
+      assert.equal((await installOwnerCalls(db, winter))?.added, 0);
+      const { leads } = await book();
+      const old = leads.find((l) => l.id === "existing")!;
+      assert.equal(old.notes, "Keep");
+      assert.equal(old.revision, 1);
+      assert.equal(old.stage, "Quoted");
+      assert.equal(old.market?.trade, "Trade");
+      assert.ok(leads.find((l) => l.id === "sample")!.blocked);
+      process.env.STEWARD_OWNER_CALLS = "malformed";
+      await assert.rejects(installOwnerCalls(db));
+      process.env.STEWARD_OWNER_CALLS = "";
+      assert.equal((await book()).leads.find(l => l.id === "trade")?.callBatch, pick.callBatch);
+    } finally {
+      process.env.STEWARD_OWNER_CALLS = "";
+    }
   });
 
   await t.test("no reads or writes without an active, bound owner", async () => {

@@ -1,6 +1,23 @@
 import { z } from "zod";
 
 export const cities = ["McAllen", "Edinburg", "Mission", "Palmview", "Pharr", "Weslaco"] as const;
+// Keep the automatic permit and bid scans in the original service area.
+export const leadCities = [
+  ...cities, "Alamo", "Alton", "Brownsville", "Donna", "Elsa", "Harlingen", "Hidalgo", "La Feria",
+  "La Joya", "Los Fresnos", "Mercedes", "Palmhurst", "Peñitas", "Port Isabel", "Raymondville",
+  "Rio Grande City", "Roma", "San Benito", "San Juan", "South Padre Island",
+] as const;
+export const siteTypes = ["Unknown", "Single site", "Multiple sites", "Mobile"] as const;
+export const webTypes = ["Unchecked", "Website", "Needs work", "Booking only", "Social only", "No site found"] as const;
+export const tradeTypes = ["Unknown", "Not a trade", "Trade", "Commercial trade"] as const;
+export const marketFacts = z.object({
+  site: z.enum(siteTypes),
+  web: z.enum(webTypes),
+  trade: z.enum(tradeTypes),
+  rating: z.number().min(1).max(5).optional(),
+  reviews: z.number().int().min(0).max(10000000).optional(),
+});
+export type MarketFacts = z.infer<typeof marketFacts>;
 export const stages = ["New", "Contacted", "Walkthrough", "Quoted", "Won", "Pass"] as const;
 export const signals = ["Bid", "Subcontract", "Vendor intake", "Project", "Referral", "Permit", "Prospect"] as const;
 
@@ -47,7 +64,9 @@ export const opportunity = z
   .object({
     id: z.string().regex(/^[a-z0-9-]{1,72}$/),
     name: text(140).min(1),
-    cities: z.array(z.enum(cities)).min(1).max(6),
+    cities: z.array(z.enum(leadCities)).min(1).max(leadCities.length),
+    market: marketFacts.optional(),
+    callBatch: z.iso.date().optional(),
     service: text(60).min(1),
     kind: z.enum(signals),
     reason: text(380).min(1),
@@ -107,6 +126,7 @@ export const tracking = z.object({
   notes: text(4000),
   clientId: z.uuid().or(z.literal("")),
   researched: businessContact.optional(),
+  findings: marketFacts.optional(),
   blocked: z.boolean().optional(),
   review: review.optional(),
   history: z.array(touch).max(100).optional(),

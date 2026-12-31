@@ -11,7 +11,8 @@ import {
   type ScanSource,
 } from "./owner-model";
 import { readPermits } from "./owner-permits";
-import { insertNewCards } from "./owner-store";
+import { assembleBook, insertNewCards } from "./owner-store";
+import { assess, callStatus } from "./owner-fit";
 import { parseEcon, parseFour } from "./owner-portals";
 
 const { ownerRecords: records, ownerBinding: b, users: u } = schema;
@@ -66,8 +67,48 @@ function activeOwner(db: Pick<DB, "select">) {
     .limit(1);
 }
 
+// Server-only batch, never in Git or a tenant export. The active owner binding
+// and the existing feed are checked inside the same transaction as the inserts.
+export async function installOwnerCalls(db: DB, now = new Date()) {
+  if (!process.env.STEWARD_OWNER_CALLS) return;
+  const input = readFeed(process.env.STEWARD_OWNER_CALLS);
+  if (input.problem || !input.cards.length || input.cards.some((l) => !l.phone || !l.market || !l.callBatch))
+    throw new Error("Invalid private call list");
+  return db.transaction(async (tx) => {
+    const [owner] = await activeOwner(tx).for("update", { of: b });
+    if (!owner) return;
+    const load = async () => assembleBook(await tx.select({
+      key: records.key, content: records.content, revision: records.revision,
+    }).from(records).where(and(eq(records.orgId, owner.orgId), eq(records.ownerId, owner.ownerId),
+      sql`${records.key} like 'lead:%'`)));
+    const { pending } = await load();
+    const added = await insertNewCards(tx, owner, pending, now.getTime());
+    const { leads, problem } = await load();
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(now);
+    const numbers = new Set(leads.filter(l => l.blocked && l.phone).map(l => l.phone.replace(/\D/g, "").slice(-10)));
+    const ready = leads.filter(l => l.callBatch && !callStatus(l, day, numbers.has(l.phone.replace(/\D/g, "").slice(-10))));
+    const scored = leads.filter(l => Number.isFinite(assess(l).bestScore)).length;
+    return { added: added.length, ready: ready.length, scored, problem };
+  });
+}
+
+// Only the private discovery worker consumes the staged list. The database
+// conflict checks also protect restarts and overlapping scans.
+let callsInstalled = false;
+
 // The timer is separate from tenant jobs: results, failures and retries are owner-only.
 export async function runDiscovery(db: DB, now = new Date(), read = readSource) {
+  if (!callsInstalled && process.env.STEWARD_OWNER_CALLS) {
+    try {
+      const stats = await installOwnerCalls(db, now);
+      if (stats) {
+        callsInstalled = true;
+        console.info("Private call list ready", JSON.stringify(stats));
+      }
+    } catch {
+      console.error("Private call list could not be loaded.");
+    }
+  }
   const clock = new Intl.DateTimeFormat("en-GB", {
     timeZone: zone,
     hour: "2-digit",

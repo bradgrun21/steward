@@ -28,10 +28,16 @@ async function access(db: DB, session: Session | null) {
 // them on a client's row or in a client's own database export.
 export async function ownerBook(db: DB, session: Session | null) {
   const { where } = await access(db, session);
-  const feed = readFeed(process.env.STEWARD_OWNER_FEED);
+
   const rows = await db.select().from(records)
     .where(and(where, notLike(records.key, "ops:%"), notLike(records.key, "facilities:%")))
     .orderBy(desc(records.updatedAt));
+  return assembleBook(rows);
+}
+
+// Pure projection shared by the owner page and private import verification.
+export function assembleBook(rows: Pick<typeof records.$inferSelect, "content" | "key" | "revision">[]) {
+  const feed = readFeed(process.env.STEWARD_OWNER_FEED);
   const cards = new Map<string, Lead>(feed.cards.map((o) => [o.id, { ...o, ...initial, revision: 0 }]));
   const profiles = new Map<string, { details: typeof blank; revision: number }>();
   let problem = feed.problem;
@@ -67,7 +73,33 @@ export async function ownerBook(db: DB, session: Session | null) {
       });
     }
   }
-  return { leads: [...cards.values()], profiles, problem, discovery };
+  const calls = readFeed(process.env.STEWARD_OWNER_CALLS);
+  const matches = matchCalls([...cards.values()], calls.cards);
+  return { leads: [...cards.values()], profiles, problem: problem || calls.problem, discovery, ...matches };
+}
+
+// Never replace an existing record, an owner's contact corrections or a block.
+// A shared phone is enough to suppress another call, but not to infer a match.
+export function matchCalls(leads: Lead[], calls: Opportunity[]) {
+  const phone = (value: string) => value.replace(/\D/g, "").slice(-10);
+  const name = (value: string) => value.toLowerCase().replace(/\b(llc|inc)\b/g, "").replace(/[^a-z0-9]/g, "");
+  const pending: Opportunity[] = [];
+  const seen = [...leads];
+  for (const call of calls) {
+    const same = seen.find((l) => l.id === call.id) ?? seen.find((l) =>
+      name(l.name) === name(call.name) && l.cities.some((c) => call.cities.includes(c)));
+    if (same) {
+      if (phone(same.phone) === phone(call.phone) && !same.blocked && !same.callBatch) {
+        same.callBatch = call.callBatch;
+        same.market ??= call.market;
+      }
+      continue;
+    }
+    if (!call.phone || seen.some((l) => phone(l.phone) === phone(call.phone))) continue;
+    pending.push(call);
+    seen.push({ ...call, ...initial, revision: 0 });
+  }
+  return { pending };
 }
 
 export async function saveRecord(db: DB, session: Session | null, key: string, revision: number, content: unknown) {

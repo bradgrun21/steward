@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { formatDate, formatDateTime } from "@/lib/dates";
+import { assess } from "@/lib/owner-fit";
 import { finalStage, outcomes, type Lead, type Review } from "@/lib/owner-model";
 import type { Candidate } from "@/lib/owner-research";
 import type { OutreachInput, OutreachResult } from "@/lib/owner-outreach";
@@ -180,8 +181,11 @@ function Compose({ l, channel, save, close }: { l: Lead; channel: Channel; save:
   const email = channel === "Email";
   const initial = l.review?.channel === channel ? l.review : undefined;
   const greeting = l.person ? "Hi " + l.person.split(" ")[0] + "," : "Hello,";
-  const body =
-    l.kind === "Prospect"
+  const fit = assess(l);
+  const guided = l.callBatch || l.findings || l.market;
+  const body = guided && fit.angle !== "Research first"
+    ? (l.callBatch && l.draft && !l.findings ? l.draft : greeting + " This is Brad with Grun Solutions. " + fit.question)
+    : l.kind === "Prospect"
       ? greeting +
         " this is Brad with Grun Solutions. We can provide a quote for " +
         l.service.toLowerCase() +
@@ -358,7 +362,7 @@ export function Outreach({ l, restricted }: { l: Lead; restricted: boolean }) {
             {restricted && <p role="alert">This phone number is blocked on another lead.</p>}
             {!hold && !finalStage(l.stage) && (
               <>
-                {l.draft && !l.review && !mode && <p className="od-note gl-copy">{l.draft}</p>}
+                {l.draft && !l.callBatch && !l.findings && !restricted && !l.review && !mode && <p className="od-note gl-copy">{l.draft}</p>}
                 <div className="od-line">
                   {l.phone && !restricted && (
                     <a className="od-btn od-primary" href={"tel:" + l.phone.replace(/[^\d+]/g, "")}>
@@ -367,7 +371,7 @@ export function Outreach({ l, restricted }: { l: Lead; restricted: boolean }) {
                   )}
                   {l.portal && (
                     <a className="od-btn" target="_blank" rel="noreferrer" href={l.portal}>
-                      {l.kind === "Permit" ? "Find on Maps" : "Open website"}
+                      {l.kind === "Permit" ? "Find on Maps" : l.market ? "Open business link" : "Open website"}
                     </a>
                   )}
                   {!l.review && !mode && l.email && (

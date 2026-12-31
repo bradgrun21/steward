@@ -1,14 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type ReactNode, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type FormEvent } from "react";
 import { openClient } from "@/app/actions/access";
 import { Icon, type IconName } from "@/components/icon";
 import { useBackLayer } from "@/components/workspace-back";
 import { formatDate, formatDateTime } from "@/lib/dates";
-import { cities, stages, signals, due, finalStage, type Lead, type DailyScan, scanSources } from "@/lib/owner-model";
+import { leadCities as cities, stages, signals, due, finalStage, type Lead, type DailyScan, scanSources } from "@/lib/owner-model";
 import type { Account } from "@/lib/owner-store";
 import { Outreach } from "./outreach";
+import { angles, assess, callStatus } from "@/lib/owner-fit";
+import { FitDetails, FitFields, ScoreStrip } from "./fit";
 import { priority } from "@/lib/owner-priority";
 import { saveOwner, importOwnerLeads } from "./actions";
 
@@ -24,6 +26,7 @@ type Props = {
   problem: boolean;
   startImport: boolean;
   startCalls: boolean;
+  startPicks: boolean;
   discovery: DailyScan | null;
 };
 type Panel = { kind: "lead" | "account" | "add"; id: string };
@@ -261,6 +264,7 @@ function LeadDetails({
         <h3>
           {l.service} · {l.cities.join(", ")}
         </h3>
+        <FitDetails lead={l} today={today} restricted={restricted} />
         <p>{l.reason}</p>
         <details className="gl-fold">
           <summary>Priority {rank.score}/100 · Why this score?</summary>
@@ -273,7 +277,7 @@ function LeadDetails({
             ))}
           </div>
         </details>
-        {l.step && <p className="od-note">{l.step}</p>}
+        {l.step && !restricted && !finalStage(l.stage) && <p className="od-note">{l.step}</p>}
         <p className="od-sub">
           {l.kind === "Referral" ? "Added" : "Checked"} {formatDate(l.checked)}
           {l.sources.length > 0 ? " · Sources" : ""}
@@ -289,6 +293,7 @@ function LeadDetails({
       <Outreach l={l} restricted={restricted} />
       <Editor mode="track" revision={l.revision} id={l.id} done={done}>
         <h3>Private progress</h3>
+        <FitFields lead={l} />
         <div className="od-pair">
           <label>
             Stage
@@ -355,6 +360,7 @@ function AddLead({ done }: { done: (id: string) => void }) {
       </label>
       <p className="od-sub">Add at least one way to reach them.</p>
       <PersonFields />
+      <FitFields />
       <label>
         Contact link
         <input name="portal" type="url" maxLength={2048} placeholder="https://" />
@@ -568,19 +574,21 @@ export function OrganizationDesk({
   discovery,
   startImport,
   startCalls,
+  startPicks,
 }: Props) {
-  const [list, selectList] = useState<"all" | "calls" | "review" | "blocked">(startCalls ? "calls" : "all");
+  const [list, selectList] = useState<"all" | "calls" | "picks" | "review" | "blocked">(startPicks ? "picks" : startCalls ? "calls" : "all");
   const [showImport, toggleImport] = useState(startImport);
-  const [order, sortBy] = useState("Priority");
+  const [order, sortBy] = useState(startPicks ? "Best fit" : "Priority");
+  const [angle, chooseAngle] = useState("");
+  const assessments = useMemo(() => new Map(leads.map(l => [l.id, assess(l)])), [leads]);
+  const fit = (l: Lead) => assessments.get(l.id)!;
+  const byFit = (l: Lead) => fit(l).scores[order as keyof ReturnType<typeof assess>["scores"]]?.score ?? 0;
   const numberKey = (n: string) => n.replace(/\D/g, "").slice(-10);
   const blocked = new Set(leads.filter((l) => l.blocked && l.phone).map((l) => numberKey(l.phone)));
   const allowed = (l: Lead) => !l.blocked && !blocked.has(numberKey(l.phone));
-  const callable = (l: Lead) =>
-    !!l.phone &&
-    allowed(l) &&
-    !finalStage(l.stage) &&
-    ((!l.next && l.stage === "New") || due(l, today)) &&
-    (!l.deadline || l.deadline >= today || l.stage === "Quoted");
+  const status = (l: Lead) => callStatus(l, today, !allowed(l));
+  const callable = (l: Lead) => !status(l);
+  const pick = (l: Lead) => !!l.callBatch && callable(l);
   const scores = new Map(leads.map((l) => [l.id, priority(l, today).score]));
   const score = (l: Lead) => scores.get(l.id) ?? 0;
   const [onlyScan, setOnlyScan] = useState(false);
@@ -602,6 +610,7 @@ export function OrganizationDesk({
     chooseStage("");
     chooseService("");
     chooseKind("");
+    chooseAngle("");
   };
   function switchView(v: View) {
     setView(v);
@@ -631,12 +640,15 @@ export function OrganizationDesk({
               ? score(b) - score(a)
               : order === "Newest"
                 ? b.checked.localeCompare(a.checked)
-                : 0) || a.name.localeCompare(b.name),
+                : order === "Best fit"
+                  ? fit(b).bestScore - fit(a).bestScore
+                  : byFit(b) - byFit(a)) || a.name.localeCompare(b.name),
         )
   ).filter(
     (l) =>
       (!onlyScan || discovery?.ids.includes(l.id)) &&
-      (list === "calls"
+      (!angle || fit(l).angle === angle) &&
+      (list === "picks" ? pick(l) : list === "calls"
         ? callable(l)
         : list === "review"
           ? !!l.review
@@ -769,6 +781,7 @@ export function OrganizationDesk({
               [
                 ["all", "All leads", active.length],
                 ["calls", "Call list", leads.filter(callable).length],
+                ["picks", "RGV picks", leads.filter(pick).length],
                 ["review", "Review", leads.filter((l) => l.review).length],
                 ["blocked", "Blocked", leads.filter((l) => l.blocked).length],
               ] as const
@@ -781,6 +794,8 @@ export function OrganizationDesk({
                   onClick={() => {
                     clear();
                     selectList(value);
+                    if (value === "picks") sortBy("Best fit");
+                    else if (list === "picks") sortBy("Priority");
                   }}
                 >
                   {label} <b>{n}</b>
@@ -804,6 +819,7 @@ export function OrganizationDesk({
               }}
             />
           )}
+          {list === "picks" && <p className="gl-hint">Researched businesses ready to call. Tap a name for the opening question, sources and call log.</p>}
           {list === "calls" && <p className="gl-hint">New calls and due follow-ups. Tap for a script and call log.</p>}
           {list === "review" && (
             <p className="gl-hint">Each message needs your approval. Open a draft to edit, discard or approve it.</p>
@@ -827,10 +843,13 @@ export function OrganizationDesk({
               {!follow && (
                 <select aria-label="Sort leads" value={order} onChange={(e) => sortBy(e.target.value)}>
                   <option>Priority</option>
+                  <option>Best fit</option>
+                  {angles.map(a => <option key={a} value={a}>{a} score</option>)}
                   <option>Newest</option>
                   <option>Name</option>
                 </select>
               )}
+              <Filter label="All angles" value={angle} options={[...angles, "Research first"]} set={chooseAngle} />
               <Filter label="All cities" value={city} options={cities} set={chooseCity} />
               {list === "all" && (
                 <>
@@ -865,7 +884,7 @@ export function OrganizationDesk({
                     (filtered.length === 1 ? " result" : " results") +
                     (days.length ? " · Research from " + formatDate(days.at(-1)) : "")}
             </span>
-            {(onlyScan || q || (!clients && (stage || city || kind || service))) && (
+            {(onlyScan || q || (!clients && (stage || city || kind || service || angle))) && (
               <button onClick={clear}>Clear filters</button>
             )}
           </div>
@@ -902,11 +921,12 @@ export function OrganizationDesk({
                     </span>
                     <span className="od-body">
                       <span className="od-type">
-                        <span className="gl-score">{score(l)}/100</span>{" "}
+                        <span className="gl-score">Priority {score(l)}</span>{" "}
                         {l.kind === "Permit" ? "Permit prospect" : l.kind} · {l.service} · {l.cities.join(", ")}
                       </span>
                       <strong>{l.name}</strong>
-                      {list === "calls" ? (
+                      <ScoreStrip fit={fit(l)} hold={status(l)} />
+                      {list === "calls" || list === "picks" ? (
                         <span>
                           {l.phone} · {l.person || l.contact || "Business line"}
                         </span>
@@ -929,6 +949,8 @@ export function OrganizationDesk({
                   ? "Set a follow-up date inside a lead to see it here."
                   : list === "review" && !leads.some((l) => l.review)
                     ? "No messages waiting for approval."
+                    : list === "picks" && !leads.some(pick)
+                    ? "No RGV picks are due to call. All saved leads are still available under All leads."
                     : list === "calls" && !leads.some(callable)
                       ? "No new calls or follow-ups due."
                       : "No matches. Try a different filter."}

@@ -32,6 +32,7 @@ export default async function OrganizationPage({ searchParams }: { searchParams:
       initialView={view === "clients" ? "clients" : "leads"}
       startImport={view === "import"}
       startCalls={view === "calls"}
+      startPicks={view === "picks"}
     />
   );
 }

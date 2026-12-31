@@ -5,7 +5,8 @@ import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
 import { getSession } from "@/lib/auth";
 import { todayIn } from "@/lib/dates";
-import { opportunity, initial, profile, tracking } from "@/lib/owner-model";
+import { facts } from "@/lib/owner-fit";
+import { opportunity, initial, profile, tracking, marketFacts } from "@/lib/owner-model";
 import { changeLead, type OutreachInput, type OutreachResult } from "@/lib/owner-outreach";
 import { ownerScope } from "@/lib/owner-scope";
 import { ownerBook, saveRecord, importCards } from "@/lib/owner-store";
@@ -27,6 +28,12 @@ export async function saveOwner(form: FormData): Promise<{ error?: string; id?: 
     );
   const invalid = { error: "Check the contact details, dates and field lengths." };
   const stale = { error: "This record changed. Refresh before saving again." };
+  const findings = raw.site ? marketFacts.safeParse({
+    site: raw.site, web: raw.web, trade: raw.trade,
+    rating: raw.rating ? Number(raw.rating) : undefined,
+    reviews: raw.reviews ? Number(raw.reviews) : undefined,
+  }) : null;
+  if (findings && !findings.success) return { error: "Check the scoring details." };
   const revision = Number(raw.revision);
   let key: string, content: unknown;
   if (raw.mode === "add") {
@@ -36,6 +43,8 @@ export async function saveOwner(form: FormData): Promise<{ error?: string; id?: 
       ...raw,
       id,
       kind: "Referral",
+      market: findings?.data && (findings.data.site !== "Unknown" || findings.data.web !== "Unchecked" ||
+        findings.data.trade !== "Unknown" || findings.data.rating || findings.data.reviews != null) ? findings.data : undefined,
       cities: [raw.city],
       checked: todayIn("America/Chicago"),
       portal: link,
@@ -58,6 +67,7 @@ export async function saveOwner(form: FormData): Promise<{ error?: string; id?: 
       progress: tracking.parse({
         ...card,
         ...progress.data,
+        ...(findings?.data && JSON.stringify(facts(card)) !== JSON.stringify(findings.data) && { findings: findings.data }),
         ...(card.blocked && { next: "" }),
         ...(["Won", "Pass"].includes(progress.data.stage) && { review: undefined }),
       }),
