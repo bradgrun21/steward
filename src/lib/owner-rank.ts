@@ -50,7 +50,7 @@ export const mapCenters: Record<(typeof leadCities)[number], string> = {
 
 const categories: [RegExp, string][] = [
   [/electric(al|ian|\b)/, "electrician"], [/hvac|air condition|air & heat|a\/c\b/, "AC repair"],
-  [/plumb/, "plumber"], [/roofing|roofer/, "roofing contractor"], [/fenc(e|ing)/, "fence contractor"],
+  [/locksmith|lock & key|safe & lock/, "locksmith"], [/plumb/, "plumber"], [/roofing|roofer/, "roofing contractor"], [/fenc(e|ing)/, "fence contractor"],
   [/irrigation|sprinkler/, "sprinkler repair"], [/pressure wash|power wash/, "pressure washing"],
   [/junk removal/, "junk removal"], [/landscap|lawn|yard care/, "lawn service"], [/paint/, "painters"],
   [/appliance repair/, "appliance repair"], [/property management|commercial real estate/, "commercial property management"],

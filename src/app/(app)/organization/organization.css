@@ -964,3 +964,27 @@
 .od .gl-contact h3 { margin: 0; }
 .gl-contact dt { flex: 0 0 7.2rem; }
 .gl-contact dd { min-width: 0; max-width: 100%; }
+
+/* Website contenders share the owner desk filters and lead editor. */
+.wc-list .gl-client-types { margin-top: .75rem; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.wc-item { padding: 1.15rem 1.25rem; font-size: .94rem; overflow-wrap: anywhere; }
+.wc-item + .wc-item { border-top: 1px solid var(--border); }
+.wc-heading, .wc-actions, .wc-breakdown dt { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .9rem; }
+.wc-heading, .wc-breakdown dt { justify-content: space-between; }
+.wc-heading h3 { font-size: 1.15rem; font-weight: 680; margin: 0; }
+.wc-heading button { text-align: left; }
+.wc-heading button:hover { text-decoration: underline; text-underline-offset: .2rem; }
+.wc-heading h3 span, .wc-question b { color: var(--green); }
+.wc-points { font-variant-numeric: tabular-nums; color: #07543b; background: #e7f5ec; border-radius: .55rem; padding: .32rem .65rem; }
+.wc-info { color: var(--muted); margin-block: .4rem; font-size: .9rem; }
+.wc-question { margin: .45rem 0; }
+.wc-actions .od-btn { font-size: .87rem; padding: .42rem .68rem; }
+.wc-item summary { cursor: pointer; color: var(--green); font-size: .87rem; font-weight: 620; padding-top: .65rem; }
+.wc-breakdown { font-size: .88rem; margin-block: .6rem; }
+.wc-breakdown > div { border-top: 1px solid var(--border); padding: .42rem 0; }
+.wc-breakdown dd { color: var(--muted); }
+@media (max-width: 36rem) {
+  .wc-item { padding: 1rem; }
+  .wc-list .gl-client-types button { flex-direction: column; justify-content: center; text-align: center; gap: .15rem; }
+  .wc-heading h3 { font-size: 1.06rem; }
+}

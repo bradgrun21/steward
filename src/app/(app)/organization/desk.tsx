@@ -8,6 +8,8 @@ import { useBackLayer } from "@/components/workspace-back";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { decisionFor, leadNumbers, leadCities as cities, stages, signals, due, finalStage, type Lead, type DailyScan, scanSources } from "@/lib/owner-model";
 import type { Account } from "@/lib/owner-store";
+import { WebsiteContenders } from "./website-contenders";
+import { websiteVendors } from "@/lib/owner-contenders";
 import { Outreach } from "./outreach";
 import { angles, assess, callStatus, clientTypes, type ClientType } from "@/lib/owner-fit";
 import { FitDetails, FitFields, ScoreStrip } from "./fit";
@@ -35,6 +37,7 @@ type Props = {
   startImport: boolean;
   startCalls: boolean;
   startPicks: boolean;
+  startWebsites?: boolean;
   startLead?: string;
   discovery: DailyScan | null;
 };
@@ -588,9 +591,10 @@ export function OrganizationDesk({
   startImport,
   startCalls,
   startPicks,
+  startWebsites,
   startLead,
 }: Props) {
-  const [list, selectList] = useState<"all" | "calls" | "picks" | "review" | "blocked">(startPicks ? "picks" : startCalls ? "calls" : "all");
+  const [list, selectList] = useState<"all" | "calls" | "picks" | "websites" | "review" | "blocked">(startWebsites ? "websites" : startPicks ? "picks" : startCalls ? "calls" : "all");
   const [showImport, toggleImport] = useState(startImport);
   const [order, sortBy] = useState(startPicks ? "Best fit" : "Priority");
   const [angle, chooseAngle] = useState("");
@@ -607,6 +611,8 @@ export function OrganizationDesk({
   };
   const assessments = useMemo(() => new Map(leads.map(l => [l.id, assess(l)])), [leads]);
   const fit = (l: Lead) => assessments.get(l.id)!;
+  const vendors = websiteVendors(leads, today, fit);
+  const websites = list === "websites";
   const byRank = rankOrders.includes(order);
   const byMetric = (l: Lead) => byRank ? rankPriority(l, order)
     : fit(l).scores[order as keyof ReturnType<typeof assess>["scores"]]?.score ?? 0;
@@ -831,6 +837,7 @@ export function OrganizationDesk({
                 ["all", "All leads", active.length],
                 ["calls", "Call list", leads.filter(callable).length],
                 ["picks", "RGV picks", leads.filter(pick).length],
+                ["websites", "Website contenders", vendors.filter(e => e.group === "Ranked").length],
                 ["review", "Review", leads.filter((l) => l.review).length],
                 ["blocked", "Blocked", leads.filter((l) => l.blocked).length],
               ] as const
@@ -843,6 +850,7 @@ export function OrganizationDesk({
                   onClick={() => {
                     clear();
                     selectList(value);
+                    toggleImport(false);
                     if (value === "picks") sortBy("Best fit");
                     else if (list === "picks") sortBy("Priority");
                   }}
@@ -876,7 +884,8 @@ export function OrganizationDesk({
           )}
         </>
       )}
-      {!clients && leads.length > 0 && (
+      {websites && <WebsiteContenders entries={vendors} open={id => open("lead", id)} />}
+      {!websites && !clients && leads.length > 0 && (
         <div className="gl-client-types" role="group" aria-label="Potential client type">
           {(["", ...clientTypes] as const).map(type => (
             <button
@@ -892,7 +901,7 @@ export function OrganizationDesk({
         </div>
       )}
       {!clients && clientType && <p className="gl-hint">{clientHints[clientType]}</p>}
-      {(clients || leads.length > 0) && (
+      {!websites && (clients || leads.length > 0) && (
         <div className="od-filters">
           <label className="od-search">
             <Icon name="search" />
@@ -943,7 +952,7 @@ export function OrganizationDesk({
           )}
         </div>
       )}
-      {(clients || leads.length > 0 || follow) && (
+      {!websites && (clients || leads.length > 0 || follow) && (
         <>
           <div className="od-meta">
             <span aria-live="polite">
@@ -1040,7 +1049,7 @@ export function OrganizationDesk({
         </>
       )}
 
-      {!clients && leads.length > 0 && (
+      {!websites && !clients && leads.length > 0 && (
         <p className="od-foot">
           Select a lead for evidence, contact options and a draft. Confirm availability and any addenda before quoting.
         </p>

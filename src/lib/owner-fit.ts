@@ -13,7 +13,7 @@ function tally(items: Evidence[]) {
   };
 }
 
-const tradeName = /\b(hvac|air conditioning|electric(?:al|ians?)?|plumb(?:ing|ers?)|handyman|appliance repair|landscaping|lawn (?:care|service)|junk removal|roofing|pressure washing|irrigation|refrigeration|pest control|fenc(?:e|ing)|painting|remodeling)\b/i;
+const tradeName = /\b(hvac|air conditioning|electric(?:al|ians?)?|plumb(?:ing|ers?)|locksmiths?|handyman|appliance repair|landscaping|lawn (?:care|service)|junk removal|roofing|pressure washing|irrigation|refrigeration|pest control|fenc(?:e|ing)|painting|remodeling)\b/i;
 
 // For older cards the requested service identifies the buyer's need. It does
 // not establish that the buyer is a contractor or that their website is absent.

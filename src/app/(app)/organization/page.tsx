@@ -34,6 +34,7 @@ export default async function OrganizationPage({ searchParams }: { searchParams:
       startLead={typeof lead === "string" ? lead : undefined}
       startCalls={view === "calls"}
       startPicks={view === "picks"}
+      startWebsites={view === "websites"}
     />
   );
 }
