@@ -6,7 +6,7 @@ import { getDb, schema } from "@/db";
 import { getSession } from "@/lib/auth";
 import { todayIn } from "@/lib/dates";
 import { facts } from "@/lib/owner-fit";
-import { opportunity, initial, profile, tracking, marketFacts } from "@/lib/owner-model";
+import { opportunity, initial, profile, tracking, readMarketForm } from "@/lib/owner-model";
 import { installDecisions } from "@/lib/owner-enrichment";
 import { changeLead, type OutreachInput, type OutreachResult } from "@/lib/owner-outreach";
 import { ownerScope } from "@/lib/owner-scope";
@@ -29,17 +29,14 @@ export async function saveOwner(form: FormData): Promise<{ error?: string; id?: 
     );
   const invalid = { error: "Check the contact details, dates and field lengths." };
   const stale = { error: "This record changed. Refresh before saving again." };
-  const findings = raw.site ? marketFacts.safeParse({
-    site: raw.site, web: raw.web, trade: raw.trade,
-    rating: raw.rating ? Number(raw.rating) : undefined,
-    reviews: raw.reviews ? Number(raw.reviews) : undefined,
-  }) : null;
-  if (findings && !findings.success) return { error: "Check the scoring details." };
+  const invalidScoring = { error: "Check the scoring details." };
   const rankSettings = tracking.pick({ rankKeyword: true, rankDomain: true }).safeParse(raw);
   if (!rankSettings.success) return { error: "Use a short Google search term and a business website such as example.com. Leave either blank for automatic matching." };
   const revision = Number(raw.revision);
   let key: string, content: unknown;
   if (raw.mode === "add") {
+    const findings = raw.site ? readMarketForm(raw) : null;
+    if (findings && !findings.success) return invalidScoring;
     const id = randomUUID();
     const link = String(raw.portal ?? "").trim();
     const card = opportunity.safeParse({
@@ -47,7 +44,8 @@ export async function saveOwner(form: FormData): Promise<{ error?: string; id?: 
       id,
       kind: "Referral",
       market: findings?.data && (findings.data.site !== "Unknown" || findings.data.web !== "Unchecked" ||
-        findings.data.trade !== "Unknown" || findings.data.rating || findings.data.reviews != null) ? findings.data : undefined,
+        findings.data.trade !== "Unknown" || findings.data.rating || findings.data.reviews != null ||
+        findings.data.capture || findings.data.booking || findings.data.access) ? findings.data : undefined,
       cities: [raw.city],
       checked: todayIn("America/Chicago"),
       portal: link,
@@ -63,6 +61,9 @@ export async function saveOwner(form: FormData): Promise<{ error?: string; id?: 
     if (progress.data.clientId && !(await validClient(progress.data.clientId))) return invalid;
     const card = (await ownerBook(db, session)).leads.find((l) => l.id === raw.id);
     if (!card || card.revision !== revision) return stale;
+    const current = facts(card);
+    const findings = raw.site ? readMarketForm(raw, current) : null;
+    if (findings && !findings.success) return invalidScoring;
     if (card.review && card.review.state !== "Review")
       return { error: "Check pending delivery before updating this lead." };
     content = {
@@ -71,7 +72,7 @@ export async function saveOwner(form: FormData): Promise<{ error?: string; id?: 
         ...card,
         ...progress.data,
         ...rankSettings.data,
-        ...(findings?.data && JSON.stringify(facts(card)) !== JSON.stringify(findings.data) && { findings: findings.data }),
+        ...(findings?.data && JSON.stringify(current) !== JSON.stringify(findings.data) && { findings: findings.data }),
         ...(card.blocked && { next: "" }),
         ...(["Won", "Pass"].includes(progress.data.stage) && { review: undefined }),
       }),

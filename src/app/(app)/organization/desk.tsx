@@ -9,7 +9,7 @@ import { formatDate, formatDateTime } from "@/lib/dates";
 import { decisionFor, leadNumbers, leadCities as cities, stages, signals, due, finalStage, type Lead, type DailyScan, scanSources } from "@/lib/owner-model";
 import type { Account } from "@/lib/owner-store";
 import { Outreach } from "./outreach";
-import { angles, assess, callStatus } from "@/lib/owner-fit";
+import { angles, assess, callStatus, clientTypes, type ClientType } from "@/lib/owner-fit";
 import { FitDetails, FitFields, ScoreStrip } from "./fit";
 import { GoogleLinks } from "./google-links";
 import { RankFields, RankStrip, rankOrders, rankPriority } from "./google-rank";
@@ -20,6 +20,11 @@ import { saveOwner, importOwnerLeads } from "./actions";
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const short = (s: string) => formatDate(s).split(",")[0];
 type View = "leads" | "clients" | "follow";
+const clientHints: Record<ClientType, string> = {
+  "Facilities management": "Site operators and buyers who may need help managing maintenance.",
+  "Vendor back office": "Contractors who may need office support. Ask how they handle missed calls and booking.",
+  "Website package": "Businesses with a website issue or a site outside the top 10 organic Google results.",
+};
 type Props = {
   leadTitle: string;
   leads: Lead[];
@@ -587,6 +592,7 @@ export function OrganizationDesk({
   const [showImport, toggleImport] = useState(startImport);
   const [order, sortBy] = useState(startPicks ? "Best fit" : "Priority");
   const [angle, chooseAngle] = useState("");
+  const [clientType, chooseClientType] = useState<ClientType | "">("");
   const [contactFilter, chooseContact] = useState("");
   const contactMatch = (l: Lead) => {
     const d = decisionFor(l);
@@ -629,6 +635,7 @@ export function OrganizationDesk({
     chooseService("");
     chooseKind("");
     chooseAngle("");
+    chooseClientType("");
     chooseContact("");
   };
   function switchView(v: View) {
@@ -650,7 +657,7 @@ export function OrganizationDesk({
   const match = (...values: unknown[]) => values.join(" ").toLowerCase().includes(q.trim().toLowerCase());
   const active = leads.filter((l) => !l.blocked && !finalStage(l.stage));
   const dated = active.filter((l) => l.next);
-  const filtered = (
+  const matches = (
     follow
       ? [...dated].sort((a, b) => a.next.localeCompare(b.next))
       : [...leads].sort(
@@ -697,6 +704,9 @@ export function OrganizationDesk({
         l.step,
       ),
   );
+  // Counts respect all other filters. A contractor can qualify for several offers.
+  const forType = (type: ClientType | "") => type ? matches.filter(l => fit(l).clientTypes.includes(type)) : matches;
+  const filtered = forType(clientType);
   const orgs = accounts
     .filter((a) =>
       match(
@@ -850,6 +860,22 @@ export function OrganizationDesk({
           )}
         </>
       )}
+      {!clients && leads.length > 0 && (
+        <div className="gl-client-types" role="group" aria-label="Potential client type">
+          {(["", ...clientTypes] as const).map(type => (
+            <button
+              type="button"
+              key={type}
+              aria-pressed={type === clientType}
+              onClick={() => chooseClientType(type)}
+            >
+              <span>{type || "All client types"}</span>
+              <b>{forType(type).length}</b>
+            </button>
+          ))}
+        </div>
+      )}
+      {!clients && clientType && <p className="gl-hint">{clientHints[clientType]}</p>}
       {(clients || leads.length > 0) && (
         <div className="od-filters">
           <label className="od-search">
@@ -904,16 +930,16 @@ export function OrganizationDesk({
       {(clients || leads.length > 0 || follow) && (
         <>
           <div className="od-meta">
-            <span>
+            <span aria-live="polite">
               {clients
                 ? external.length + " client" + (external.length !== 1 ? "s" : "") + " · Home shown separately"
                 : follow
-                  ? dated.filter((l) => due(l, today)).length + " due by today"
+                  ? filtered.filter((l) => due(l, today)).length + " due by today"
                   : filtered.length +
                     (filtered.length === 1 ? " result" : " results") +
                     (byRank ? " · Weakest rankings first" : days.length ? " · Research from " + formatDate(days.at(-1)) : "")}
             </span>
-            {(onlyScan || q || (!clients && (stage || city || kind || service || angle || contactFilter))) && (
+            {(onlyScan || q || (!clients && (stage || city || kind || service || angle || clientType || contactFilter))) && (
               <button onClick={clear}>Clear filters</button>
             )}
           </div>

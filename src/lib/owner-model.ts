@@ -9,16 +9,35 @@ export const leadCities = [
   "Rio Grande City", "Roma", "San Benito", "San Juan", "South Padre Island",
 ] as const;
 export const siteTypes = ["Unknown", "Single site", "Multiple sites", "Mobile"] as const;
-export const webTypes = ["Unchecked", "Website", "Needs work", "Booking only", "Social only", "No site found", "Confirmed no site"] as const;
+export const webTypes = ["Unchecked", "Website", "Needs work", "Broken website", "Booking only", "Social only", "No site found", "Confirmed no site"] as const;
 export const tradeTypes = ["Unknown", "Not a trade", "Trade", "Commercial trade"] as const;
+export const opportunityLevels = ["Unknown", "Handled", "Partial gap", "Confirmed gap"] as const;
+export const accessLevels = ["Automatic", "Unknown", "Office only", "Named contact", "Direct access"] as const;
 export const marketFacts = z.object({
   site: z.enum(siteTypes),
   web: z.enum(webTypes),
   trade: z.enum(tradeTypes),
   rating: z.number().min(1).max(5).optional(),
   reviews: z.number().int().min(0).max(10000000).optional(),
+  capture: z.enum(opportunityLevels).optional(),
+  booking: z.enum(opportunityLevels).optional(),
+  access: z.enum(accessLevels).optional(),
 });
 export type MarketFacts = z.infer<typeof marketFacts>;
+// The new fields are optional on older imports and forms. Keep automatic
+// defaults absent, so editing a follow-up does not create a manual override.
+export function readMarketForm(raw: Record<string, FormDataEntryValue>, previous?: MarketFacts) {
+  const optional = (key: "capture" | "booking" | "access", fallback: string) =>
+    raw[key] === fallback ? undefined : raw[key] ?? previous?.[key];
+  return marketFacts.safeParse({
+    site: raw.site, web: raw.web, trade: raw.trade,
+    rating: raw.rating ? Number(raw.rating) : undefined,
+    reviews: raw.reviews ? Number(raw.reviews) : undefined,
+    capture: optional("capture", "Unknown"),
+    booking: optional("booking", "Unknown"),
+    access: optional("access", "Automatic"),
+  });
+}
 export const stages = ["New", "Contacted", "Walkthrough", "Quoted", "Won", "Pass"] as const;
 export const signals = ["Bid", "Subcontract", "Vendor intake", "Project", "Referral", "Permit", "Prospect"] as const;
 

@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { eq } from "drizzle-orm";
 import { schema } from "@/db";
+import { assess } from "./owner-fit";
 import { initial, opportunity, tracking, type Lead } from "./owner-model";
 import { rankSnapshot, projectRank, rankDomain } from "./owner-rank";
 import { parseRankBatch, syncOwnerRanks } from "./owner-rank-job";
@@ -73,6 +74,9 @@ test("owner rank delivery is private, independent of edits and safe across resta
   await assert.rejects(ownerBook(db, null));
   await importCards(db, session, JSON.stringify([card]));
   assert.equal((await sync())?.pending, 1);
+  const pending = assess((await read()).leads[0]);
+  assert.equal(pending.scores["Website & leads"].score, 1);
+  assert.deepEqual(pending.clientTypes, ["Vendor back office"]);
   const rows = () => db.select().from(schema.ownerRecords);
   const queue = async () => (await rows()).find(row => row.key === "rank-queue:daily")!;
   assert.doesNotMatch(JSON.stringify((await queue()).content), /555|about|example.org|Example only/);
@@ -87,6 +91,9 @@ test("owner rank delivery is private, independent of edits and safe across resta
   const { leads: [current], problem } = await read();
   assert.equal(problem, false);
   assert.equal(current.rank?.organic.position, 4);
+  // The ranking snapshot alone rescored the lead without a progress edit.
+  assert.equal(assess(current).scores["Website & leads"].score, 10);
+  assert.deepEqual(assess(current).scores.Vendor, pending.scores.Vendor);
   assert.equal(current.revision, 1);
   assert.deepEqual(savedCard(current), card);
   assert.equal((await sync(JSON.stringify([{ ...snapshot, checked: "2026-12-30", maps: [1,12] }])))?.imported, 0);
@@ -94,6 +101,7 @@ test("owner rank delivery is private, independent of edits and safe across resta
   assert.ok(await saveRecord(db, session, "lead:" + card.id, 1, { card, progress }));
   assert.equal((await sync(staged))?.pending, 1);
   assert.equal((await read()).leads[0].rank?.local.status, "pending");
+  assert.equal(assess((await read()).leads[0]).scores["Website & leads"].score, 1);
   const fresh = JSON.stringify([{ ...snapshot, keyword: progress.rankKeyword, local: [2, 3] }]);
   assert.equal((await sync(fresh))?.imported, 1);
   process.env.STEWARD_OWNER_FEED = JSON.stringify([{ ...card, id: "feed", name: "Another Electric" }]);
@@ -102,6 +110,7 @@ test("owner rank delivery is private, independent of edits and safe across resta
   const saved = (await read()).leads.find(l => l.id === card.id)!;
   assert.equal(saved.notes, "private");
   assert.equal(saved.rank?.local.position, 2);
+  assert.equal(assess(saved).scores["Website & leads"].score, 6);
   assert.equal(saved.revision, 2);
   assert.ok(await saveRecord(db, session, "lead:later", 1, { card: { ...card, id: "later", name: "Later Electric" },
     progress: { ...initial, blocked: true } }));

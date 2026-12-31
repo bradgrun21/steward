@@ -1,5 +1,8 @@
 import { finalStage, type Lead, type MarketFacts, type Opportunity } from "./owner-model";
+import { webAssessment, type FitInput } from "./owner-web";
 
+export const clientTypes = ["Facilities management", "Vendor back office", "Website package"] as const;
+export type ClientType = (typeof clientTypes)[number];
 export const angles = ["Facilities", "Website & leads", "Vendor"] as const;
 export type Angle = (typeof angles)[number];
 type Evidence = [number, string];
@@ -10,13 +13,15 @@ function tally(items: Evidence[]) {
   };
 }
 
+const tradeName = /\b(hvac|air conditioning|electric(?:al|ians?)?|plumb(?:ing|ers?)|handyman|appliance repair|landscaping|lawn (?:care|service)|junk removal|roofing|pressure washing|irrigation|refrigeration|pest control|fenc(?:e|ing)|painting|remodeling)\b/i;
+
 // For older cards the requested service identifies the buyer's need. It does
 // not establish that the buyer is a contractor or that their website is absent.
 export function facts(l: Opportunity & { findings?: MarketFacts }): MarketFacts {
   if (l.findings) return l.findings;
   if (l.market) return l.market;
   const buyer = l.kind === "Vendor intake" || l.kind === "Bid" || l.kind === "Subcontract";
-  const provider = !buyer && !l.segment && l.kind !== "Project" && /\b(hvac|electric(?:al)?|plumbing|handyman|appliance repair|landscaping|junk removal|roofing|pressure washing|irrigation|refrigeration|pest control)\b/i.test(l.name);
+  const provider = !buyer && !l.segment && l.kind !== "Project" && tradeName.test(l.name);
   const multi = /\b(portfolio|multiple (?:sites|locations|offices)|\d+ (?:properties|locations|communities|sites|stores))\b/i.test(l.name + " " + l.reason);
   const site = !!l.segment || ["Project", "Permit", "Subcontract", "Bid"].includes(l.kind)
     || /\b(restaurant|clinic|office|bakery|plaza|school|warehouse|hotel|gym|church|retail|storefront|apartments?)\b/i.test(l.name + " " + l.reason);
@@ -29,7 +34,7 @@ export function facts(l: Opportunity & { findings?: MarketFacts }): MarketFacts 
   };
 }
 
-export function assess(l: Opportunity & { findings?: MarketFacts }) {
+export function assess(l: FitInput) {
   const f = facts(l);
   const trade = f.trade === "Trade" || f.trade === "Commercial trade";
   const site = f.site === "Single site" || f.site === "Multiple sites";
@@ -55,14 +60,8 @@ export function assess(l: Opportunity & { findings?: MarketFacts }) {
   if (!site && !buying && !trade && /cleaning|facilit|landscap|grounds|repairs/i.test(l.service))
     facility.push([22, "Possible facilities scope, confirm responsibility"]);
 
-  // A directory with no website link is a reason to check, not proof of a gap.
-  // Keep imported and inferred "No site found" records provisional until verified.
-  const verifyWebsite = f.web === "No site found";
-  const webPoints = { "No site found": 10, "Confirmed no site": 56, "Social only": 52, "Needs work": 42,
-    "Booking only": 28, Website: 5, Unchecked: 0 };
-  const webReason = verifyWebsite ? "No site found (unverified)" : f.web === "Unchecked" ? "Website not checked" : f.web;
-  const digital: Evidence[] = [[webPoints[f.web], webReason], route];
-  if (trade || (site && !buying)) digital.push([10, "Local service or storefront"]);
+  const { webFactors, websiteGap, weakOrganic, verifyWebsite } = webAssessment(l, f);
+  const digital: Evidence[] = webFactors.map(x => [x.points, x.label + " · " + x.reason]);
   const vendor: Evidence[] = trade
     ? [f.trade === "Commercial trade" ? [54, "Advertises commercial work"] : [43, "Trade identified, verify commercial work"], route]
     : [[0, buying ? "Buyer seeking vendors" : "No supplier evidence"]];
@@ -73,9 +72,6 @@ export function assess(l: Opportunity & { findings?: MarketFacts }) {
   const reputation: Evidence[] = [];
   if (f.rating) reputation.push([f.rating >= 4.9 ? 12 : f.rating >= 4.7 ? 9 : f.rating >= 4.5 ? 5 : 0, f.rating.toFixed(1) + " stars"]);
   if (f.reviews) reputation.push([f.reviews >= 150 ? 14 : f.reviews >= 75 ? 11 : f.reviews >= 30 ? 8 : f.reviews >= 10 ? 4 : 0, f.reviews + " reviews"]);
-  if (verifyWebsite || f.web === "Unchecked" || f.web === "Website") {
-    digital.push([0, "Reviews add points only when a website need is identified"]);
-  } else digital.push(...reputation);
   if (trade) vendor.push(...reputation);
   const scores = { Facilities: tally(facility), "Website & leads": tally(digital), Vendor: tally(vendor) };
   const best = angles.reduce((a, b) => scores[b].score > scores[a].score ? b : a);
@@ -85,13 +81,22 @@ export function assess(l: Opportunity & { findings?: MarketFacts }) {
     : angle === "Research first" ? "Verify what they do, their location and the right decision maker."
     : buying ? "Who handles local service proposals, and what is the next step to qualify?"
     : "Who coordinates maintenance and follows up with contractors when something breaks?";
-  return { scores, angle, question, verifyWebsite, bestScore: scores[best].score };
+  // Product fit can overlap. A strong supplier score is not evidence of a
+  // missed call. A sourcing notice is not a contractor offering that service.
+  const types: ClientType[] = [];
+  const contractor = trade || (f.trade === "Unknown" && !l.segment && (l.kind === "Referral" || l.kind === "Prospect")
+    && tradeName.test(l.name));
+  if (buying || (!contractor && (site || scores.Facilities.score >= 40))) types.push("Facilities management");
+  if (contractor && !buying) types.push("Vendor back office");
+  const localBusiness = contractor || (site && l.segment !== "Property management" && l.kind !== "Permit" && l.kind !== "Project");
+  if (!buying && (websiteGap || (weakOrganic && localBusiness))) types.push("Website package");
+  return { scores, angle, question, verifyWebsite, bestScore: scores[best].score, webFactors, clientTypes: types };
 }
 
 // An imported web pitch can be stale after a scoring change. Existing messages
 // already under review remain untouched.
 export function batchPitch(l: Lead) {
-  return l.callBatch && !l.findings && facts(l).web !== "No site found" ? l.draft : "";
+  return l.callBatch && !l.findings && !assess(l).verifyWebsite ? l.draft : "";
 }
 
 export function callStatus(l: Lead, today: string, restricted: boolean) {
