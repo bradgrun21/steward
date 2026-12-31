@@ -1,4 +1,4 @@
-import { and, eq, like, sql } from "drizzle-orm";
+import { and, eq, like, notLike, sql } from "drizzle-orm";
 import { schema, type DB } from "@/db";
 import type { Session } from "./auth";
 import { todayIn } from "./dates";
@@ -9,7 +9,8 @@ import { availability, availabilityKey, parseMarketBatch, readSlice, type Market
 const { ownerBinding: binding, ownerRecords: records } = schema;
 const keyFor = (slice: MarketSlice) => "market:" + slice.kind + ":" + slice.city;
 const whereMarkets = (scope: { ownerId: string; orgId: string }) =>
-  and(eq(records.orgId, scope.orgId), eq(records.ownerId, scope.ownerId), like(records.key, "market:%"));
+  and(eq(records.orgId, scope.orgId), eq(records.ownerId, scope.ownerId), like(records.key, "market:%"),
+    notLike(records.key, "market:rent:%"));
 
 function validRows(rows: { key: string; content: unknown }[]) {
   const saved = new Map<string, MarketSlice>();

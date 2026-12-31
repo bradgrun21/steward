@@ -44,6 +44,23 @@ export async function register() {
       setTimeout(() => void markets(), 12_000).unref();
     }
 
+    let rentStarted = false;
+    const scanRent = async () => {
+      try {
+        const { getDb } = await import("@/db");
+        const { runRentScan } = await import("@/lib/rent-store");
+        const stats = await runRentScan(await getDb(), !rentStarted);
+        if (stats) {
+          rentStarted = true;
+          console.info("Private rank and rent scan", JSON.stringify(stats));
+        }
+      } catch {
+        console.error("Private rank and rent scan failed. Retrying on the next check.");
+      }
+    };
+    setTimeout(() => void scanRent(), 24_000).unref();
+    every(30, scanRent);
+
     const scan = async () => {
       try {
         const { getDb } = await import("@/db");

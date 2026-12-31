@@ -167,7 +167,10 @@ export function MarketDesk({ initialCity, data, today, employers, leads, capacit
   const comparisons = all.map(c => ({ area: c, top: trade < 0 ? c.rows.find(r => r.sample) : c.rows.find(r => r.index === trade && r.sample) }));
   if (trade >= 0) comparisons.sort((a,b) => (b.top?.sample?.score ?? -1) - (a.top?.sample?.score ?? -1));
   return <div className="od rg-market">
-    <Link href="/organization" className="rg-back">← Grun Leads</Link>
+    <div className="rg-caption">
+      <Link href="/organization" className="rg-back">← Grun Leads</Link>
+      <Link href={"/organization/rank-rent?city=" + encodeURIComponent(city)} prefetch={false}>Rank &amp; Rent →</Link>
+    </div>
     <header className="od-title">
       <div><h1>Market intelligence</h1>
         <p>{all.length} cities · {trades.length} trades {end && "· Latest data through " + month(end)}</p></div>

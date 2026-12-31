@@ -782,6 +782,13 @@ export function OrganizationDesk({
           <Icon name="down" className="size-4 -rotate-90" />
         </Link>
       )}
+      {view === "leads" && (
+        <Link className="od-operations" href="/organization/rank-rent" prefetch={false}>
+          <Icon name="buildings" /> Rank &amp; Rent
+          <span>Find opportunities across 200 services</span>
+          <Icon name="down" className="size-4 -rotate-90" />
+        </Link>
+      )}
       {problem && <p role="alert">Some records could not be loaded. Check the private data source before editing.</p>}
       {notice && (
         <p role="status" className="od-notice">
