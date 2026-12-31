@@ -12,6 +12,7 @@ import { Outreach } from "./outreach";
 import { angles, assess, callStatus } from "@/lib/owner-fit";
 import { FitDetails, FitFields, ScoreStrip } from "./fit";
 import { GoogleLinks } from "./google-links";
+import { RankFields, RankStrip, rankOrders, rankPriority } from "./google-rank";
 import { leadGoogleLinks } from "@/lib/owner-google";
 import { priority } from "@/lib/owner-priority";
 import { saveOwner, importOwnerLeads } from "./actions";
@@ -298,6 +299,7 @@ function LeadDetails({
       <Editor mode="track" revision={l.revision} id={l.id} done={done}>
         <h3>Private progress</h3>
         <FitFields lead={l} />
+        <RankFields lead={l} />
         <div className="od-pair">
           <label>
             Stage
@@ -365,6 +367,7 @@ function AddLead({ done }: { done: (id: string) => void }) {
       <p className="od-sub">Add at least one way to reach them.</p>
       <PersonFields />
       <FitFields />
+      <RankFields />
       <label>
         Contact link
         <input name="portal" type="url" maxLength={2048} placeholder="https://" />
@@ -596,7 +599,9 @@ export function OrganizationDesk({
   };
   const assessments = useMemo(() => new Map(leads.map(l => [l.id, assess(l)])), [leads]);
   const fit = (l: Lead) => assessments.get(l.id)!;
-  const byFit = (l: Lead) => fit(l).scores[order as keyof ReturnType<typeof assess>["scores"]]?.score ?? 0;
+  const byRank = rankOrders.includes(order);
+  const byMetric = (l: Lead) => byRank ? rankPriority(l, order)
+    : fit(l).scores[order as keyof ReturnType<typeof assess>["scores"]]?.score ?? 0;
   const blocked = new Set(leads.filter(l => l.blocked).flatMap(leadNumbers));
   const allowed = (l: Lead) => !l.blocked && !leadNumbers(l).some(n => blocked.has(n));
   const status = (l: Lead) => callStatus(l, today, !allowed(l));
@@ -656,7 +661,7 @@ export function OrganizationDesk({
                 ? b.checked.localeCompare(a.checked)
                 : order === "Best fit"
                   ? fit(b).bestScore - fit(a).bestScore
-                  : byFit(b) - byFit(a)) || a.name.localeCompare(b.name),
+                  : byMetric(b) - byMetric(a)) || a.name.localeCompare(b.name),
         )
   ).filter(
     (l) =>
@@ -684,6 +689,8 @@ export function OrganizationDesk({
         l.phone,
         l.email,
         l.service,
+        l.rank?.keyword,
+        l.rank?.domain,
         l.kind,
         l.reason,
         l.notes,
@@ -862,6 +869,9 @@ export function OrganizationDesk({
                   <option>Priority</option>
                   <option>Best fit</option>
                   {angles.map(a => <option key={a} value={a}>{a} score</option>)}
+                  <optgroup label="Google · weakest first">
+                    {rankOrders.map(label => <option key={label}>{label}</option>)}
+                  </optgroup>
                   <option>Newest</option>
                   <option>Name</option>
                 </select>
@@ -901,7 +911,7 @@ export function OrganizationDesk({
                   ? dated.filter((l) => due(l, today)).length + " due by today"
                   : filtered.length +
                     (filtered.length === 1 ? " result" : " results") +
-                    (days.length ? " · Research from " + formatDate(days.at(-1)) : "")}
+                    (byRank ? " · Weakest rankings first" : days.length ? " · Research from " + formatDate(days.at(-1)) : "")}
             </span>
             {(onlyScan || q || (!clients && (stage || city || kind || service || angle || contactFilter))) && (
               <button onClick={clear}>Clear filters</button>
@@ -952,6 +962,7 @@ export function OrganizationDesk({
                         {decisionFor(l)?.email && " · Direct email"}
                       </span>}
                       <ScoreStrip fit={fit(l)} hold={status(l)} />
+                      <RankStrip rank={l.rank} />
                       {list === "calls" || list === "picks" ? (
                         <span>
                           {decisionFor(l)?.direct && !l.researched ? "Direct " + decisionFor(l)?.direct : l.phone} · {l.researched?.contact || decisionFor(l)?.role || l.person || l.contact || "Business line"}

@@ -5,6 +5,7 @@ import { formatDate, formatDateTime } from "@/lib/dates";
 import { assess, batchPitch } from "@/lib/owner-fit";
 import { leadGoogleLinks } from "@/lib/owner-google";
 import { GoogleLinks } from "./google-links";
+import { RankDetails } from "./google-rank";
 import { decisionFor, finalStage, outcomes, type Lead, type Review } from "@/lib/owner-model";
 import type { Candidate } from "@/lib/owner-research";
 import type { OutreachInput, OutreachResult } from "@/lib/owner-outreach";
@@ -373,7 +374,8 @@ export function Outreach({ l, city, restricted }: { l: Lead; city: string; restr
     <section>
       <div className="gl-public">
         <GoogleLinks name={l.name} links={google} />
-        <p className="od-sub">Check reviews, photos, website and service area. Match the location or phone before relying on a listing.</p>
+        <p className="od-sub">Check the business name, location and phone before relying on a listing.</p>
+        <RankDetails rank={l.rank} />
       </div>
       <fieldset className="gl-flow" disabled={busy}>
         {l.blocked ? (

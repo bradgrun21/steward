@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, isNull, ne, notLike, sql } from "drizzle-o
 import { schema, type DB } from "@/db";
 import type { Session } from "./auth";
 import { ownerScope } from "./owner-scope";
+import { projectRank, rankSnapshot, type RankSnapshot } from "./owner-rank";
 import { ACTIVE_STATUSES } from "./constants";
 import {
   blank,
@@ -45,10 +46,16 @@ export function assembleBook(rows: Pick<typeof records.$inferSelect, "content" |
   const cards = new Map<string, Lead>(feed.cards.map((o) => [o.id, { ...o, ...initial, revision: 0 }]));
   const profiles = new Map<string, { details: typeof blank; revision: number }>();
   const research = new Map<string, Lookup>();
+  const ranks = new Map<string, RankSnapshot>();
   let problem = feed.problem;
   let discovery: DailyScan | null = null;
   for (const r of rows) {
-    if (r.key === scanKey) {
+    if (r.key === "rank-queue:daily") continue;
+    if (r.key.startsWith("rank:")) {
+      const parsed = rankSnapshot.safeParse(r.content);
+      if (parsed.success && r.key === "rank:" + parsed.data.id) ranks.set(parsed.data.id, parsed.data);
+      else problem = true;
+    } else if (r.key === scanKey) {
       const result = dailyScan.safeParse(r.content);
       if (result.success) discovery = result.data;
       else problem = true;
@@ -85,6 +92,8 @@ export function assembleBook(rows: Pick<typeof records.$inferSelect, "content" |
   const calls = readFeed(process.env.STEWARD_OWNER_CALLS);
   const matches = matchCalls([...cards.values()], calls.cards);
   for (const l of cards.values()) {
+    const rank = projectRank(l, ranks.get(l.id));
+    if (rank) l.rank = rank;
     const found = research.get(l.id);
     if (found?.name === l.name && found.cities.some(c => l.cities.includes(c))) l.lookup = found;
     const d = decisionFor(l);

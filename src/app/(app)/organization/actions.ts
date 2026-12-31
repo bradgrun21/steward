@@ -35,6 +35,8 @@ export async function saveOwner(form: FormData): Promise<{ error?: string; id?: 
     reviews: raw.reviews ? Number(raw.reviews) : undefined,
   }) : null;
   if (findings && !findings.success) return { error: "Check the scoring details." };
+  const rankSettings = tracking.pick({ rankKeyword: true, rankDomain: true }).safeParse(raw);
+  if (!rankSettings.success) return { error: "Use a short Google search term and a business website such as example.com. Leave either blank for automatic matching." };
   const revision = Number(raw.revision);
   let key: string, content: unknown;
   if (raw.mode === "add") {
@@ -53,7 +55,7 @@ export async function saveOwner(form: FormData): Promise<{ error?: string; id?: 
     });
     if (!card.success || revision !== 0)
       return { error: "Enter a name, city, service, reason and a valid email, phone or HTTPS contact link." };
-    content = { card: card.data, progress: initial };
+    content = { card: card.data, progress: { ...initial, ...rankSettings.data } };
     key = "lead:" + id;
   } else if (raw.mode === "track") {
     const progress = tracking.safeParse({ stage: raw.stage, next: raw.next, notes: raw.notes, clientId: raw.clientId });
@@ -68,6 +70,7 @@ export async function saveOwner(form: FormData): Promise<{ error?: string; id?: 
       progress: tracking.parse({
         ...card,
         ...progress.data,
+        ...rankSettings.data,
         ...(findings?.data && JSON.stringify(facts(card)) !== JSON.stringify(findings.data) && { findings: findings.data }),
         ...(card.blocked && { next: "" }),
         ...(["Won", "Pass"].includes(progress.data.stage) && { review: undefined }),

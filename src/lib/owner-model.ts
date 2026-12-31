@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { rankDomain, rankKeyword, type LeadRank } from "./owner-rank";
 
 export const cities = ["McAllen", "Edinburg", "Mission", "Palmview", "Pharr", "Weslaco"] as const;
 // Keep the automatic permit and bid scans in the original service area.
@@ -154,6 +155,8 @@ export const tracking = z.object({
   clientId: z.uuid().or(z.literal("")),
   researched: businessContact.optional(),
   findings: marketFacts.optional(),
+  rankKeyword: rankKeyword.optional(),
+  rankDomain: rankDomain.optional(),
   blocked: z.boolean().optional(),
   review: review.optional(),
   history: z.array(touch).max(100).optional(),
@@ -170,7 +173,7 @@ export const profile = z.object({
 export type Opportunity = z.output<typeof opportunity>;
 export type Profile = z.output<typeof profile>;
 export type Tracking = z.output<typeof tracking>;
-export type Lead = Opportunity & Tracking & { revision: number; lookup?: Lookup };
+export type Lead = Opportunity & Tracking & { revision: number; lookup?: Lookup; rank?: LeadRank };
 export function decisionFor(l: Lead) {
   return l.lookup?.result ?? l.decision;
 }

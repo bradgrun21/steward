@@ -323,6 +323,58 @@
   padding-bottom: .8rem;
   border-bottom: 1px solid var(--border);
 }
+.gl-rank-strip,
+.gl-rank-values,
+.gl-rank-heading,
+.gl-rank-details dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .14rem .8rem;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+.gl-rank-strip {
+  font-size: .84rem;
+}
+.gl-rank-strip b,
+.gl-rank-heading b,
+.gl-rank-details dd {
+  color: var(--ink);
+  font-weight: 650;
+}
+.gl-rank-details {
+  margin-top: .7rem;
+  padding: .7rem .85rem;
+  background: #f4f8f6;
+  border-radius: .75rem;
+  color: var(--muted);
+  font-size: .86rem;
+}
+.gl-rank-heading,
+.gl-rank-details dl > div {
+  justify-content: space-between;
+}
+.gl-rank-heading b {
+  font-size: .96rem;
+}
+.gl-rank-details dl {
+  margin: .38rem 0 0;
+}
+.gl-rank-details dl > div {
+  border-top: 1px solid var(--border);
+  padding-block: .22rem;
+}
+.gl-rank-details small {
+  display: block;
+  color: var(--muted);
+  font-weight: 450;
+}
+.gl-rank-details a {
+  display: inline-flex;
+  align-items: center;
+  gap: .2rem;
+  min-height: 2.75rem;
+}
 .od-tags b {
   background: #eff3f1;
   color: #435d53;

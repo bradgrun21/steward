@@ -48,6 +48,23 @@ export async function register() {
     };
     setTimeout(() => void contacts(), 30000).unref();
     every(3, contacts);
+
+    let ranksStarted = false;
+    const ranks = async () => {
+      try {
+        const { getDb } = await import("@/db");
+        const { syncOwnerRanks } = await import("@/lib/owner-rank-job");
+        const stats = await syncOwnerRanks(await getDb());
+        if (stats && (!ranksStarted || stats.imported)) {
+          console.info("Private Google rankings", JSON.stringify(stats));
+          ranksStarted = true;
+        }
+      } catch {
+        console.error("Private Google rankings could not sync.");
+      }
+    };
+    setTimeout(() => void ranks(), 20000).unref();
+    every(10, ranks);
   }
 
   every(SYNC_EVERY_MINUTES, () => runJob("thermostats", syncAll));
