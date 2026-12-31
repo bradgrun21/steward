@@ -11,6 +11,8 @@ import type { Account } from "@/lib/owner-store";
 import { Outreach } from "./outreach";
 import { angles, assess, callStatus } from "@/lib/owner-fit";
 import { FitDetails, FitFields, ScoreStrip } from "./fit";
+import { GoogleLinks } from "./google-links";
+import { leadGoogleLinks } from "@/lib/owner-google";
 import { priority } from "@/lib/owner-priority";
 import { saveOwner, importOwnerLeads } from "./actions";
 
@@ -245,12 +247,14 @@ function PersonFields({ contact = "", email = "", phone = "" }: { contact?: stri
 }
 function LeadDetails({
   l,
+  city,
   accounts,
   today,
   done,
   restricted,
 }: {
   l: Lead;
+  city: string;
   accounts: Account[];
   today: string;
   done: () => void;
@@ -259,7 +263,7 @@ function LeadDetails({
   const rank = priority(l, today);
   return (
     <>
-      <Outreach l={l} restricted={restricted} />
+      <Outreach l={l} city={city} restricted={restricted} />
       <section>
         <When lead={l} today={today} />
         <h3>
@@ -930,7 +934,7 @@ export function OrganizationDesk({
                   </button>
                 ))
               : filtered.map((l) => (
-                  <button className="od-row" key={l.id} onClick={() => open("lead", l.id)}>
+                  <div className="od-row gl-lead" key={l.id}>
                     <span className="od-mark" data-kind={l.kind}>
                       <Icon name={icon[l.kind]} />
                     </span>
@@ -939,7 +943,9 @@ export function OrganizationDesk({
                         <span className="gl-score">Priority {score(l)}</span>{" "}
                         {l.kind === "Permit" ? "Permit prospect" : l.kind} · {l.service} · {l.cities.join(", ")}
                       </span>
-                      <strong>{l.name}</strong>
+                      <strong>
+                        <button type="button" className="gl-open" onClick={() => open("lead", l.id)}>{l.name}</button>
+                      </strong>
                       {allowed(l) && decisionFor(l) && <span className="gl-person">
                         {l.person || decisionFor(l)?.person || "Ask for " + decisionFor(l)?.role}
                         {decisionFor(l)?.direct && " · Direct phone"}
@@ -958,10 +964,11 @@ export function OrganizationDesk({
                           {l.review.state === "Review" ? l.review.channel + " for approval" : "Check delivery"}
                         </span>
                       )}
+                      <GoogleLinks name={l.name} links={leadGoogleLinks(l, city)} />
                     </span>
                     <When lead={l} today={today} />
                     <Icon name="down" className="size-4 -rotate-90" />
-                  </button>
+                  </div>
                 ))}
             {!(clients ? orgs : filtered).length && (
               <div className="od-empty">
@@ -997,7 +1004,7 @@ export function OrganizationDesk({
       )}
       {panel?.kind === "lead" && lead && (
         <PanelWindow key={lead.id} title={lead.name} tag={lead.kind} close={() => setPanel(null)}>
-          <LeadDetails l={lead} restricted={!allowed(lead)} today={today} accounts={accounts} done={done} />
+          <LeadDetails l={lead} city={city} restricted={!allowed(lead)} today={today} accounts={accounts} done={done} />
         </PanelWindow>
       )}
       {panel?.kind === "account" && account && (

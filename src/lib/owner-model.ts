@@ -8,7 +8,7 @@ export const leadCities = [
   "Rio Grande City", "Roma", "San Benito", "San Juan", "South Padre Island",
 ] as const;
 export const siteTypes = ["Unknown", "Single site", "Multiple sites", "Mobile"] as const;
-export const webTypes = ["Unchecked", "Website", "Needs work", "Booking only", "Social only", "No site found"] as const;
+export const webTypes = ["Unchecked", "Website", "Needs work", "Booking only", "Social only", "No site found", "Confirmed no site"] as const;
 export const tradeTypes = ["Unknown", "Not a trade", "Trade", "Commercial trade"] as const;
 export const marketFacts = z.object({
   site: z.enum(siteTypes),

@@ -281,6 +281,48 @@
 .od-row > svg {
   grid-column: 4;
 }
+.gl-lead {
+  position: relative;
+}
+.gl-open {
+  text-align: left;
+  color: inherit;
+}
+/* Keep the whole row tappable without nesting external links in a button. */
+.gl-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+}
+.gl-google {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1.1rem;
+}
+.gl-google a {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: .2rem;
+  min-height: 2.75rem;
+  font-size: .88rem;
+  font-weight: 620;
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: .2rem;
+}
+.gl-google a:hover {
+  text-decoration: none;
+}
+.gl-lead .gl-google {
+  margin-bottom: -.6rem;
+}
+.gl-public {
+  margin-top: -.55rem;
+  padding-bottom: .8rem;
+  border-bottom: 1px solid var(--border);
+}
 .od-tags b {
   background: #eff3f1;
   color: #435d53;

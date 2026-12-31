@@ -55,8 +55,13 @@ export function assess(l: Opportunity & { findings?: MarketFacts }) {
   if (!site && !buying && !trade && /cleaning|facilit|landscap|grounds|repairs/i.test(l.service))
     facility.push([22, "Possible facilities scope, confirm responsibility"]);
 
-  const webPoints = { "No site found": 56, "Social only": 52, "Needs work": 42, "Booking only": 28, Website: 5, Unchecked: 0 };
-  const digital: Evidence[] = [[webPoints[f.web], f.web === "Unchecked" ? "Website not checked" : f.web], route];
+  // A directory with no website link is a reason to check, not proof of a gap.
+  // Keep imported and inferred "No site found" records provisional until verified.
+  const verifyWebsite = f.web === "No site found";
+  const webPoints = { "No site found": 10, "Confirmed no site": 56, "Social only": 52, "Needs work": 42,
+    "Booking only": 28, Website: 5, Unchecked: 0 };
+  const webReason = verifyWebsite ? "No site found (unverified)" : f.web === "Unchecked" ? "Website not checked" : f.web;
+  const digital: Evidence[] = [[webPoints[f.web], webReason], route];
   if (trade || (site && !buying)) digital.push([10, "Local service or storefront"]);
   const vendor: Evidence[] = trade
     ? [f.trade === "Commercial trade" ? [54, "Advertises commercial work"] : [43, "Trade identified, verify commercial work"], route]
@@ -68,7 +73,9 @@ export function assess(l: Opportunity & { findings?: MarketFacts }) {
   const reputation: Evidence[] = [];
   if (f.rating) reputation.push([f.rating >= 4.9 ? 12 : f.rating >= 4.7 ? 9 : f.rating >= 4.5 ? 5 : 0, f.rating.toFixed(1) + " stars"]);
   if (f.reviews) reputation.push([f.reviews >= 150 ? 14 : f.reviews >= 75 ? 11 : f.reviews >= 30 ? 8 : f.reviews >= 10 ? 4 : 0, f.reviews + " reviews"]);
-  digital.push(...reputation);
+  if (verifyWebsite || f.web === "Unchecked" || f.web === "Website") {
+    digital.push([0, "Reviews add points only when a website need is identified"]);
+  } else digital.push(...reputation);
   if (trade) vendor.push(...reputation);
   const scores = { Facilities: tally(facility), "Website & leads": tally(digital), Vendor: tally(vendor) };
   const best = angles.reduce((a, b) => scores[b].score > scores[a].score ? b : a);
@@ -78,7 +85,13 @@ export function assess(l: Opportunity & { findings?: MarketFacts }) {
     : angle === "Research first" ? "Verify what they do, their location and the right decision maker."
     : buying ? "Who handles local service proposals, and what is the next step to qualify?"
     : "Who coordinates maintenance and follows up with contractors when something breaks?";
-  return { scores, angle, question, bestScore: scores[best].score };
+  return { scores, angle, question, verifyWebsite, bestScore: scores[best].score };
+}
+
+// An imported web pitch can be stale after a scoring change. Existing messages
+// already under review remain untouched.
+export function batchPitch(l: Lead) {
+  return l.callBatch && !l.findings && facts(l).web !== "No site found" ? l.draft : "";
 }
 
 export function callStatus(l: Lead, today: string, restricted: boolean) {

@@ -2,7 +2,9 @@
 
 import { useState, type FormEvent } from "react";
 import { formatDate, formatDateTime } from "@/lib/dates";
-import { assess } from "@/lib/owner-fit";
+import { assess, batchPitch } from "@/lib/owner-fit";
+import { leadGoogleLinks } from "@/lib/owner-google";
+import { GoogleLinks } from "./google-links";
 import { decisionFor, finalStage, outcomes, type Lead, type Review } from "@/lib/owner-model";
 import type { Candidate } from "@/lib/owner-research";
 import type { OutreachInput, OutreachResult } from "@/lib/owner-outreach";
@@ -218,7 +220,7 @@ function Compose({ l, channel, save, close }: { l: Lead; channel: Channel; save:
   const fit = assess(l);
   const guided = l.callBatch || l.findings || l.market;
   const body = guided && fit.angle !== "Research first"
-    ? (l.callBatch && l.draft && !l.findings ? l.draft : greeting + " This is Brad with Grun Solutions. " + fit.question)
+    ? (batchPitch(l) || greeting + " This is Brad with Grun Solutions. " + fit.question)
     : l.kind === "Prospect"
       ? greeting +
         " this is Brad with Grun Solutions. We can provide a quote for " +
@@ -341,7 +343,7 @@ function Pending({ d, save, edit }: { d: Review; save: Change; edit: () => void 
   );
 }
 
-export function Outreach({ l, restricted }: { l: Lead; restricted: boolean }) {
+export function Outreach({ l, city, restricted }: { l: Lead; city: string; restricted: boolean }) {
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<OutreachResult>({});
   const [mode, compose] = useState<Channel | null>(null);
@@ -363,11 +365,16 @@ export function Outreach({ l, restricted }: { l: Lead; restricted: boolean }) {
     }
   };
   const link = l.researched?.source;
+  const google = leadGoogleLinks(l, city);
   const d = decisionFor(l);
   const lines = linesFor(l);
   const [line, setLine] = useState<Line>(lines[0]?.[0] ?? "saved");
   return (
     <section>
+      <div className="gl-public">
+        <GoogleLinks name={l.name} links={google} />
+        <p className="od-sub">Check reviews, photos, website and service area. Match the location or phone before relying on a listing.</p>
+      </div>
       <fieldset className="gl-flow" disabled={busy}>
         {l.blocked ? (
           <>
@@ -415,9 +422,9 @@ export function Outreach({ l, restricted }: { l: Lead; restricted: boolean }) {
                       {sameLine(number, d?.direct) ? "Direct" : sameLine(number, d?.office) ? "Office" : "Call"} {number}
                     </a>
                   ))}
-                  {l.portal && (
+                  {l.portal && !google.portalIsMapsSearch && (
                     <a className="od-btn" target="_blank" rel="noreferrer" href={l.portal}>
-                      {l.kind === "Permit" ? "Find on Maps" : l.market ? "Open business link" : "Open website"}
+                      {l.market || l.kind === "Permit" ? "Open business link" : "Open website"}
                     </a>
                   )}
                   {!l.review && !mode && l.email && (

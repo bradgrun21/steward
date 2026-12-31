@@ -1,4 +1,4 @@
-import { assess, facts } from "./owner-fit";
+import { assess, batchPitch, facts } from "./owner-fit";
 import { decisionFor, type Lead } from "./owner-model";
 
 export const scripts = ["Contractor", "Facilities", "Website & leads", "Vendor intake"] as const;
@@ -36,8 +36,9 @@ export function callScript(l: Lead, kind = scriptFor(l)): [string, string][] {
     ["If calls are permitted", intro + " I’m checking on " + l.service.toLowerCase() + " in " + l.cities[0] + ". What’s the approved way to submit our qualifications, and is there a deadline?"],
   ];
   const web = kind === "Website & leads";
-  const question = kind === scriptFor(l) && l.callBatch && l.draft && !l.findings
-    ? l.draft.replace(/^(?:hi|hey|hello)[^?]*?Grun Solutions[.,!]?\s*/i, "")
+  const pitch = kind === scriptFor(l) && batchPitch(l);
+  const question = pitch
+    ? pitch.replace(/^(?:hi|hey|hello)[^?]*?Grun Solutions[.,!]?\s*/i, "")
     : web ? "Where do you want new customers to go online to book or ask for a quote?"
     : l.kind === "Permit" ? "Are you open at this location yet? Who’s coordinating the opening clean and regular floor care?"
     : "When something breaks, who schedules the repair and makes sure the contractor finishes the job?";

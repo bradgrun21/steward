@@ -1,4 +1,4 @@
-import { angles, assess, callStatus, facts } from "@/lib/owner-fit";
+import { angles, assess, batchPitch, callStatus, facts } from "@/lib/owner-fit";
 import { siteTypes, webTypes, tradeTypes, type Lead } from "@/lib/owner-model";
 
 export function ScoreStrip({ fit, hold }: { fit: ReturnType<typeof assess>; hold: string }) {
@@ -14,6 +14,7 @@ export function ScoreStrip({ fit, hold }: { fit: ReturnType<typeof assess>; hold
           </span>
         ))}
       </span>
+      {fit.verifyWebsite && <span className="gl-pending">Website unverified</span>}
     </span>
   );
 }
@@ -25,7 +26,10 @@ export function FitDetails({ lead, today, restricted }: { lead: Lead; today: str
   return (
     <div className="gl-brief">
       <ScoreStrip fit={fit} hold={status} />
-      {!status && <p>{lead.callBatch && !lead.findings && lead.draft ? lead.draft : fit.question}</p>}
+      {!status && <p>{batchPitch(lead) || fit.question}</p>}
+      {fit.verifyWebsite && <p className="od-sub">
+        A missing link in a listing doesn’t confirm there’s no site. Check Google, then update Website under Private progress.
+      </p>}
       <small>{[f.site, f.web, f.trade, f.rating && f.rating.toFixed(1) + " ★", f.reviews != null && f.reviews + " reviews"]
         .filter(Boolean).join(" · ")}</small>
       <details className="gl-fold">
@@ -58,7 +62,9 @@ export function FitFields({ lead }: { lead?: Lead }) {
           </label>
           <label>Website
             <select name="web" defaultValue={f?.web}>
-              {webTypes.map((s) => <option key={s}>{s}</option>)}
+              {webTypes.map((s) => <option key={s} value={s}>
+                {s === "No site found" ? "No site found (unverified)" : s}
+              </option>)}
             </select>
           </label>
         </div>

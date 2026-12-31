@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assess, callStatus, facts } from "./owner-fit";
+import { assess, batchPitch, callStatus, facts } from "./owner-fit";
+import { callScript } from "./owner-script";
 import { initial, opportunity, readFeed, tracking, type Lead, type MarketFacts } from "./owner-model";
 
 const day = "2026-12-30";
@@ -27,11 +28,38 @@ test("old cards, manual leads, opportunities and public scans get comparable fit
   const permit = { ...lead, kind: "Permit" as const, phone: "", portal: "https://www.google.com/maps/" };
   assert.equal(facts(permit).web, "Unchecked");
   assert.equal(assess({ ...lead, name: "Demo HVAC" }).angle, "Vendor");
-  assert.equal(assess({ ...lead, name: "Example clinic", reason: "No standalone website found" }).angle, "Website & leads");
+  const inferred = assess({ ...lead, name: "Example clinic", reason: "No standalone website found" });
+  assert.equal(inferred.verifyWebsite, true);
+  assert.notEqual(inferred.angle, "Website & leads");
   assert.equal(assess({ ...lead, service: "Unknown" }).angle, "Research first");
   const chain = assess({ ...lead, segment: "Clinic", name: "Example Dental", reason: "3 locations" });
   assert.equal(chain.angle, "Facilities");
   assert.ok(chain.scores.Facilities.score > assess({ ...lead, segment: "Clinic", name: "Example Dental" }).scores.Facilities.score);
+});
+
+test("a missing directory link is provisional, even for a popular clinic", () => {
+  const site: MarketFacts = { site: "Single site", trade: "Not a trade", web: "No site found", rating: 5, reviews: 250 };
+  const clinic: Lead = { ...lead, name: "Sample Dental", segment: "Clinic", service: "Dental clinic", market: site,
+    callBatch: day, draft: "Old website pitch" };
+  const result = assess(clinic);
+  assert.equal(result.scores["Website & leads"].score, 28);
+  assert.equal(result.scores.Facilities.score, 83);
+  assert.equal(result.angle, "Facilities");
+  assert.equal(result.verifyWebsite, true);
+  assert.equal(batchPitch(clinic), "");
+  assert.doesNotMatch(callScript(clinic).flat().join(" "), /Old website pitch/);
+  for (const web of ["Website", "Unchecked"] as const) {
+    const updated = assess({ ...clinic, findings: { ...site, web } });
+    assert.ok(updated.scores["Website & leads"].score < 28);
+    assert.equal(updated.verifyWebsite, false);
+  }
+  const confirmed = assess({ ...clinic, ...tracking.parse({ ...initial, findings: { ...site, web: "Confirmed no site" } }) });
+  assert.equal(confirmed.scores["Website & leads"].score, 100);
+  assert.equal(confirmed.angle, "Website & leads");
+  assert.equal(confirmed.verifyWebsite, false);
+  assert.deepEqual(result.scores.Facilities, confirmed.scores.Facilities);
+  assert.deepEqual(result.scores.Vendor, confirmed.scores.Vendor);
+  assert.equal(clinic.market?.web, "No site found");
 });
 
 test("fit is independent of timing and reacts to verified changes without losing research", () => {
