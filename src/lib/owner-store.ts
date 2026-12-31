@@ -9,9 +9,13 @@ import {
   profile,
   readFeed,
   savedLead,
+  decisionFor,
+  lookup,
+  opportunity,
   dailyScan,
   scanKey,
   type Lead,
+  type Lookup,
   type DailyScan,
   type Opportunity,
 } from "./owner-model";
@@ -40,12 +44,17 @@ export function assembleBook(rows: Pick<typeof records.$inferSelect, "content" |
   const feed = readFeed(process.env.STEWARD_OWNER_FEED);
   const cards = new Map<string, Lead>(feed.cards.map((o) => [o.id, { ...o, ...initial, revision: 0 }]));
   const profiles = new Map<string, { details: typeof blank; revision: number }>();
+  const research = new Map<string, Lookup>();
   let problem = feed.problem;
   let discovery: DailyScan | null = null;
   for (const r of rows) {
     if (r.key === scanKey) {
       const result = dailyScan.safeParse(r.content);
       if (result.success) discovery = result.data;
+      else problem = true;
+    } else if (r.key.startsWith("contact:")) {
+      const parsed = lookup.safeParse(r.content);
+      if (parsed.success) research.set(r.key.slice(8), parsed.data);
       else problem = true;
     } else if (r.key.startsWith("client:")) {
       const p = profile.safeParse(r.content);
@@ -75,7 +84,33 @@ export function assembleBook(rows: Pick<typeof records.$inferSelect, "content" |
   }
   const calls = readFeed(process.env.STEWARD_OWNER_CALLS);
   const matches = matchCalls([...cards.values()], calls.cards);
+  for (const l of cards.values()) {
+    const found = research.get(l.id);
+    if (found?.name === l.name && found.cities.some(c => l.cities.includes(c))) l.lookup = found;
+    const d = decisionFor(l);
+    if (!d || l.researched || l.blocked || (l.person && d.person && l.person !== d.person)) continue;
+    // Only fill gaps. Preserve designated procurement channels, manually edited
+    // recipients, and the original card when saving progress or logging a call.
+    if (l.kind === "Bid" || l.kind === "Subcontract" || l.kind === "Vendor intake") continue;
+    const phone = l.phone || d.direct || d.office;
+    const email = l.email || d.email || d.officeEmail;
+    if (l.review && l.review.to !== (l.review.channel === "Email" ? email : phone)) continue;
+    originals.set(l, opportunity.parse(l));
+    l.phone = phone;
+    l.email = email;
+    if (d.person && !l.person) {
+      l.person = d.person;
+      l.contact = d.role;
+    }
+  }
   return { leads: [...cards.values()], profiles, problem: problem || calls.problem, discovery, ...matches };
+}
+
+// Server-side projection only. Never copy an automatic suggestion into a
+// permanent lead on an unrelated progress edit.
+const originals = new WeakMap<Lead, Opportunity>();
+export function savedCard(lead: Lead) {
+  return originals.get(lead) ?? opportunity.parse(lead);
 }
 
 // Never replace an existing record, an owner's contact corrections or a block.

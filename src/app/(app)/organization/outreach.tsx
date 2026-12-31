@@ -3,10 +3,11 @@
 import { useState, type FormEvent } from "react";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { assess } from "@/lib/owner-fit";
-import { finalStage, outcomes, type Lead, type Review } from "@/lib/owner-model";
+import { decisionFor, finalStage, outcomes, type Lead, type Review } from "@/lib/owner-model";
 import type { Candidate } from "@/lib/owner-research";
 import type { OutreachInput, OutreachResult } from "@/lib/owner-outreach";
 import { searchContacts } from "./research";
+import { ContactBrief, ScriptGuide } from "./decision";
 import { updateLead } from "./actions";
 
 type Change = (input: OutreachInput) => Promise<boolean>;
@@ -21,9 +22,10 @@ function ContactEditor({ l, save }: { l: Lead; save: Change }) {
     person: l.person || "",
     phone: l.phone,
     email: l.email,
-    source: l.researched?.source ?? (l.verifiedOn ? (l.sources[0]?.href ?? "") : ""),
+    source: l.researched?.source ?? (l.verifiedOn ? (l.sources[0]?.href ?? "") : decisionFor(l)?.sources[0] ?? ""),
     verifiedOn: l.verifiedOn || "",
   });
+  const d = decisionFor(l);
   const [checked, check] = useState(false);
   async function research() {
     setBusy(true);
@@ -49,13 +51,22 @@ function ContactEditor({ l, save }: { l: Lead; save: Change }) {
     };
   }
   return (
-    <details className="gl-fold" open={!l.email && !l.phone}>
+    <details className="gl-fold" open={!l.email && !l.phone && !d}>
       <summary>Research or edit contact</summary>
       <div className="gl-flow">
         <p className="od-sub">
           Only the business name and cities go to Anthropic for up to two web searches. Verify the location and source
           before saving.
         </p>
+        {d && (d.direct || d.email || d.office || d.officeEmail) && (
+          <button type="button" className="od-btn" onClick={() => {
+            setDetails({
+              contact: d.role, person: d.person, source: d.sources[0] || "", verifiedOn: "",
+              phone: d.direct || d.office, email: d.email || d.officeEmail,
+            });
+            check(false);
+          }}>Load researched contact into form</button>
+        )}
         <div className="od-line">
           <button className="od-btn" type="button" disabled={busy} onClick={research}>
             {busy ? "Searching…" : "Find contacts"}
@@ -141,7 +152,24 @@ function ContactEditor({ l, save }: { l: Lead; save: Change }) {
   );
 }
 
-function LogCall({ l, save }: { l: Lead; save: Change }) {
+type Line = "saved" | "direct" | "office";
+
+const sameLine = (a: string, b?: string) => !!b && a.replace(/\D/g, "").slice(-10) === b.replace(/\D/g, "").slice(-10);
+
+function linesFor(l: Lead) {
+  const d = decisionFor(l);
+  const lines = new Map<Line, string>();
+  const digits = (value: string) => value.replace(/\D/g, "").slice(-10);
+  if (l.phone) lines.set("saved", l.phone);
+  for (const key of ["direct", "office"] as const) {
+    const n = d?.[key];
+    if (n && ![...lines.values()].some(v => digits(n) === digits(v))) lines.set(key, n);
+  }
+  return [...lines].sort((a, b) => l.researched ? 0 : Number(sameLine(b[1], d?.direct)) - Number(sameLine(a[1], d?.direct)));
+}
+
+function LogCall({ l, save, line, setLine }: { l: Lead; save: Change; line: Line; setLine: (v: Line) => void }) {
+  const lines = linesFor(l);
   const [outcome, pick] = useState<(typeof outcomes)[number]>("Spoke");
   return (
     <details className="gl-fold">
@@ -151,9 +179,15 @@ function LogCall({ l, save }: { l: Lead; save: Change }) {
         onSubmit={(e: FormEvent<HTMLFormElement>) => {
           e.preventDefault();
           const next = String(new FormData(e.currentTarget).get("next") || "");
-          void save({ mode: "call", outcome, next });
+          void save({ mode: "call", outcome, next, line });
         }}
       >
+        {lines.length > 1 && <label className="od-field">
+          Number called
+          <select value={line} onChange={e => setLine(e.target.value as Line)}>
+            {lines.map(([key, number]) => <option key={key} value={key}>{number}</option>)}
+          </select>
+        </label>}
         <div className="od-pair">
           <label className="od-field">
             Outcome
@@ -180,7 +214,7 @@ function LogCall({ l, save }: { l: Lead; save: Change }) {
 function Compose({ l, channel, save, close }: { l: Lead; channel: Channel; save: Change; close: () => void }) {
   const email = channel === "Email";
   const initial = l.review?.channel === channel ? l.review : undefined;
-  const greeting = l.person ? "Hi " + l.person.split(" ")[0] + "," : "Hello,";
+  const greeting = l.person ? "Hi " + (/^Dr\. /i.test(l.person) ? l.person : l.person.split(" ")[0]) + "," : "Hello,";
   const fit = assess(l);
   const guided = l.callBatch || l.findings || l.market;
   const body = guided && fit.angle !== "Research first"
@@ -329,6 +363,9 @@ export function Outreach({ l, restricted }: { l: Lead; restricted: boolean }) {
     }
   };
   const link = l.researched?.source;
+  const d = decisionFor(l);
+  const lines = linesFor(l);
+  const [line, setLine] = useState<Line>(lines[0]?.[0] ?? "saved");
   return (
     <section>
       <fieldset className="gl-flow" disabled={busy}>
@@ -344,12 +381,20 @@ export function Outreach({ l, restricted }: { l: Lead; restricted: boolean }) {
           </>
         ) : (
           <>
-            <h3>{[l.person, l.contact].filter(Boolean).join(" · ") || "Business contact"}</h3>
-            <div className="od-line">
-              {l.phone && <span>{l.phone}</span>}
-              {l.email && <span>{l.email}</span>}
-            </div>
-            {l.verifiedOn && (
+            {!restricted && <ContactBrief lead={l} />}
+            {(!d || l.researched || (l.person && l.person !== d.person)) && <>
+              <h3>{[l.person, l.contact].filter(Boolean).join(" · ") || "Business contact"}</h3>
+              <div className="od-line">
+                {l.phone && <span>{l.phone}</span>}
+                {l.email && <span>{l.email}</span>}
+              </div>
+            </>}
+            {d && !l.researched && ((l.phone && ![d.office, d.direct].includes(l.phone)) ||
+              (l.email && ![d.officeEmail, d.email].includes(l.email))) && <div className="od-line">
+              {l.phone && ![d.office, d.direct].includes(l.phone) && <span>On file · {l.phone}</span>}
+              {l.email && ![d.officeEmail, d.email].includes(l.email) && <span>On file · {l.email}</span>}
+            </div>}
+            {l.verifiedOn && (l.researched || !d) && (
               <p className="od-sub">
                 Contact checked {formatDate(l.verifiedOn)}{" "}
                 {link && (
@@ -364,11 +409,12 @@ export function Outreach({ l, restricted }: { l: Lead; restricted: boolean }) {
               <>
                 {l.draft && !l.callBatch && !l.findings && !restricted && !l.review && !mode && <p className="od-note gl-copy">{l.draft}</p>}
                 <div className="od-line">
-                  {l.phone && !restricted && (
-                    <a className="od-btn od-primary" href={"tel:" + l.phone.replace(/[^\d+]/g, "")}>
-                      Call {l.phone}
+                  {!restricted && lines.map(([key, number]) => (
+                    <a key={key} className={"od-btn" + (sameLine(number, d?.direct) || !d?.direct && key === "saved" ? " od-primary" : "")}
+                      onClick={() => setLine(key)} href={"tel:" + number.replace(/[^\d+]/g, "")}>
+                      {sameLine(number, d?.direct) ? "Direct" : sameLine(number, d?.office) ? "Office" : "Call"} {number}
                     </a>
-                  )}
+                  ))}
                   {l.portal && (
                     <a className="od-btn" target="_blank" rel="noreferrer" href={l.portal}>
                       {l.kind === "Permit" ? "Find on Maps" : l.market ? "Open business link" : "Open website"}
@@ -387,6 +433,7 @@ export function Outreach({ l, restricted }: { l: Lead; restricted: boolean }) {
                 </div>
               </>
             )}
+            {!hold && !mode && !restricted && !finalStage(l.stage) && <ScriptGuide lead={l} />}
             {l.review && (!mode || hold) && (
               <Pending
                 key={l.review.token}
@@ -412,7 +459,7 @@ export function Outreach({ l, restricted }: { l: Lead; restricted: boolean }) {
             )}
             {!hold && !mode && (
               <>
-                {!finalStage(l.stage) && <LogCall l={l} save={save} key={"log-" + l.revision} />}
+                {!finalStage(l.stage) && <LogCall l={l} line={line} setLine={setLine} save={save} key={"log-" + l.revision} />}
                 <ContactEditor key={"contact-" + l.revision} l={l} save={save} />
               </>
             )}

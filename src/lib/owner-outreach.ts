@@ -5,9 +5,11 @@ import type { Session } from "./auth";
 import { todayIn } from "./dates";
 import {
   businessContact,
+  decisionFor,
+  leadNumbers,
+  leadEmails,
   finalStage,
   messageCopy,
-  opportunity,
   outcomes,
   review,
   tracking,
@@ -16,7 +18,7 @@ import {
   type Touch,
   type Tracking,
 } from "./owner-model";
-import { ownerBook, saveRecord } from "./owner-store";
+import { ownerBook, savedCard, saveRecord } from "./owner-store";
 
 const emailFrom = () => process.env.EMAIL_FROM?.trim() || "";
 export type Delivery = "accepted" | "failed" | "uncertain";
@@ -52,7 +54,8 @@ async function deliver(copy: Review): Promise<Delivery> {
 
 const input = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("contact"), details: businessContact, checked: z.boolean() }),
-  z.object({ mode: z.literal("call"), outcome: z.enum(outcomes), next: z.iso.date().or(z.literal("")) }),
+  z.object({ mode: z.literal("call"), outcome: z.enum(outcomes), next: z.iso.date().or(z.literal("")),
+    line: z.enum(["saved", "direct", "office"]).optional() }),
   z.object({
     mode: z.literal("review"),
     channel: z.enum(["Email", "Text"]),
@@ -76,8 +79,8 @@ function isSuppressed(l: Lead, leads: Lead[], channel: "Email" | "Text") {
     (other) =>
       other.blocked &&
       (channel === "Email"
-        ? !!other.email && [l.email, ...l.cc].some((mail) => mail.toLowerCase() === other.email.toLowerCase())
-        : !!other.phone && normalized(other.phone) === normalized(l.phone)),
+        ? [l.email, ...l.cc].some(mail => leadEmails(other).includes(mail.toLowerCase()))
+        : leadNumbers(l).some(number => leadNumbers(other).includes(number))),
   );
 }
 
@@ -103,7 +106,7 @@ export async function changeLead(
   const draft = l.review;
   async function write(changes: Partial<Tracking>, rev = revision) {
     return saveRecord(db, session, "lead:" + id, rev, {
-      card: opportunity.parse(l),
+      card: savedCard(l),
       progress: tracking.parse({ ...l, ...changes }),
     });
   }
@@ -134,7 +137,8 @@ export async function changeLead(
   if (finalStage(l.stage)) return { error: "Reopen this lead first." };
   if (action.mode === "call") {
     const blocked = action.outcome === "Do not contact";
-    if (!blocked && (!l.phone || isSuppressed(l, leads, "Text")))
+    const number = action.line && action.line !== "saved" ? decisionFor(l)?.[action.line] : l.phone;
+    if (!blocked && (!number || isSuppressed(l, leads, "Text")))
       return { error: "Check this number and contact restrictions." };
     return commit(
       {
@@ -147,7 +151,7 @@ export async function changeLead(
               ? "Contacted"
               : l.stage,
         next: blocked ? "" : action.next,
-        history: logged(l, { at: now, action: action.outcome, to: l.phone || l.email }),
+        history: logged(l, { at: now, action: action.outcome, to: number || l.phone || l.email }),
       },
       blocked ? "Do not contact saved." : "Call logged.",
     );

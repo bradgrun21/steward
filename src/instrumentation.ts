@@ -35,6 +35,19 @@ export async function register() {
     };
     setTimeout(() => void scan(), 15000).unref();
     every(10, scan);
+
+    const contacts = async () => {
+      try {
+        const { getDb } = await import("@/db");
+        const { runContactResearch } = await import("@/lib/owner-enrichment");
+        const db = await getDb();
+        await runContactResearch(db);
+      } catch {
+        console.error("Private contact research could not run.");
+      }
+    };
+    setTimeout(() => void contacts(), 30000).unref();
+    every(3, contacts);
   }
 
   every(SYNC_EVERY_MINUTES, () => runJob("thermostats", syncAll));

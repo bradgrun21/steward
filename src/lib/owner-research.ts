@@ -1,8 +1,9 @@
 import type { TextBlock } from "@anthropic-ai/sdk/resources/messages";
 import { z } from "zod";
-import type { Opportunity } from "./owner-model";
+import type { Decision, Opportunity } from "./owner-model";
 
-export type Candidate = { person?: string; phone: string; email: string; contact: string; href: string; quote: string };
+export type Candidate = { person?: string; phone: string; email: string; contact: string; href: string; quote: string;
+  directPhone?: boolean; directEmail?: boolean; title?: string };
 
 // Project explicitly. The caller holds a full private record, including follow-up notes.
 export function researchInput({ name, cities }: Pick<Opportunity, "name" | "cities">) {
@@ -41,10 +42,10 @@ export function readCandidates(blocks: Pick<TextBlock, "text" | "citations">[]):
       .split("|")
       .map((value) => value.trim());
     pending = "";
-    if (fields.length !== 3 && fields.length !== 4) continue;
-    const [phone, email, role, name] = fields;
-    if ((!phone && !email) || (email && !mailbox.safeParse(email).success)) continue;
-    const key = phone.replace(/\D/g, "").replace(/^1/, "") + "|" + email.toLowerCase();
+    if (fields.length < 3 || fields.length > 5) continue;
+    const [phone, email, role, name, channel] = fields;
+    if (email && !mailbox.safeParse(email).success) continue;
+    const key = phone.replace(/\D/g, "").replace(/^1/, "") + "|" + email.toLowerCase() + "|" + (name || "");
     if (seen.has(key)) continue;
     for (const source of block.citations) {
       if (source.type !== "web_search_result_location" || !publicSource(source.url)) continue;
@@ -67,11 +68,66 @@ export function readCandidates(blocks: Pick<TextBlock, "text" | "citations">[]):
         quote.includes(name)
           ? name
           : "";
-      results.push({ ...(person && { person }), phone, email, contact, href: source.url, quote });
+      if (!phone && !email && !person) continue;
+      const local = email.split("@")[0].toLowerCase();
+      const direct = channel === "direct" && person;
+      const directPhone = direct && phone && /\bdirect(?: line| phone| tel)?\s*[:.-]?\s*$/i.test(quote.split(phone)[0]);
+      const directEmail = direct && email && person.toLowerCase().split(" ").some(s => s.length >= 3 && local.includes(s))
+        && !/^(info|admin|manager|office|sales|hello|contact|support|service|team|dispatch|bids|estimat\w*)[.\d_-]*$/i.test(local);
+      results.push({ ...(person && { person }), phone, email, contact, href: source.url, quote,
+        ...(source.title && { title: source.title.slice(0, 240) }),
+        ...(directPhone && { directPhone: true }), ...(directEmail && { directEmail: true }) });
       seen.add(key);
       if (results.length === 3) return results;
       break;
     }
   }
   return results;
+}
+
+const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  .replace(/['’]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+const rolePattern = /\b(owner|founder|principal|manager|director|president|administrator|operations|procurement|purchasing|partner|ceo|coo|superintendent)\b/i;
+
+// Match a single citation. A shared directory page may list multiple tenants.
+function street(s: string) {
+  return plain(s.replaceAll("#", " unit ")).replace(/\b(north|south|east|west)\b/g, x => x[0])
+    .replace(/\b(street|road|avenue|boulevard|drive|expressway|highway|suite|ste)\b/g, x =>
+      ({ street: "st", road: "rd", avenue: "ave", boulevard: "blvd", drive: "dr", expressway: "expy",
+        highway: "hwy", suite: "unit", ste: "unit" }[x] ?? x));
+}
+
+export function matchesSite(l: Opportunity, candidate: Candidate) {
+  const body = " " + plain((candidate.title ?? "") + " " + candidate.quote) + " ";
+  const business = plain(l.name.split("·")[0]).replace(/\b(llc|inc|corp|ltd)\b/g, "").trim();
+  if (!business || !body.includes(" " + business + " ") ||
+    !l.cities.some(c => body.includes(" " + plain(c) + " "))) return false;
+  if (l.kind !== "Permit") return true;
+  const address = street(l.reason.split(",")[0]);
+  return /^\d+ .+/.test(address) && (" " + street(candidate.quote) + " ").includes(" " + address + " ");
+}
+
+export function decide(l: Opportunity, blocks: Pick<TextBlock, "text" | "citations">[], checked: string): Decision {
+  const options = readCandidates(blocks).filter(c => matchesSite(l, c));
+  const named = options.find(c => c.person && rolePattern.test(c.contact));
+  const person = named?.person ?? "";
+  const role = named?.contact || (l.kind === "Bid" ? "Procurement" : "Owner or operations manager");
+  const same = options.filter(c => c.person === person && c.href === named?.href && c.contact === role);
+  const direct = same.find(c => c.directPhone)?.phone || "";
+  const email = same.find(c => c.directEmail)?.email || "";
+  const office = options.find(c => c.phone && !c.directPhone && (!c.person || c.person === person))?.phone || "";
+  const officeEmail = options.find(c => c.email && !c.person &&
+    /^(info|admin|manager|office|sales|hello|contact|support|service|team|dispatch|bids|estimating)@/i.test(c.email))?.email || "";
+  const target = person || "the " + role.toLowerCase();
+  const best = ["Bid", "Subcontract", "Vendor intake"].includes(l.kind)
+    ? "Follow the listed submission instructions first. Confirm the approved channel before approaching anyone."
+    : direct ? "Call " + person + " on the published direct line."
+    : email ? "Use the listed business email for " + person + " after confirming permission."
+    : office || l.phone ? "Call the business line and ask for " + target + ". Ask for the best callback time if unavailable."
+    : officeEmail || l.email ? "Ask the business inbox to route your inquiry to " + target + "."
+    : "Confirm the operator and location on the official business page, then ask for " + target + ".";
+  return { person, role, direct, email, office, officeEmail, checked, best,
+    note: options.length ? "Automatic match. Check the cited listing before using the contact."
+      : "No public match confirmed. Check the original listing before calling.",
+    sources: [...new Set(options.map(c => c.href))] };
 }

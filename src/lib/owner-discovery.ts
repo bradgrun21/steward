@@ -58,7 +58,7 @@ async function readSource(source: ScanSource, day: string): Promise<Opportunity[
   }
 }
 
-function activeOwner(db: Pick<DB, "select">) {
+export function activeOwner(db: Pick<DB, "select">) {
   return db
     .select({ ownerId: b.ownerId, orgId: b.orgId })
     .from(b)

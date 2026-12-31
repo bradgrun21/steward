@@ -6,7 +6,7 @@ import { openClient } from "@/app/actions/access";
 import { Icon, type IconName } from "@/components/icon";
 import { useBackLayer } from "@/components/workspace-back";
 import { formatDate, formatDateTime } from "@/lib/dates";
-import { leadCities as cities, stages, signals, due, finalStage, type Lead, type DailyScan, scanSources } from "@/lib/owner-model";
+import { decisionFor, leadNumbers, leadCities as cities, stages, signals, due, finalStage, type Lead, type DailyScan, scanSources } from "@/lib/owner-model";
 import type { Account } from "@/lib/owner-store";
 import { Outreach } from "./outreach";
 import { angles, assess, callStatus } from "@/lib/owner-fit";
@@ -40,7 +40,7 @@ const icon: Record<Lead["kind"], IconName> = {
   Prospect: "vendors",
 };
 const cleanNumber = (s: string) => s.replace(/[^\d+]/g, "");
-function LeadImport({ done }: { done: (count: number) => void }) {
+function LeadImport({ done }: { done: (count: number, research?: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -53,7 +53,7 @@ function LeadImport({ done }: { done: (count: number) => void }) {
       const result = await importOwnerLeads(new FormData(form));
       if (typeof result.added === "number") {
         form.reset();
-        done(result.added);
+        done(result.added, result.research);
       } else setError(result.error || "Unable to import.");
     } catch {
       setError("Check your connection and retry. Existing records are kept.");
@@ -64,13 +64,13 @@ function LeadImport({ done }: { done: (count: number) => void }) {
   return (
     <form className="od-upload" onSubmit={submit}>
       <label>
-        Choose a lead file
+        Choose a lead or contact file
         <input name="file" type="file" accept=".json,application/json" required />
       </label>
       <button className="od-btn od-primary" disabled={busy}>
         {busy ? "Importing…" : "Import leads"}
       </button>
-      <p className="od-sub">Private JSON import. Matching lead IDs are skipped. No messages are sent.</p>
+      <p className="od-sub">Lead files add new prospects. Contact files update research on matching leads. No messages are sent.</p>
       {error && <p role="alert">{error}</p>}
     </form>
   );
@@ -259,6 +259,7 @@ function LeadDetails({
   const rank = priority(l, today);
   return (
     <>
+      <Outreach l={l} restricted={restricted} />
       <section>
         <When lead={l} today={today} />
         <h3>
@@ -290,7 +291,6 @@ function LeadDetails({
           ))}
         </div>
       </section>
-      <Outreach l={l} restricted={restricted} />
       <Editor mode="track" revision={l.revision} id={l.id} done={done}>
         <h3>Private progress</h3>
         <FitFields lead={l} />
@@ -580,12 +580,21 @@ export function OrganizationDesk({
   const [showImport, toggleImport] = useState(startImport);
   const [order, sortBy] = useState(startPicks ? "Best fit" : "Priority");
   const [angle, chooseAngle] = useState("");
+  const [contactFilter, chooseContact] = useState("");
+  const contactMatch = (l: Lead) => {
+    const d = decisionFor(l);
+    if (contactFilter === "Named contact") return !!(l.person || d?.person);
+    if (contactFilter === "Direct phone") return !!d?.direct;
+    if (contactFilter === "Direct email") return !!d?.email;
+    if (contactFilter === "Name needed") return !(l.person || d?.person);
+    if (contactFilter === "Research pending") return !d;
+    return true;
+  };
   const assessments = useMemo(() => new Map(leads.map(l => [l.id, assess(l)])), [leads]);
   const fit = (l: Lead) => assessments.get(l.id)!;
   const byFit = (l: Lead) => fit(l).scores[order as keyof ReturnType<typeof assess>["scores"]]?.score ?? 0;
-  const numberKey = (n: string) => n.replace(/\D/g, "").slice(-10);
-  const blocked = new Set(leads.filter((l) => l.blocked && l.phone).map((l) => numberKey(l.phone)));
-  const allowed = (l: Lead) => !l.blocked && !blocked.has(numberKey(l.phone));
+  const blocked = new Set(leads.filter(l => l.blocked).flatMap(leadNumbers));
+  const allowed = (l: Lead) => !l.blocked && !leadNumbers(l).some(n => blocked.has(n));
   const status = (l: Lead) => callStatus(l, today, !allowed(l));
   const callable = (l: Lead) => !status(l);
   const pick = (l: Lead) => !!l.callBatch && callable(l);
@@ -611,6 +620,7 @@ export function OrganizationDesk({
     chooseService("");
     chooseKind("");
     chooseAngle("");
+    chooseContact("");
   };
   function switchView(v: View) {
     setView(v);
@@ -647,7 +657,7 @@ export function OrganizationDesk({
   ).filter(
     (l) =>
       (!onlyScan || discovery?.ids.includes(l.id)) &&
-      (!angle || fit(l).angle === angle) &&
+      contactMatch(l) && (!angle || fit(l).angle === angle) &&
       (list === "picks" ? pick(l) : list === "calls"
         ? callable(l)
         : list === "review"
@@ -664,6 +674,8 @@ export function OrganizationDesk({
         l.cities,
         l.contact,
         l.person,
+        decisionFor(l)?.person, decisionFor(l)?.role, decisionFor(l)?.direct, decisionFor(l)?.office,
+        decisionFor(l)?.email, decisionFor(l)?.officeEmail,
         l.segment,
         l.phone,
         l.email,
@@ -808,9 +820,10 @@ export function OrganizationDesk({
           </div>
           {showImport && (
             <LeadImport
-              done={(n) => {
+              done={(n, research) => {
                 clear();
                 toggleImport(false);
+                if (research) return notify(research);
                 notify(
                   n
                     ? n + " leads imported. Open Call list to work through your numbers."
@@ -819,7 +832,7 @@ export function OrganizationDesk({
               }}
             />
           )}
-          {list === "picks" && <p className="gl-hint">Researched businesses ready to call. Tap a name for the opening question, sources and call log.</p>}
+          {list === "picks" && <p className="gl-hint">Researched businesses ready to call. Tap a name for the contact, call script and sources.</p>}
           {list === "calls" && <p className="gl-hint">New calls and due follow-ups. Tap for a script and call log.</p>}
           {list === "review" && (
             <p className="gl-hint">Each message needs your approval. Open a draft to edit, discard or approve it.</p>
@@ -850,6 +863,8 @@ export function OrganizationDesk({
                 </select>
               )}
               <Filter label="All angles" value={angle} options={[...angles, "Research first"]} set={chooseAngle} />
+              <Filter label="All contacts" value={contactFilter}
+                options={["Named contact", "Direct phone", "Direct email", "Name needed", "Research pending"]} set={chooseContact} />
               <Filter label="All cities" value={city} options={cities} set={chooseCity} />
               {list === "all" && (
                 <>
@@ -884,7 +899,7 @@ export function OrganizationDesk({
                     (filtered.length === 1 ? " result" : " results") +
                     (days.length ? " · Research from " + formatDate(days.at(-1)) : "")}
             </span>
-            {(onlyScan || q || (!clients && (stage || city || kind || service || angle))) && (
+            {(onlyScan || q || (!clients && (stage || city || kind || service || angle || contactFilter))) && (
               <button onClick={clear}>Clear filters</button>
             )}
           </div>
@@ -925,10 +940,15 @@ export function OrganizationDesk({
                         {l.kind === "Permit" ? "Permit prospect" : l.kind} · {l.service} · {l.cities.join(", ")}
                       </span>
                       <strong>{l.name}</strong>
+                      {allowed(l) && decisionFor(l) && <span className="gl-person">
+                        {l.person || decisionFor(l)?.person || "Ask for " + decisionFor(l)?.role}
+                        {decisionFor(l)?.direct && " · Direct phone"}
+                        {decisionFor(l)?.email && " · Direct email"}
+                      </span>}
                       <ScoreStrip fit={fit(l)} hold={status(l)} />
                       {list === "calls" || list === "picks" ? (
                         <span>
-                          {l.phone} · {l.person || l.contact || "Business line"}
+                          {decisionFor(l)?.direct && !l.researched ? "Direct " + decisionFor(l)?.direct : l.phone} · {l.researched?.contact || decisionFor(l)?.role || l.person || l.contact || "Business line"}
                         </span>
                       ) : (
                         <span>{l.reason}</span>

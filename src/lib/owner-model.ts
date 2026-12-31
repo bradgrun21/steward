@@ -60,6 +60,32 @@ export const businessContact = z.object({
   source: link.or(z.literal("")),
   verifiedOn: date,
 });
+
+// Keep public research separate from a saved contact and the recipient of a draft.
+export const decision = z.object({
+  person: text(100).default(""),
+  role: text(140).min(1),
+  direct: phone.default(""),
+  email: email.default(""),
+  office: phone.default(""),
+  officeEmail: email.default(""),
+  best: text(500).min(1),
+  note: text(500).default(""),
+  checked: z.iso.date(),
+  sources: z.array(link).max(8),
+}).refine(d => !(d.direct || d.email) || !!d.person)
+  .refine(d => d.sources.length > 0 || !(d.person || d.direct || d.email || d.office || d.officeEmail));
+export type Decision = z.output<typeof decision>;
+
+export const lookup = z.object({
+  name: text(140).min(1),
+  cities: z.array(z.enum(leadCities)).min(1),
+  at: z.iso.datetime(),
+  attempt: z.number().int().min(0).max(3),
+  status: z.enum(["Searching", "Retrying", "Unavailable", "Checked"]),
+  result: decision.optional(),
+}).refine(item => (item.status === "Checked") === !!item.result);
+export type Lookup = z.output<typeof lookup>;
 export const opportunity = z
   .object({
     id: z.string().regex(/^[a-z0-9-]{1,72}$/),
@@ -67,6 +93,7 @@ export const opportunity = z
     cities: z.array(z.enum(leadCities)).min(1).max(leadCities.length),
     market: marketFacts.optional(),
     callBatch: z.iso.date().optional(),
+    decision: decision.optional(),
     service: text(60).min(1),
     kind: z.enum(signals),
     reason: text(380).min(1),
@@ -143,7 +170,18 @@ export const profile = z.object({
 export type Opportunity = z.output<typeof opportunity>;
 export type Profile = z.output<typeof profile>;
 export type Tracking = z.output<typeof tracking>;
-export type Lead = Opportunity & Tracking & { revision: number };
+export type Lead = Opportunity & Tracking & { revision: number; lookup?: Lookup };
+export function decisionFor(l: Lead) {
+  return l.lookup?.result ?? l.decision;
+}
+export function leadNumbers(l: Lead) {
+  const d = decisionFor(l);
+  return [l.phone, d?.direct, d?.office].filter((s): s is string => !!s).map(s => s.replace(/\D/g, "").slice(-10));
+}
+export function leadEmails(l: Lead) {
+  const d = decisionFor(l);
+  return [l.email, d?.email, d?.officeEmail].filter((s): s is string => !!s).map(s => s.toLowerCase());
+}
 export const initial: Tracking = { stage: "New", next: "", notes: "", clientId: "" };
 export const blank: Profile = { contact: "", email: "", phone: "", services: "", fee: "", renewal: "", notes: "" };
 export const scanSources = ["E-CON", "Four Pillars", "TABC", "Texas sales permits"] as const;

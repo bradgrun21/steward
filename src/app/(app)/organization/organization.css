@@ -763,3 +763,37 @@
 }
 .gl-brief .gl-fold > summary { padding-bottom: 0; }
 .od .gl-fold .gl-flow { margin-top: .55rem; }
+
+.gl-contact {
+  display: grid;
+  gap: .42rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.gl-contact dl { margin: .35rem 0; }
+.gl-contact dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .12rem .55rem;
+  padding: .24rem 0;
+  font-size: .91rem;
+}
+.gl-contact dd { margin: 0; font-weight: 560; }
+.gl-contact dt, .gl-contact small { color: var(--muted); }
+.gl-best {
+  padding: .7rem .85rem;
+  border-radius: .65rem;
+  background: #ecf7f1;
+  color: #204537;
+  font-size: .94rem;
+}
+.gl-best b { display: block; font-size: .84rem; color: var(--green); }
+.gl-script { border-bottom: 1px solid var(--border); }
+.gl-script summary { min-height: 2.8rem; }
+.gl-script[open] { padding-bottom: 1rem; }
+.gl-script select { width: 100%; padding: .65rem; border: 1px solid var(--border); border-radius: .65rem; }
+.gl-script .od-kicker { margin-bottom: .17rem; }
+.od-body .gl-person { font-size: .91rem; color: #165741; font-weight: 590; }
+.od-modal fieldset.gl-flow { padding: 0; margin: 0; border: 0; }
+.od .gl-contact h3 { margin: 0; }
+.gl-contact dt { flex: 0 0 7.2rem; }
+.gl-contact dd { min-width: 0; max-width: 100%; }

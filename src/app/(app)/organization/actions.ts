@@ -7,9 +7,10 @@ import { getSession } from "@/lib/auth";
 import { todayIn } from "@/lib/dates";
 import { facts } from "@/lib/owner-fit";
 import { opportunity, initial, profile, tracking, marketFacts } from "@/lib/owner-model";
+import { installDecisions } from "@/lib/owner-enrichment";
 import { changeLead, type OutreachInput, type OutreachResult } from "@/lib/owner-outreach";
 import { ownerScope } from "@/lib/owner-scope";
-import { ownerBook, saveRecord, importCards } from "@/lib/owner-store";
+import { ownerBook, savedCard, saveRecord, importCards } from "@/lib/owner-store";
 
 export async function saveOwner(form: FormData): Promise<{ error?: string; id?: string }> {
   const session = await getSession();
@@ -63,7 +64,7 @@ export async function saveOwner(form: FormData): Promise<{ error?: string; id?: 
     if (card.review && card.review.state !== "Review")
       return { error: "Check pending delivery before updating this lead." };
     content = {
-      card: opportunity.parse(card),
+      card: savedCard(card),
       progress: tracking.parse({
         ...card,
         ...progress.data,
@@ -99,13 +100,28 @@ export async function updateLead(id: string, revision: number, command: Outreach
   return result;
 }
 
-export async function importOwnerLeads(data: FormData): Promise<{ error?: string; added?: number }> {
+export async function importOwnerLeads(data: FormData): Promise<{ error?: string; added?: number; research?: string }> {
   const session = await getSession();
   if (!session || !(await ownerScope(session))) return { error: "Access unavailable." };
   const file = data.get("file");
   if (!(file instanceof File) || file.size > 1_000_000 || !file.name.toLowerCase().endsWith(".json"))
     return { error: "Select a lead JSON file smaller than 1 MB." };
-  const added = await importCards(await getDb(), session, await file.text());
+  const raw = await file.text();
+  if (raw.trimStart().startsWith("{")) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed.format === "grun-contacts-v1") {
+        const stats = await installDecisions(await getDb(), session, parsed.contacts);
+        if (!stats) return { error: "Check the contact research file and your access." };
+        revalidatePath("/organization");
+        return { added: 0, research: stats.matched + " of " + stats.total + " leads matched. " + stats.added +
+          " contact records updated. Existing edits, drafts and blocks were preserved." };
+      }
+    } catch {
+      return { error: "Unable to load the contact file. Check its format and try again." };
+    }
+  }
+  const added = await importCards(await getDb(), session, raw);
   if (added === null) return { error: "No leads imported. Check the file format and contact details." };
   revalidatePath("/organization");
   return { added };
