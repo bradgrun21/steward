@@ -142,9 +142,9 @@ function Import() {
   }
   return <details className="rr-method">
     <summary>Import private research</summary>
-    <p>Use a Rank &amp; Rent snapshot file. Newer observations update matching records. Your reviews stay private.</p>
+    <p>Select one snapshot or several keyword and web research lists together. Newer observations update matching records. Your reviews stay private.</p>
     <form className="rr-inline" onSubmit={submit}>
-      <label>Research file<input name="research" type="file" accept=".txt,.json" required/></label>
+      <label>Research files<input name="research" type="file" multiple accept=".txt,.json" required/></label>
       <button className="od-btn" disabled={busy}>{busy ? "Checking…" : "Import research"}</button>
     </form>
     <p role="status">{notice}</p>
@@ -190,13 +190,14 @@ export function Finder({filters:f,page,offset,rows,count,sources,today,day,inval
       <Link href={"/organization/markets"+(f.city && places.includes(f.city) ? "?city="+encodeURIComponent(f.city) : "")} prefetch={false}>Market intelligence →</Link></div>
     <header className="rr-between"><div><h1>Rank &amp; Rent</h1>
       <p>{trades.length} services across {places.length} RGV cities · {day ? "Last scan "+day+" CT" : "First scan pending"}</p>
-      <p>Start with <Link prefetch={false} href={linkTo({}, {show:"Demand + web"})}>Demand + web</Link> to see where both sources are available.</p></div>
+      {totals.both ? <p>Start with <Link prefetch={false} href={linkTo({}, {show:"Demand + web"})}>Demand + web</Link> to see where both sources are available.</p> : <p>Web and demand evidence have yet to overlap. Open a row to check its sources.</p>}</div>
       <a className="od-btn" href={linkTo(f,{},true)}>Export results ↓</a></header>
     {invalid && <p role="alert">The latest batch failed validation. Prior observations are still available.</p>}
     <div className="rr-stats" aria-label="Valley totals">{stats.map(([label,n,show])=><Link href={linkTo({},{show})}
       key={label} prefetch={false} aria-current={(f.show||"All stages")===show && !f.city && !f.service && !f.group && !f.q ? "page":undefined}>
       <span>{label}</span><strong>{number(n)}</strong></Link>)}</div>
     <Methods/>
+    <Import/>
     <form key={formKey} action={path} className="rr-tools" onSubmit={e=>{e.preventDefault();apply(e.currentTarget);}}
       onChange={e=>{if (e.target instanceof HTMLSelectElement) apply(e.currentTarget);}}>
       <label>City or county<select name="city" defaultValue={f.city||""}><option value="">Entire Valley</option>
@@ -242,6 +243,5 @@ export function Finder({filters:f,page,offset,rows,count,sources,today,day,inval
       {count>0 && <p>Page {page} of {number(Math.ceil(count/20))}</p>}
       {offset+rows.length<count ? <Link className="od-btn" href={linkTo(f,{page:String(page+1)})} prefetch={false}>Next →</Link>:<span/>}
     </footer>
-    <Import/>
   </div>;
 }

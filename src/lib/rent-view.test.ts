@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import { analyze, trades, type Keyword, type Search } from "./rent-finder";
-import { parseRentBatch, reviewInput } from "./rent-input";
+import { bundleResearch, parseRentBatch, reviewInput } from "./rent-input";
 import { csv, linkTo, paramsOf, selectRows } from "./rent-view";
 
 const today = "2026-12-31";
@@ -67,3 +67,14 @@ test("links encode filter text and drop old pages, exports exclude partner names
   assert.match(value,/mcallencranerental\.com/);
 });
 
+
+test("a multi-file private import combines source lists and rejects incomplete or repeated data", () => {
+  const parts = [JSON.stringify([keyword]),JSON.stringify([sample])];
+  const parsed = parseRentBatch(bundleResearch(parts),today);
+  assert.deepEqual(parsed, {keywords:[keyword], searches:[sample]});
+  assert.deepEqual(parseRentBatch(bundleResearch([pack(batch)]),today),parsed);
+  assert.throws(()=>bundleResearch([]));
+  assert.throws(()=>bundleResearch([...parts, "[]"]));
+  assert.throws(()=>bundleResearch([...parts, "[{}]"]));
+  assert.throws(()=>parseRentBatch(bundleResearch([...parts,parts[1]]),today));
+});

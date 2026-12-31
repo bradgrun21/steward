@@ -1,4 +1,4 @@
-import { gunzipSync } from "node:zlib";
+import { gzipSync, gunzipSync } from "node:zlib";
 import { z } from "zod";
 import { clean, keyOf, kinds, places, stages, trades, type Research } from "./rent-finder";
 
@@ -45,4 +45,23 @@ export function parseRentBatch(raw: string, today: string): Research {
     new Set(keywords.map(k => keyOf(k.city,k.service) + ":" + k.kind)).size !== keywords.length ||
     new Set(searches.map(s => keyOf(s.city,s.service))).size !== searches.length) throw Error("Invalid research batch");
   return { keywords, searches };
+}
+
+// Allow a single snapshot or a set of exported keyword and search lists.
+// All inputs pass through parseRentBatch together before any update.
+export function bundleResearch(parts: string[]) {
+  if (!parts.length || parts.some(s => !s)) throw Error("Empty file");
+  if (parts.length === 1 && parts[0].startsWith("gz:")) return parts[0];
+  const data: Research = {keywords: [], searches: []};
+  for (const part of parts) {
+    const rows: unknown = JSON.parse(part);
+    if (parts.length === 1 && !Array.isArray(rows)) return part;
+    if (!Array.isArray(rows) || !rows.length) throw Error("Expected research lists");
+    for (const item of rows) {
+      if (item && Array.isArray(item.results)) data.searches.push(item);
+      else data.keywords.push(item);
+    }
+  }
+  const bundle = research.parse(data);
+  return "gz:" + gzipSync(JSON.stringify({v:1, ...bundle}),{level:9}).toString("base64");
 }

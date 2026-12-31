@@ -6,7 +6,7 @@ import { getDb, schema } from "@/db";
 import { getSession } from "@/lib/auth";
 import { ownerScope } from "@/lib/owner-scope";
 import { reviewKey, runRentScan } from "@/lib/rent-store";
-import { reviewInput } from "@/lib/rent-input";
+import { bundleResearch, reviewInput } from "@/lib/rent-input";
 import { todayIn } from "@/lib/dates";
 
 export async function saveReview(form: FormData) {
@@ -34,11 +34,18 @@ export async function importResearch(form: FormData) {
   const db = await getDb();
   const scope = await ownerScope(await getSession(),db);
   if (!scope) return "No access.";
-  const file = form.get("research");
-  if (!file || typeof file === "string" || !file.size || file.size > 120002)
-    return "Select a Rank & Rent research file up to 120 KB.";
-  const raw = (await file.text()).trim();
-  if (!raw) return "The research file is empty.";
+  const files = form.getAll("research");
+  const parts: string[] = [];
+  let bytes = 0;
+  if (!files.length || files.length > 10) return "Select up to 10 research files.";
+  for (const file of files) {
+    if (typeof file === "string" || !file.size || (bytes += file.size) > 800000)
+      return "Use nonempty research files up to 800 KB combined.";
+    parts.push((await file.text()).trim());
+  }
+  let raw: string;
+  try { raw = bundleResearch(parts); }
+  catch { return "Select one snapshot or a set of research lists. No observations were changed."; }
   const result = await runRentScan(db,true,raw,scope);
   if (!result || result.invalid) return "Couldn’t verify this file. No observations were changed.";
   revalidatePath("/organization/rank-rent");
