@@ -35,6 +35,7 @@ type Props = {
   startImport: boolean;
   startCalls: boolean;
   startPicks: boolean;
+  startLead?: string;
   discovery: DailyScan | null;
 };
 type Panel = { kind: "lead" | "account" | "add"; id: string };
@@ -587,6 +588,7 @@ export function OrganizationDesk({
   startImport,
   startCalls,
   startPicks,
+  startLead,
 }: Props) {
   const [list, selectList] = useState<"all" | "calls" | "picks" | "review" | "blocked">(startPicks ? "picks" : startCalls ? "calls" : "all");
   const [showImport, toggleImport] = useState(startImport);
@@ -617,7 +619,7 @@ export function OrganizationDesk({
   const score = (l: Lead) => scores.get(l.id) ?? 0;
   const [onlyScan, setOnlyScan] = useState(false);
   const [view, setView] = useState<View>(initialView);
-  const [panel, setPanel] = useState<Panel | null>(null);
+  const [panel, setPanel] = useState<Panel | null>(() => startLead && leads.some(l => l.id === startLead && !l.blocked) ? { kind: "lead", id: startLead } : null);
   const [q, query] = useState("");
   const [city, chooseCity] = useState("");
   const [service, chooseService] = useState("");
@@ -773,6 +775,13 @@ export function OrganizationDesk({
           </button>
         ))}
       </nav>
+      {view === "leads" && (
+        <Link className="od-operations" href="/organization/markets" prefetch={false}>
+          <Icon name="search" /> Market intelligence
+          <span>Top 10 trades by city</span>
+          <Icon name="down" className="size-4 -rotate-90" />
+        </Link>
+      )}
       {problem && <p role="alert">Some records could not be loaded. Check the private data source before editing.</p>}
       {notice && (
         <p role="status" className="od-notice">

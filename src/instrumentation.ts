@@ -24,6 +24,26 @@ export async function register() {
   }
 
   if (process.env.NODE_ENV === "production" && process.env.RENDER === "true" && process.env.NEXT_PHASE !== "phase-production-build") {
+    // The delivery batch stays fixed for this deployment. Stop polling once
+    // installed, but retry if the database or owner binding isn't ready yet.
+    if (process.env.STEWARD_RGV_MARKET) {
+      const markets = async () => {
+        try {
+          const { getDb } = await import("@/db");
+          const { syncMarkets } = await import("@/lib/rgv-store");
+          const stats = await syncMarkets(await getDb());
+          if (stats) {
+            console.info("Private market research", JSON.stringify(stats));
+            return;
+          }
+        } catch {
+          console.error("Private market research could not sync.");
+        }
+        setTimeout(() => void markets(), 10 * 60_000).unref();
+      };
+      setTimeout(() => void markets(), 12_000).unref();
+    }
+
     const scan = async () => {
       try {
         const { getDb } = await import("@/db");

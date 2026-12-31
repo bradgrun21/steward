@@ -11,7 +11,7 @@ import "./organization.css";
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false, follow: false } };
 
-export default async function OrganizationPage({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
+export default async function OrganizationPage({ searchParams }: { searchParams: Promise<{ view?: string; lead?: string }> }) {
   const session = await getSession();
   if (!(await ownerScope(session))) notFound();
   const db = await getDb();
@@ -20,7 +20,7 @@ export default async function OrganizationPage({ searchParams }: { searchParams:
     ...org,
     ...(profiles.get(org.id) ?? { details: blank, revision: 0 }),
   }));
-  const view = (await searchParams).view;
+  const { view, lead } = await searchParams;
   return (
     <OrganizationDesk
       leadTitle={"Grun Leads"}
@@ -31,6 +31,7 @@ export default async function OrganizationPage({ searchParams }: { searchParams:
       today={todayIn("America/Chicago")}
       initialView={view === "clients" ? "clients" : "leads"}
       startImport={view === "import"}
+      startLead={typeof lead === "string" ? lead : undefined}
       startCalls={view === "calls"}
       startPicks={view === "picks"}
     />

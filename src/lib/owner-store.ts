@@ -35,7 +35,7 @@ export async function ownerBook(db: DB, session: Session | null) {
   const { where } = await access(db, session);
 
   const rows = await db.select().from(records)
-    .where(and(where, notLike(records.key, "ops:%"), notLike(records.key, "facilities:%")))
+    .where(and(where, notLike(records.key, "ops:%"), notLike(records.key, "facilities:%"), notLike(records.key, "market:%")))
     .orderBy(desc(records.updatedAt));
   return assembleBook(rows);
 }
@@ -50,7 +50,7 @@ export function assembleBook(rows: Pick<typeof records.$inferSelect, "content" |
   let problem = feed.problem;
   let discovery: DailyScan | null = null;
   for (const r of rows) {
-    if (r.key === "rank-queue:daily") continue;
+    if (r.key === "rank-queue:daily" || r.key.startsWith("market:")) continue;
     if (r.key.startsWith("rank:")) {
       const parsed = rankSnapshot.safeParse(r.content);
       if (parsed.success && r.key === "rank:" + parsed.data.id) ranks.set(parsed.data.id, parsed.data);

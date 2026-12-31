@@ -1,0 +1,393 @@
+{
+  "counties": {
+    "Starr": [
+      "Roma",
+      "Escobares",
+      "Rio Grande City",
+      "La Grulla"
+    ],
+    "Hidalgo": [
+      "Sullivan City",
+      "La Joya",
+      "Peñitas",
+      "Palmview",
+      "Alton",
+      "Mission",
+      "Palmhurst",
+      "Granjeno",
+      "McAllen",
+      "Hidalgo",
+      "Pharr",
+      "Edinburg",
+      "San Juan",
+      "Alamo",
+      "Donna",
+      "Elsa",
+      "Edcouch",
+      "Weslaco",
+      "La Villa",
+      "Progreso",
+      "Progreso Lakes",
+      "Mercedes"
+    ],
+    "Willacy": [
+      "Raymondville",
+      "Lyford",
+      "San Perlita"
+    ],
+    "Cameron": [
+      "Santa Rosa",
+      "La Feria",
+      "Rangerville",
+      "Primera",
+      "Palm Valley",
+      "Combes",
+      "Harlingen",
+      "Los Indios",
+      "San Benito",
+      "Rio Hondo",
+      "Rancho Viejo",
+      "Los Fresnos",
+      "Brownsville",
+      "Indian Lake",
+      "Bayview",
+      "Laguna Vista",
+      "Starbase",
+      "Port Isabel",
+      "South Padre Island"
+    ]
+  },
+  "trades": [
+    {
+      "name": "Air conditioning",
+      "en": "ac repair near me",
+      "es": "reparación de aire acondicionado",
+      "code": "238220"
+    },
+    {
+      "name": "Plumbing",
+      "en": "plumber near me",
+      "es": "plomero cerca de mi",
+      "code": "238220"
+    },
+    {
+      "name": "Electrical",
+      "en": "electrician near me",
+      "es": "electricista cerca de mi",
+      "code": "238210"
+    },
+    {
+      "name": "Roofing",
+      "en": "roofers near me",
+      "es": "reparación de techos",
+      "code": "238160"
+    },
+    {
+      "name": "Garage doors",
+      "en": "garage door repair",
+      "es": "reparación de puertas de garaje",
+      "code": "238290"
+    },
+    {
+      "name": "Handyman",
+      "en": "handyman near me",
+      "es": "servicios de mantenimiento",
+      "code": "236118"
+    },
+    {
+      "name": "Pest control",
+      "en": "pest control near me",
+      "es": "fumigación de casas",
+      "code": "561710"
+    },
+    {
+      "name": "Lawn care",
+      "en": "lawn care near me",
+      "es": "corte de césped",
+      "code": "561730"
+    },
+    {
+      "name": "Landscaping",
+      "en": "landscaping near me",
+      "es": "jardineros cerca de mi",
+      "code": "561730"
+    },
+    {
+      "name": "Tree service",
+      "en": "tree service near me",
+      "es": "poda de arboles",
+      "code": "561730"
+    },
+    {
+      "name": "Irrigation",
+      "en": "sprinkler repair",
+      "es": "reparación de sistemas de riego",
+      "code": "561730"
+    },
+    {
+      "name": "Fencing",
+      "en": "fence company near me",
+      "es": "instalación de cercas",
+      "code": "238990"
+    },
+    {
+      "name": "Concrete",
+      "en": "concrete contractors near me",
+      "es": "contratistas de concreto",
+      "code": "238110"
+    },
+    {
+      "name": "Painting",
+      "en": "painters near me",
+      "es": "pintores cerca de mi",
+      "code": "238320"
+    },
+    {
+      "name": "Drywall",
+      "en": "drywall repair",
+      "es": "reparación de paredes",
+      "code": "238310"
+    },
+    {
+      "name": "Flooring",
+      "en": "flooring installation",
+      "es": "instalación de pisos",
+      "code": "238330"
+    },
+    {
+      "name": "Tile",
+      "en": "tile installers near me",
+      "es": "instalación de azulejos",
+      "code": "238340"
+    },
+    {
+      "name": "Remodeling",
+      "en": "remodeling contractors near me",
+      "es": "remodelación de casas",
+      "code": "236118"
+    },
+    {
+      "name": "Foundation repair",
+      "en": "foundation repair",
+      "es": "reparación de cimientos",
+      "code": "238110"
+    },
+    {
+      "name": "Insulation",
+      "en": "spray foam insulation",
+      "es": "aislamiento de espuma",
+      "code": "238310"
+    },
+    {
+      "name": "Window replacement",
+      "en": "window replacement",
+      "es": "instalación de ventanas",
+      "code": "238350"
+    },
+    {
+      "name": "Glass repair",
+      "en": "window glass repair",
+      "es": "reparación de vidrios",
+      "code": "238150"
+    },
+    {
+      "name": "Gutters",
+      "en": "gutter installation",
+      "es": "instalación de canaletas",
+      "code": "238170"
+    },
+    {
+      "name": "Pressure washing",
+      "en": "pressure washing near me",
+      "es": "lavado a presión",
+      "code": "561790"
+    },
+    {
+      "name": "Window cleaning",
+      "en": "window cleaning near me",
+      "es": "limpieza de ventanas",
+      "code": "561720"
+    },
+    {
+      "name": "Commercial cleaning",
+      "en": "commercial cleaning services",
+      "es": "limpieza de oficinas",
+      "code": "561720"
+    },
+    {
+      "name": "House cleaning",
+      "en": "house cleaning services",
+      "es": "limpieza de casas",
+      "code": "561720"
+    },
+    {
+      "name": "Carpet cleaning",
+      "en": "carpet cleaning near me",
+      "es": "limpieza de alfombras",
+      "code": "561740"
+    },
+    {
+      "name": "Floor care",
+      "en": "floor stripping and waxing",
+      "es": "pulido de pisos",
+      "code": "561720"
+    },
+    {
+      "name": "Junk removal",
+      "en": "junk removal near me",
+      "es": "recolección de basura",
+      "code": "562119"
+    },
+    {
+      "name": "Dumpster rental",
+      "en": "dumpster rental",
+      "es": "renta de contenedores de basura",
+      "code": "562111"
+    },
+    {
+      "name": "Septic service",
+      "en": "septic tank pumping",
+      "es": "limpieza de fosas sépticas",
+      "code": "562991"
+    },
+    {
+      "name": "Drain cleaning",
+      "en": "drain cleaning",
+      "es": "destapar drenajes",
+      "code": "561790"
+    },
+    {
+      "name": "Water heaters",
+      "en": "water heater repair",
+      "es": "reparación de calentadores de agua",
+      "code": "238220"
+    },
+    {
+      "name": "Water damage",
+      "en": "water damage restoration",
+      "es": "restauración por daños de agua",
+      "code": "562910"
+    },
+    {
+      "name": "Mold remediation",
+      "en": "mold removal",
+      "es": "eliminación de moho",
+      "code": "562910"
+    },
+    {
+      "name": "Appliance repair",
+      "en": "appliance repair near me",
+      "es": "reparación de electrodomésticos",
+      "code": "811412"
+    },
+    {
+      "name": "Pool service",
+      "en": "pool cleaning service",
+      "es": "limpieza de piscinas",
+      "code": "561790"
+    },
+    {
+      "name": "Locksmiths",
+      "en": "locksmith near me",
+      "es": "cerrajero cerca de mi",
+      "code": "561622"
+    },
+    {
+      "name": "Security cameras",
+      "en": "security camera installation",
+      "es": "instalación de cámaras de seguridad",
+      "code": "561621"
+    },
+    {
+      "name": "Welding",
+      "en": "welding services near me",
+      "es": "soldador cerca de mi",
+      "code": "811310"
+    },
+    {
+      "name": "Asphalt paving",
+      "en": "asphalt paving",
+      "es": "pavimentación de asfalto",
+      "code": "237310"
+    },
+    {
+      "name": "Parking lot striping",
+      "en": "parking lot striping",
+      "es": "pintado de estacionamientos",
+      "code": "237310"
+    },
+    {
+      "name": "Commercial refrigeration",
+      "en": "commercial refrigeration repair",
+      "es": "refrigeración comercial",
+      "code": "238220"
+    },
+    {
+      "name": "Grease traps",
+      "en": "grease trap cleaning",
+      "es": "limpieza de trampas de grasa",
+      "code": "562998"
+    },
+    {
+      "name": "Fire protection",
+      "en": "fire extinguisher service",
+      "es": "recarga de extintores",
+      "code": "811310"
+    },
+    {
+      "name": "Commercial HVAC",
+      "en": "commercial hvac repair",
+      "es": "aire acondicionado comercial",
+      "code": "238220"
+    },
+    {
+      "name": "Commercial electrical",
+      "en": "commercial electrician",
+      "es": "electricista comercial",
+      "code": "238210"
+    },
+    {
+      "name": "Commercial plumbing",
+      "en": "commercial plumber",
+      "es": "plomero comercial",
+      "code": "238220"
+    },
+    {
+      "name": "Commercial doors",
+      "en": "commercial door repair",
+      "es": "reparación de puertas comerciales",
+      "code": "238290"
+    }
+  ],
+  "industries": {
+    "236118": "Residential remodeling",
+    "237310": "Highway, street and bridge construction",
+    "238110": "Concrete foundations and structures",
+    "238150": "Glass and glazing",
+    "238160": "Roofing",
+    "238170": "Siding",
+    "238210": "Electrical and wiring",
+    "238220": "Plumbing, heating and air conditioning",
+    "238290": "Other building equipment",
+    "238310": "Drywall and insulation",
+    "238320": "Painting and wall covering",
+    "238330": "Flooring",
+    "238340": "Tile and terrazzo",
+    "238350": "Finish carpentry",
+    "238990": "Other specialty trades",
+    "561621": "Security systems",
+    "561622": "Locksmiths",
+    "561710": "Pest control",
+    "561720": "Janitorial",
+    "561730": "Landscaping",
+    "561740": "Carpet and upholstery cleaning",
+    "561790": "Other services to buildings",
+    "562111": "Solid waste collection",
+    "562119": "Other waste collection",
+    "562910": "Remediation",
+    "562991": "Septic tank services",
+    "562998": "Other waste management",
+    "811310": "Commercial machinery repair",
+    "811412": "Appliance repair and maintenance"
+  }
+}
