@@ -3,7 +3,7 @@
 import { GroupLabel } from "./nested-list";
 import { useState } from "react";
 
-export type Unit = { id: string; name: string; type?: string; building?: string; place?: string };
+export type Unit = { id: string; name: string; type?: string; building?: string; place?: string; locationId?: string | null };
 
 const field = "rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm";
 const link = "font-medium text-brand hover:underline disabled:text-slate-400 disabled:no-underline";

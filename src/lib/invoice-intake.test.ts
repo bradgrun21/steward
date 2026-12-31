@@ -83,6 +83,11 @@ test("signed invoice mail is queued once and only creates client-scoped drafts",
   mail.cc = [];
   assert.equal((await deliver()).status, 500);
   assert.equal(after.length, 0);
+  const {invoiceActivity}=await import("./invoice-activity");
+  const activity=()=>invoiceActivity(one.id,"America/Chicago");
+  assert.equal((await activity()).entries[0].status,"Failed");
+  assert.equal((await activity()).entries[0].retry,"email");
+  assert.deepEqual((await invoiceActivity(two.id,"America/Chicago")).entries,[]);
   fail = false;
   const deliveries = await Promise.all([deliver(), deliver()]);
   assert.deepEqual(deliveries.map(r => r.status), [200, 200]);
@@ -94,7 +99,9 @@ test("signed invoice mail is queued once and only creates client-scoped drafts",
   const [f] = await waitingFiles(one.id);
   assert.equal(f.fromEmail, "office@example.test");
   assert.ok("error" in await readWaitingInvoice(two.id, f.id));
+  assert.equal((await activity()).entries[0].status,"Received");
   await after[0]();
+  assert.equal((await activity()).entries[0].status,"Needs manual entry");
   assert.equal(await waitingCount(one.id), 0);
   assert.equal(await db.$count(s.billDrafts), 1);
   const [draft] = await db.select().from(s.billDrafts);
@@ -122,9 +129,16 @@ test("signed invoice mail is queued once and only creates client-scoped drafts",
   });
   assert.ok("error" in losingRead);
   assert.equal(await db.$count(s.billDrafts), 1);
+  await readWaitingInvoice(one.id,retry.id,async()=>{
+    assert.equal((await activity()).entries.find(r=>r.id===retry.id)?.status,"Processing");
+    throw Error("interrupted");
+  });
+  assert.equal((await activity()).entries.find(r=>r.id===retry.id)?.retry,"file");
   await db.update(s.inboundFiles).set({ readingAt: new Date(0) }).where(eq(s.inboundFiles.id, retry.id));
   await processWaitingInvoices(read);
   await processWaitingInvoices(read);
+  assert.equal((await activity()).entries.find(r=>r.id===retry.id)?.status,"Ready for review");
+  assert.match((await activity()).entries.find(r=>r.id===retry.id)?.detail??"",/0 of 2/);
   assert.equal(await db.$count(s.billDrafts), 3);
   assert.equal(await db.$count(s.billDrafts, eq(s.billDrafts.inboundId, retry.id)), 2);
   assert.equal(await db.$count(s.documents), 0);

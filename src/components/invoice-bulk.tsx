@@ -1,8 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { discardInbound, dropDraft, readBills, readInbound, saveBill, updateDraft, type BillRow } from "@/app/actions/invoice-upload";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { discardInbound, dropDraft, readBills, readInbound, saveBill, type BillRow } from "@/app/actions/invoice-upload";
+import { billLocation, duplicateEvidence, matchKey, restoreChoices } from "@/lib/bill-decisions";
+import type { Activity } from "@/lib/invoice-activity";
+import { InvoiceActivity } from "./invoice-activity";
+import { useInvoiceEdits } from "./use-invoice-edits";
 import { ASSET_CATEGORIES } from "@/lib/constants";
 import type { BillTarget } from "@/lib/invoices";
 import { shrink } from "./photo-input";
@@ -14,6 +18,7 @@ import { buttonClass, secondaryButtonClass } from "./ui";
 
 export type Draft = {
   id: string;
+  revision: number;
   storedName: string;
   filename: string;
   message: string | null;
@@ -23,14 +28,6 @@ export type Draft = {
   row: BillRow;
 };
 
-const ROW_KEYS = [
-  "vendor", "invoiceNumber", "date", "amount", "description", "trade", "items", "vendorPhone", "vendorEmail", "vendorAddress",
-  "attachTo", "duplicate", "unsure", "kind", "scope", "workOrderNumber", "subject", "sourceFilename", "reason",
-] as const;
-const rowOf = (l: ReviewLine): BillRow => Object.fromEntries(ROW_KEYS.map((k) => [k, l[k]])) as unknown as BillRow;
-// Duplicate warnings can change when another file arrives. Refreshing a
-// warning isn't an edit and should never write the rest of the row back.
-const editKey = (row: BillRow) => JSON.stringify({ ...row, duplicate: null });
 export type Emailed = { id: string; filename: string; from: string | null; subject: string | null; received: string };
 type Waiting = { key: number; filename: string; error: string | null };
 
@@ -39,13 +36,14 @@ let nextKey = 1;
 function fromDraft({ row, id, ...meta }: Draft): ReviewLine {
   return {
     ...row, kind: row.kind ?? "unknown", scope: row.scope ?? "unknown", ...meta, draftId: id,
-    state: "ready", error: null, newOrder: false, inBooks: false, saved: undefined,
+    state: "ready", error: null, ...restoreChoices(row), saved: undefined,
   };
 }
 
 /** Forwarded invoices and quotes use the same review as uploaded files.
  * A draft survives navigating away. An approval is never auto-saved. */
 export function InvoiceBulk({
+  orgId,activity,
   targets,
   vendors,
   assets,
@@ -55,6 +53,7 @@ export function InvoiceBulk({
   emailed = [],
   drafts = [],
 }: {
+  orgId:string; activity:Activity;
   drafts?: Draft[];
   targets: BillTarget[];
   vendors: string[];
@@ -79,7 +78,8 @@ export function InvoiceBulk({
       const fresh = rows.get(id);
       const sameDocument = fresh && fresh.kind === line.kind && fresh.vendor === line.vendor &&
         fresh.invoiceNumber === line.invoiceNumber && fresh.date === line.date && fresh.amount === line.amount;
-      rows.set(id, sameDocument ? { ...line, duplicate: fresh.duplicate } : line);
+      rows.set(id, sameDocument && fresh.revision >= line.revision ?
+        { ...line, duplicate: fresh.duplicate, matches:fresh.matches } : line);
     }
     return Array.from(rows.values());
   }, [drafts, changes]);
@@ -94,35 +94,23 @@ export function InvoiceBulk({
   const inbox = emailed.filter((e) => !prepared.has(e.id) && !taken.includes(e.id));
   const reading = waiting.filter((w) => !w.error).length;
 
-  const kept = useRef(new Map<string, string>());
-  const [keeping, setKeeping] = useState(false);
-  const [saveError, setSaveError] = useState(false);
-  useEffect(() => {
-    const changed = lines.filter((l) => l.state === "ready").filter((l) => {
-      const now = editKey(rowOf(l));
-      if (!kept.current.has(l.draftId)) kept.current.set(l.draftId, now);
-      return changes.has(l.draftId) && kept.current.get(l.draftId) !== now;
+  const acknowledge = useCallback((sent:ReviewLine,saved:{revision:number;duplicate:string|null;matches?:BillRow["matches"]})=>{
+    setChanges(current=>{
+      const row=current.get(sent.draftId);
+      if(!row)return current;
+      const evidence=matchKey(sent)===matchKey(row) ? saved : {revision:saved.revision};
+      return new Map(current).set(row.draftId,{...row,...evidence});
     });
-    setKeeping(changed.length > 0);
-    if (!changed.length) return;
-    const timer = setTimeout(async () => {
-      let failed = false;
-      for (const l of changed) {
-        try {
-          const row = rowOf(l);
-          await updateDraft(l.draftId, row);
-          kept.current.set(l.draftId, editKey(row));
-        } catch {
-          failed = true;
-        }
-      }
-      setSaveError(failed);
-      setKeeping(false);
-    }, 700);
-    return () => clearTimeout(timer);
-  }, [lines, changes]);
-
-  const unsaved = keeping || saveError || reading > 0 || busy;
+  },[]);
+  const {queueEdit,saving,error:saveError,savedAt,flush,conflict,reloadSaved}=useInvoiceEdits(acknowledge);
+  const unsaved = reading > 0 || busy;
+  const locked = busy || saving || !!saveError;
+  function openDraft(id:string) {
+    setExpanded(id);
+    const target=document.getElementById("draft-"+id);
+    if(target) target.scrollIntoView({block:"start",behavior:"smooth"});
+    else router.refresh();
+  }
   useEffect(() => {
     if (!unsaved) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -140,14 +128,6 @@ export function InvoiceBulk({
       window.removeEventListener("beforeunload", warn);
     };
   }, [unsaved]);
-
-  useEffect(() => {
-    if (unsaved) return;
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") router.refresh();
-    }, inbox.length ? 15000 : 45000);
-    return () => clearInterval(timer);
-  }, [inbox.length, router, unsaved]);
 
   async function work() {
     if (running.current) return;
@@ -172,7 +152,7 @@ export function InvoiceBulk({
             for (const row of rows) {
               const id = row.draftId!;
               if (!next.has(id)) next.set(id, fromDraft({
-                row, id, storedName, filename, message, inboundId: mail?.id ?? null,
+                row, id, revision:row.revision ?? 0, storedName, filename, message, inboundId: mail?.id ?? null,
                 sender: mail?.from, received: mail?.received,
               }));
             }
@@ -226,15 +206,30 @@ export function InvoiceBulk({
     setChanges((prev) => new Map(prev).set(line.draftId, { ...line, error: null, ...patch }));
   }
 
-  async function remove(line: ReviewLine) {
-    if (!window.confirm(`Discard this draft from ${line.filename}? This cannot be undone.`)) return;
+  function change(line:ReviewLine, patch:Partial<ReviewLine>) {
+    const next={...line,error:null,...patch};
+    if (matchKey(line)!==matchKey(next)) {next.matches=[];next.duplicate=null;}
+    setExpanded(line.draftId);
+    setChanges(prev=>new Map(prev).set(line.draftId,next));
+    const locations = (row: ReviewLine) => JSON.stringify(row.items.map(i => [i.roomIds, i.assetId, i.assetIds]));
+    const assign = patch.items && locations(next) !== locations(line);
+    queueEdit(next, !!assign || ["accounting", "newOrder", "locationOverride", "attachTo", "kind", "scope", "trade"].some(k => k in patch));
+  }
+
+  async function remove(line: ReviewLine, use?: NonNullable<BillRow["matches"]>[number]) {
+    if (!window.confirm(use ? "Dismiss this copy and open the existing invoice? Only this draft will be removed." :
+      `Discard this draft from ${line.filename}? This cannot be undone.`)) return;
     setBusy(true);
     edit(line, { state: "removing" });
     try {
-      await dropDraft(line.draftId);
+      const result = await dropDraft(line.draftId, line.revision, use ? { id: use.id, evidence: duplicateEvidence(line) } : undefined);
+      if(result?.error) {edit(line,{state:"ready",error:result.error});return;}
       setChanges((prev) => new Map(prev).set(line.draftId, null));
       if (line.inboundId) setTaken((ids) => [...ids, line.inboundId!]);
       setExpanded(null);
+      if(use?.order)router.push("/work-orders/"+use.id);
+      else if(use)openDraft(use.id);
+      router.refresh();
     } catch {
       edit(line, { state: "ready", error: "Couldn’t discard the draft. Refresh and try again." });
     } finally {
@@ -242,7 +237,7 @@ export function InvoiceBulk({
     }
   }
 
-  async function approve(checks: ReturnType<typeof checkLine>[], reason = "") {
+  async function approve(checks: ReturnType<typeof checkLine>[], reason = "", keepBoth=false) {
     setBusy(true);
     for (const { line, flags, blocker } of checks) {
       if (blocker || (flags.length && !reason)) continue;
@@ -257,7 +252,14 @@ export function InvoiceBulk({
       fd.set("reviewFlags", JSON.stringify(flags));
       if (flags.length) fd.set("reviewReason", reason);
       if (line.newOrder) fd.set("newOrder", "1");
-      if (line.inBooks) fd.set("inBooks", "1");
+      fd.set("revision",String(line.revision));
+      fd.set("accounting",line.accounting ?? "");
+      fd.set("locationOverride",line.newOrder ? line.locationOverride ?? "" : "");
+      fd.set("suggestedLocation",billLocation(line.items,unitPlaces).suggested);
+      if (keepBoth) {
+        fd.set("keepBoth","1");
+        fd.set("duplicateEvidence",duplicateEvidence(line));
+      }
       try {
         const result = await saveBill(fd);
         if ("error" in result) {
@@ -276,7 +278,8 @@ export function InvoiceBulk({
     setBusy(false);
   }
 
-  const checks = lines.map((line) => checkLine(line, targets.find((t) => t.id === line.attachTo)));
+  const unitPlaces=new Map(assets.map(a=>[a.id,a.locationId ?? null]));
+  const checks = lines.map((line) => checkLine(line, targets.find((t) => t.id === line.attachTo),unitPlaces,rooms));
   const pending = checks.filter(({ line }) => line.state !== "saved");
   const ready = pending.length;
   const active = expanded ?? pending[0]?.line.draftId;
@@ -290,16 +293,20 @@ export function InvoiceBulk({
 
   return (
     <div className="min-w-0 space-y-4">
+      <InvoiceActivity orgId={orgId} initial={activity} openDraft={openDraft}/>
       <datalist id="vendor-names">{vendors.map((v) => <option key={v} value={v} />)}</datalist>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="font-semibold text-slate-900">For review · {ready}</h2>
           <span data-kept role="status" className="text-xs text-slate-600">
-            {saveError ? "Some draft edits could not be saved. Check your connection." : keeping ? "Keeping your changes…" : ready ? "Edits save as drafts until you approve." : "PDF or photo · 15 MB per file"}
+            {saveError ? <span role="alert" className="text-red-800">{saveError} {conflict ?
+              <button className="underline" type="button" onClick={reloadSaved}>Reload saved drafts</button> :
+              <button className="underline" type="button" onClick={()=>void flush()}>Retry</button>}</span> :
+              saving ? "Saving draft…" : ready ? savedAt ? "Draft saved · "+savedAt : "Edits save as drafts until you approve." : "PDF or photo · 15 MB per file"}
           </span>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={secondaryButtonClass} disabled={unsaved} onClick={() => router.refresh()}>Refresh</button>
+          <button type="button" className={secondaryButtonClass} disabled={unsaved || saving} onClick={() => router.refresh()}>Refresh</button>
           <input ref={input} type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp" onChange={onFiles} className="hidden" aria-label="Invoice files" />
           <button type="button" onClick={() => input.current?.click()} className={buttonClass}>
             <Icon name="plus" className="size-4" /> Upload files
@@ -309,7 +316,7 @@ export function InvoiceBulk({
       {!ai && <p className="text-sm text-slate-600">Automatic reading is off. Check the attachment and enter its details here.</p>}
       {message && <p role="alert" className="text-sm text-red-800">{message}</p>}
       {inbox.length > 0 && (
-        <section data-emailed className="rounded-xl border border-slate-200 bg-white p-3">
+        <details data-emailed className="rounded-xl border border-slate-200 bg-white p-3"><summary className="text-sm font-medium">Manage incoming attachments ({inbox.length})</summary>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold text-slate-900">Incoming email · {inbox.length}</h2>
             {inbox.length > 1 && <button type="button" data-check-all onClick={() => check(inbox)} className={secondaryButtonClass}>Check all</button>}
@@ -328,7 +335,7 @@ export function InvoiceBulk({
               </li>
             ))}
           </ul>
-        </section>
+        </details>
       )}
       {waiting.length > 0 && (
         <ul className="space-y-1 text-sm" aria-live="polite">
@@ -358,18 +365,18 @@ export function InvoiceBulk({
         return (
           <InvoiceReview
             key={line.draftId} check={entry} targets={targets} trades={trades} assets={assets} rooms={rooms}
-            busy={busy} expanded={active === line.draftId}
+            busy={busy} locked={locked} expanded={active === line.draftId}
             onToggle={() => setExpanded(active === line.draftId ? "" : line.draftId)}
-            onEdit={(patch) => { setExpanded(line.draftId); edit(line, patch); }}
-            onRemove={() => void remove(line)}
-            onApprove={(reason) => void approve([entry], reason)}
+            onEdit={(patch) => change(line,patch)}
+            onRemove={(use) => void remove(line,use)}
+            onApprove={(reason,keep) => void approve([entry], reason,keep)}
           />
         );
       })}
       {batch.length > 1 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
           <p className="text-sm text-slate-600">Only uploaded invoices without flags are included. Review emails and quotes separately.</p>
-          <button type="button" disabled={busy} onClick={() => {
+          <button type="button" disabled={locked} onClick={() => {
             if (window.confirm(`Approve and record these ${batch.length} uploaded invoices? No payment will be sent.`)) void approve(batch);
           }} className={buttonClass}>
             Approve {batch.length} uploads

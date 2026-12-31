@@ -16,28 +16,33 @@ export type InvoiceRow = {
   location: string | null;
   nte: number | null;
   exported: boolean;
+  accounting: "yes" | "no" | null;
+  revision: number;
   /** the attached invoice file (or the first file of any kind), to open straight from the list */
   file: { id: string; filename: string } | null;
 };
 
 /** Work orders that have a bill. `onlyNew` leaves out ones already sent to accounting. */
-export async function listInvoices(orgId: string, onlyNew: boolean): Promise<InvoiceRow[]> {
-  const db = await getDb();
+export async function listInvoices(orgId: string, onlyNew: boolean | "review", connection?: Pick<DB,"select">, selected?: string[]): Promise<InvoiceRow[]> {
+  const db = connection ?? await getDb();
   const [rows, locs] = await Promise.all([
     db
       .select({ wo: workOrders, vendor: vendors.name })
       .from(workOrders)
-      .leftJoin(vendors, eq(vendors.id, workOrders.vendorId))
+      .leftJoin(vendors, and(eq(vendors.id, workOrders.vendorId), eq(vendors.orgId,orgId)))
       .where(
         and(
           eq(workOrders.orgId, orgId),
           isNotNull(workOrders.invoiceAmount),
           onlyNew ? isNull(workOrders.invoiceExportedAt) : undefined,
+          onlyNew === "review" ? isNull(workOrders.invoiceAccounting) :
+            onlyNew ? eq(workOrders.invoiceAccounting,"no") : undefined,
+          selected ? inArray(workOrders.id,selected) : undefined,
         ),
       )
-      .orderBy(desc(workOrders.invoiceDate), desc(workOrders.createdAt))
+      .orderBy(desc(workOrders.invoiceDate), desc(workOrders.createdAt), asc(workOrders.id))
       .limit(2000),
-    locationOptions(orgId),
+    locationOptions(orgId, db),
   ]);
   const label = new Map(locs.map((l) => [l.id, l.label]));
   const files = new Map<string, { id: string; filename: string; invoice: boolean }>();
@@ -47,7 +52,7 @@ export async function listInvoices(orgId: string, onlyNew: boolean): Promise<Inv
       .select({ id: documents.id, workOrderId: documents.workOrderId, filename: documents.filename, kind: documents.kind })
       .from(documents)
       .where(and(eq(documents.orgId, orgId), inArray(documents.workOrderId, ids.slice(i, i + 500))))
-      .orderBy(asc(documents.createdAt));
+      .orderBy(asc(documents.createdAt), asc(documents.id));
     for (const d of docs) {
       const have = files.get(d.workOrderId);
       // the newest invoice file wins over reports and other attachments
@@ -63,9 +68,11 @@ export async function listInvoices(orgId: string, onlyNew: boolean): Promise<Inv
     date: wo.invoiceDate ?? (wo.completedAt ?? wo.createdAt).toISOString().slice(0, 10),
     vendor,
     category: wo.category,
-    location: wo.locationId ? (label.get(wo.locationId) ?? null) : null,
+    location: wo.invoiceMultipleLocations ? "Multiple locations" : wo.locationId ? (label.get(wo.locationId) ?? null) : null,
     nte: wo.nte,
     exported: wo.invoiceExportedAt !== null,
+    accounting: wo.invoiceAccounting,
+    revision: wo.invoiceRevision,
     file: files.has(wo.id) ? { id: files.get(wo.id)!.id, filename: files.get(wo.id)!.filename } : null,
   }));
 }
@@ -77,6 +84,7 @@ export type BillTarget = {
   vendorId: string | null;
   vendorName: string | null;
   location?: string | null;
+  locationId?: string | null;
   site?: string | null;
   assetId?: string | null;
   billed?: boolean;
@@ -164,6 +172,7 @@ export async function billTargets(orgId: string, connection?: Pick<DB, "select">
     const building = room?.parentId ? rooms.get(room.parentId) : undefined;
     targets.set(order.id, {
       ...order,
+      locationId: room?.id,
       location: building && room ? building.name + " · " + room.name : room?.name,
       site: building?.name ?? room?.name,
       nteCents: nte === null ? null : nte * 100,

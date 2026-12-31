@@ -106,7 +106,7 @@ export async function updateWorkOrder(id: string, _prev: ActionState, fd: FormDa
   if (due && !isValidDate(due)) return { error: "The due date isn't a valid date." };
 
   // what the job is and where: sent only by the work order's own page
-  const about: { title?: string; description?: string | null; assetId?: string | null; locationId?: string | null } = {};
+  const about: { invoiceMultipleLocations?: boolean; title?: string; description?: string | null; assetId?: string | null; locationId?: string | null } = {};
   if (fd.has("title")) {
     const title = str(fd, "title", 200);
     if (!title) return { error: "Give the work order a title." };
@@ -121,7 +121,8 @@ export async function updateWorkOrder(id: string, _prev: ActionState, fd: FormDa
     about.locationId = selection.ids[0] ?? null;
     extraLocations = selection.ids.slice(1);
     // a unit chosen with no location takes the unit's own
-    if (about.assetId && !about.locationId) {
+    if (about.locationId && wo.invoiceMultipleLocations) about.invoiceMultipleLocations = false;
+    if (about.assetId && !about.locationId && !wo.invoiceMultipleLocations) {
       const [a] = await db.select({ locationId: assets.locationId }).from(assets).where(eq(assets.id, about.assetId));
       about.locationId = a?.locationId ?? null;
     }

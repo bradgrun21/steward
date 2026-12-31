@@ -119,7 +119,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
       ? db.select({ id: pmTasks.id, title: pmTasks.title, nextDueDate: pmTasks.nextDueDate }).from(pmTasks).where(and(eq(pmTasks.orgId, org.id), eq(pmTasks.active, true))).orderBy(asc(pmTasks.title))
       : Promise.resolve([]),
   ]);
-  const location = locs.find((l) => l.id === wo.locationId)?.label;
+  const location = wo.invoiceMultipleLocations ? "Multiple locations" : locs.find((l) => l.id === wo.locationId)?.label;
   const units = await assetOptions(org.id);
 
   const tellWhenDone = wo.status !== "done" && wo.status !== "cancelled" ? await reporterToText(wo) : null;

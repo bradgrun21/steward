@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
   date,
@@ -384,7 +385,11 @@ export const workOrders = pgTable(
     reminderSentAt: timestamp("reminder_sent_at", { withTimezone: true }),
     invoiceNumber: text("invoice_number"),
     invoiceDate: date("invoice_date"),
-    // set when the invoice was included in an accounting export
+    // null on legacy records and unreviewed vendor submissions. Never infer "no".
+    invoiceAccounting: text("invoice_accounting", { enum: ["yes", "no"] }),
+    invoiceMultipleLocations: boolean("invoice_multiple_locations").notNull().default(false),
+    invoiceRevision: integer("invoice_revision").notNull().default(0),
+    // Historical timestamps also included exclusions entered outside Steward.
     invoiceExportedAt: timestamp("invoice_exported_at", { withTimezone: true }),
     // where the work is, as a spot on a site map (x and y are 0..1 across the picture)
     pinMapId: uuid("pin_map_id").references(() => siteMaps.id, { onDelete: "set null" }),
@@ -413,6 +418,7 @@ export const documents = pgTable(
       .references(() => workOrders.id, { onDelete: "cascade" }),
     kind: text("kind", { enum: ["invoice", "report", "other"] }).notNull().default("other"),
     // A filed quote is a reference for later review, never an invoice or authorization.
+    invoiceFingerprint: text("invoice_fingerprint"),
     quoteCents: integer("quote_cents"),
     quoteScope: text("quote_scope", { enum: ["service", "work", "unknown"] }),
     filename: text("filename").notNull(), // the name the uploader gave it
@@ -864,6 +870,32 @@ export const smsContacts = pgTable(
   (t) => [uniqueIndex("sms_contacts_phone_idx").on(t.orgId, t.phone)],
 );
 
+export type ReceiptIssue = { filename: string; message: string; retry: boolean };
+
+export const invoiceReceipts = pgTable("invoice_receipts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  emailId: text("email_id").notNull(),
+  sender: text("sender").notNull(),
+  subject: text("subject").notNull(),
+  issues: jsonb("issues").$type<ReceiptIssue[]>().notNull().default([]),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+}, t => [
+  uniqueIndex("invoice_receipts_org_id_email_id_key").on(t.orgId, t.emailId),
+  index("invoice_receipts_latest").on(t.orgId, t.createdAt),
+]);
+
+export const invoiceExports = pgTable("invoice_exports", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull(),
+  entries: jsonb("entries").$type<{id: string; version: string}[]>().notNull(),
+  cents: bigint("cents", { mode: "number" }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+}, t => [index("invoice_exports_lookup").on(t.orgId, t.userId, t.createdAt)]);
+
 // An invoice that has been uploaded and read but not recorded yet. Kept here
 // (not just on the screen) so closing the page never loses the checking done so far.
 export const billDrafts = pgTable(
@@ -878,6 +910,7 @@ export const billDrafts = pgTable(
     // set when the file came in by email
     inboundId: uuid("inbound_id"),
     message: text("message"),
+    revision: integer("revision").notNull().default(0),
     // the line as it stands, edits included
     row: jsonb("row").$type<Record<string, unknown>>().notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -897,11 +930,16 @@ export const inboundFiles = pgTable(
     emailId: text("email_id").notNull(), // the mail service's id for the message
     attachmentId: text("attachment_id").notNull(),
     readingAt: timestamp("reading_at", { withTimezone: true }),
+    readError: text("read_error"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    readyAt: timestamp("ready_at", { withTimezone: true }),
+    draftCount: integer("draft_count").notNull().default(0),
+    recordedCount: integer("recorded_count").notNull().default(0),
     storedName: text("stored_name").notNull(),
     filename: text("filename").notNull(),
     fromEmail: text("from_email"),
     subject: text("subject"),
-    status: text("status", { enum: ["new", "used", "discarded"] }).notNull().default("new"),
+    status: text("status", { enum: ["new", "used", "discarded", "filed"] }).notNull().default("new"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("inbound_files_attachment_idx").on(t.emailId, t.attachmentId), index("inbound_files_org_idx").on(t.orgId, t.status)],

@@ -28,26 +28,35 @@ export async function readWaitingInvoice(
     if (previous.length) return {
       result: {
         storedName: file.storedName, filename: file.filename, message: previous[0].message,
-        rows: previous.map((d) => ({ ...(d.row as unknown as BillRow), draftId: d.id })),
+        rows: previous.map((d) => ({ ...(d.row as unknown as BillRow), draftId: d.id, revision:d.revision })),
       },
     };
     if (file.readingAt && file.readingAt >= staleBefore()) {
       return { result: { error: "Steward is already reading this file. Refresh shortly." } };
     }
     const lease = new Date();
-    await tx.update(files).set({ readingAt: lease }).where(waiting);
+    await tx.update(files).set({ readingAt: lease, startedAt: lease, readError: null }).where(waiting);
     return { file, lease };
   });
   if (claim.result) return claim.result;
 
   const { filename, storedName, subject } = claim.file;
-  const bill = await read(orgId, { filename, storedName, subject });
-  // A transient failure leaves the lease in place to back off before retry.
-  if ("error" in bill) return bill;
-  if (!bill.rows.length) return { error: "No invoices found. Check the attachment." };
+  const failed = async (error:string) => {
+    await db.update(files).set({readError:error}).where(and(waiting,eq(files.readingAt,claim.lease)));
+    return {error};
+  };
+  let bill: BillFile;
+  try {
+    bill = await read(orgId, { filename, storedName, subject });
+  } catch {
+    return failed("Reading interrupted. Retry this file.");
+  }
+  // Leave the lease for scheduled backoff. A manual retry can release a failed lease.
+  if ("error" in bill) return failed(bill.error);
+  if (!bill.rows.length) return failed("No invoices found. Check the attachment.");
   return db.transaction(async (tx) => {
     // Never resurrect a discarded file or publish the result of a stale lease.
-    const [owned] = await tx.update(files).set({ readingAt: null })
+    const [owned] = await tx.update(files).set({ readingAt: null, readyAt: new Date(), draftCount:bill.rows.length, readError:null })
       .where(and(waiting, eq(files.readingAt, claim.lease))).returning({ id: files.id });
     if (!owned) return gone;
     const saved = await tx.insert(drafts)

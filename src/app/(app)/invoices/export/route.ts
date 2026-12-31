@@ -1,6 +1,6 @@
 import { getSession } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
-import { toCsv } from "@/lib/csv";
+import { invoiceCsv } from "@/lib/invoice-export";
 import { todayIn } from "@/lib/dates";
 import { filterInvoices, readFilter } from "@/lib/invoice-filter";
 import { listInvoices } from "@/lib/invoices";
@@ -15,24 +15,11 @@ export async function GET(req: Request) {
   const [listed, base] = await Promise.all([listInvoices(session.org.id, onlyNew), baseUrl()]);
   // the file holds what the screen was showing
   const rows = filterInvoices(listed, readFilter(Object.fromEntries(new URL(req.url).searchParams)));
-  const csv = toCsv([
-    ["Bill No", "Vendor", "Bill Date", "Amount", "Category", "Memo", "Location", "Work Order", "File"],
-    ...rows.map((r) => [
-      r.invoiceNumber ?? `WO-${r.number}`,
-      r.vendor ?? "",
-      r.date ?? "",
-      r.amount.toFixed(2),
-      r.category ?? "",
-      r.title,
-      r.location ?? "",
-      r.number,
-      r.file ? `${base}/docs/${r.file.id}` : "",
-    ]),
-  ]);
+  const csv = invoiceCsv(rows,base,!onlyNew);
   return new Response(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="bills-${todayIn(session.org.timezone)}.csv"`,
+      "Content-Disposition": `attachment; filename="${onlyNew ? "bills" : "invoice-history"}-${todayIn(session.org.timezone)}.csv"`,
       "Cache-Control": "no-store",
     },
   });

@@ -1,7 +1,7 @@
 import { eventsEnabled } from "./events-switch";
 import { and, desc, eq, gt, notExists, sql } from "drizzle-orm";
 import { getDb, schema, type DB } from "@/db";
-import type { Organization } from "@/db/schema";
+import type { Organization, ReceiptIssue } from "@/db/schema";
 import { newToken, plainAddress, tokenFrom, worthKeeping } from "./inbound-mail";
 import { removeStored, saveDocumentBuffer } from "./uploads";
 
@@ -87,7 +87,7 @@ type Attachment = { id: string; filename?: string | null; size?: number; content
  * pictures for the organisation it was addressed to. Returns how many were kept.
  * Safe to run twice for the same message.
  */
-export async function takeEmail(emailId: string): Promise<{ kept: number; reason?: string }> {
+export async function takeEmail(emailId: string, expectedOrg?: string): Promise<{ kept: number; reason?: string }> {
   if (!/^[\w-]{6,80}$/.test(emailId)) return { kept: 0, reason: "bad id" };
   const mail = await api<Received>(`/emails/receiving/${emailId}`);
   const domain = process.env.INBOUND_EMAIL_DOMAIN?.trim().toLowerCase();
@@ -97,6 +97,7 @@ export async function takeEmail(emailId: string): Promise<{ kept: number; reason
   const recipients = local.filter(a => a.startsWith("events-"));
   if (recipients.length && local.some(a => a.startsWith("bills-"))) return { kept: 0, reason: "mixed destinations" };
   if (recipients.length) {
+    if (expectedOrg) return { kept: 0, reason: "recipient changed" };
     if (!eventsEnabled) return { kept: 0, reason: "events paused" };
     const token = /^events-([a-z0-9]{12})@/.exec(recipients[0])?.[1];
     if (!token || recipients.length !== 1) return { kept:0 };
@@ -111,25 +112,57 @@ export async function takeEmail(emailId: string): Promise<{ kept: number; reason
   if (!token) return { kept: 0, reason: "not one of our addresses" };
   const db = await getDb();
   const [org] = await db.select({ id: organizations.id }).from(organizations).where(eq(organizations.billsToken, token));
-  if (!org) return { kept: 0, reason: "no organisation has that address" };
+  if (!org || (expectedOrg && expectedOrg !== org.id)) return { kept: 0, reason: "recipient unavailable" };
+  const receipts = schema.invoiceReceipts;
+  const receipt = and(eq(receipts.orgId,org.id),eq(receipts.emailId,emailId));
+  const sender = plainAddress(mail.from ?? "");
+  const subject = (mail.subject ?? "").slice(0,200);
+  await db.insert(receipts).values({orgId:org.id,emailId,sender,subject}).onConflictDoNothing();
+  const issues: ReceiptIssue[] = [];
+  const finish = async () => {
+    await db.update(receipts).set({issues,finishedAt:new Date()}).where(receipt);
+  };
   // a runaway forwarding rule shouldn't fill the disk
   const [today] = await db
     .select({ n: sql<number>`count(*)` })
     .from(inboundFiles)
     .where(and(eq(inboundFiles.orgId, org.id), gt(inboundFiles.createdAt, new Date(Date.now() - 24 * 60 * 60 * 1000))));
   let room = 300 - Number(today?.n ?? 0);
-  if (room <= 0) return { kept: 0, reason: "too many files today" };
-  const list = await api<{ data?: Attachment[] }>(`/emails/receiving/${emailId}/attachments`);
+  if (room <= 0) {
+    issues.push({filename:"",message:"Daily attachment limit reached. Retry tomorrow.",retry:true});
+    await finish();
+    return { kept: 0, reason: "too many files today" };
+  }
+  let list: Attachment[];
+  try {
+    const response = await api<{ data?: Attachment[] }>(`/emails/receiving/${emailId}/attachments`);
+    if (!Array.isArray(response.data)) throw new Error("No attachment list");
+    list = response.data;
+  } catch (e) {
+    issues.push({filename:"",message:"Couldn’t retrieve the attachment list.",retry:true});
+    await finish();
+    throw e;
+  }
   let kept = 0;
   let retry = false;
-  if (!Array.isArray(list.data)) throw new Error("Could not list mail attachments");
-  for (const a of list.data.filter(worthKeeping).slice(0, 20)) {
-    if (room <= 0) break;
+  const files = list.filter(worthKeeping);
+  for (const a of list.filter(a => !worthKeeping(a) && a.content_disposition !== "inline").slice(0,20)) {
+    issues.push({filename:(a.filename || "Attachment").slice(0,120),message:"Unsupported file or size. Send a PDF or a clear JPEG, PNG or WebP up to 15 MB.",retry:false});
+  }
+  if (!files.length && !issues.length) issues.push({filename:"", message:"No invoice attachment found. Forward a PDF or photo.",retry:false});
+  if (files.length > 20) issues.push({filename:"", message:"Only the first 20 attachments can be read. Forward the rest separately.", retry:false});
+  for (const a of files.slice(0,20)) {
+    const filename=(a.filename || "Attachment").slice(0,120);
     const [seen] = await db.select({ id: inboundFiles.id }).from(inboundFiles).where(and(eq(inboundFiles.emailId, emailId), eq(inboundFiles.attachmentId, a.id)));
     if (seen) continue;
+    if (room <= 0) {
+      issues.push({filename,message:"Daily attachment limit reached. Retry tomorrow.",retry:true});
+      continue;
+    }
     const url = a.download_url;
     if (!url || !(url.startsWith("https://") || (process.env.RESEND_API_BASE && url.startsWith(API() + "/")))) {
       retry = true;
+      issues.push({filename,message:"Attachment download unavailable.",retry:true});
       continue;
     }
     let file;
@@ -141,7 +174,9 @@ export async function takeEmail(emailId: string): Promise<{ kept: number; reason
     } catch (e) {
       // Invalid file formats are permanent. A failed download must not lose
       // the rest of this email. Redelivery skips already stored attachments.
-      if (!(e instanceof Error && e.message.startsWith("Files must be "))) retry = true;
+      const permanent = e instanceof Error && e.message.startsWith("Files must be ");
+      if (!permanent) retry = true;
+      issues.push({filename,message:permanent ? e.message : "Attachment download failed. Saved files are safe.",retry:!permanent});
       continue;
     }
     const [added] = await db.insert(inboundFiles)
@@ -155,6 +190,7 @@ export async function takeEmail(emailId: string): Promise<{ kept: number; reason
     kept++;
     room--;
   }
+  await finish();
   if (retry) throw new Error("One or more attachments could not be saved");
   return { kept };
 }

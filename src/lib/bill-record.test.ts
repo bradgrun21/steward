@@ -68,10 +68,10 @@ test("invoice approvals preserve evidence, charge scope, and the original bill",
   });
   const arrive = async (number: number, ...documents: BillReading[]) => {
     readings = documents;
-    const file = await saveDocumentBuffer(org.id, Buffer.from("%PDF-test"), "bill.pdf");
+    const file = await saveDocumentBuffer(org.id, Buffer.from("%PDF-test"+JSON.stringify(documents)), "bill.pdf");
     const [source] = await db.insert(s.inboundFiles).values({
       orgId: org.id, emailId: randomUUID(), attachmentId: randomUUID(), storedName: file.storedName,
-      filename: file.filename, subject: "Fwd: WO #" + number,
+      filename: file.filename, subject: number ? "Fwd: WO #" + number : "Forwarded invoice",
     }).returning();
     const parsed = await readWaitingInvoice(org.id, source.id);
     assert.ok("rows" in parsed);
@@ -84,6 +84,8 @@ test("invoice approvals preserve evidence, charge scope, and the original bill",
     fd.set("storedName", storedName);
     fd.set("items", JSON.stringify(row.items));
     fd.set("approved", "1");
+    fd.set("accounting","no");
+    fd.set("revision","0");
     const target = (await billTargets(org.id, db)).find(t => t.id === row.attachTo);
     fd.set("reviewFlags", JSON.stringify(reviewBill(row, target).flags));
     return fd;
@@ -107,12 +109,19 @@ test("invoice approvals preserve evidence, charge scope, and the original bill",
     const before = await get(service.id);
     assert.equal(before.invoiceCents, 10000);
     assert.equal(before.status, "in_progress");
+    const { invoiceActivity } = await import("./invoice-activity");
+    const activity = () => invoiceActivity(org.id, org.timezone);
+    const partial = (await activity()).entries[0];
+    assert.equal(partial.status, "Ready for review");
+    assert.match(partial.detail, /1 of 2 reviewed/);
     const quote = await form(replacement);
+    quote.delete("accounting");
     assert.match(String(quote.get("reviewFlags")), /9,500 over/);
     assert.doesNotMatch(String(quote.get("reviewFlags")), /9,900/);
     assert.ok("error" in await recordBill(session, quote));
     quote.set("reviewReason","Replacement pricing only");
     assert.ok("id" in await recordBill(session, quote));
+    assert.equal((await activity()).entries[0].status, "Reviewed");
     assert.deepEqual(await get(service.id), before);
     const target = (await billTargets(org.id, db)).find(t => t.id === service.id)!;
     assert.equal(target.quoteCents, 1000000);
@@ -120,6 +129,17 @@ test("invoice approvals preserve evidence, charge scope, and the original bill",
     assert.equal(await db.$count(s.invoiceLines),1);
     assert.equal(await db.$count(s.documents),2);
     assert.equal(await db.$count(s.billDrafts),0);
+  });
+  await t.test("a stand-alone quote stays out of invoices and is labeled as filed", async () => {
+    const [proposal] = await arrive(57, sample(500, "quote", "work", "Q2"));
+    const quote = await form(proposal);
+    quote.delete("accounting");
+    quote.set("reviewReason", "Estimate only");
+    assert.ok("id" in await recordBill(session, quote));
+    const { invoiceActivity } = await import("./invoice-activity");
+    const activity = await invoiceActivity(org.id, org.timezone);
+    assert.equal(activity.entries[0].status, "Quote filed");
+    assert.equal((await listInvoices(org.id, false))[0].amount, 100);
   });
   await t.test("stale checks, price increase, explicit exception, and duplicate prevention", async () => {
     const [bill] = await arrive(58,sample(975,"invoice","work","R1"));
@@ -162,5 +182,154 @@ test("invoice approvals preserve evidence, charge scope, and the original bill",
     const { refreshBillRows } = await import("./bill-extraction");
     const [both] = await refreshBillRows(org.id, [first.row], db, [first.row.draftId!]);
     assert.match(both.duplicate ?? "", /Another draft/);
+  });
+  const [site,otherSite] = await db.insert(s.locations).values(["Mission Campus","Edinburg"].map(name=>({orgId:org.id,name}))).returning();
+  const [outside,lobby] = await db.insert(s.locations).values(["Outside","Lobby"].map(name=>({orgId:org.id,name,parentId:site.id}))).returning();
+  const { saveDraft, dismissDraft }=await import("./invoice-draft");
+  const { restoreChoices, billLocation, duplicateEvidence }=await import("./bill-decisions");
+  const { prepareExport, previewKey, recentDownloads, confirmExport, changeAccounting, invoiceKey, statusOf }=await import("./invoice-export");
+  const { readFilter, filterInvoices }=await import("./invoice-filter");
+  const { refreshBillRows }=await import("./bill-extraction");
+  const { parseCsv }=await import("./csv");
+  const create=async(n:string,amount:number,rooms:string[]=[outside.id])=>{
+    const [bill]=await arrive(0,sample(amount,"invoice","work",n));
+    bill.row.attachTo="";
+    bill.row.items[0].roomIds=rooms;
+    bill.row.newOrder=true;
+    const fd=await form(bill);
+    fd.set("newOrder","1");
+    return {bill,fd};
+  };
+  const expectSaved=async(fd:FormData)=>{
+    const result=await recordBill(session,fd);
+    assert.ok("id" in result,JSON.stringify(result));
+    return result.id;
+  };
+  await t.test("location inference uses distinct people-selected rooms, equipment fallback and no guesses on conflict",()=>{
+    const item={description:"Labor",roomIds:[outside.id],amount:"25"};
+    const places=new Map([["ac",otherSite.id]]);
+    assert.equal(billLocation([item,item,{description:"Tax"}],places).suggested,outside.id);
+    assert.equal(billLocation([{description:"AC",assetId:"ac"}],places).suggested,otherSite.id);
+    assert.equal(billLocation([{...item,assetId:"ac"}],places).ambiguous,true);
+    assert.equal(billLocation([{...item,roomIds:[outside.id,lobby.id]}],places).ambiguous,true);
+  });
+  await t.test("reopening keeps order, override and accounting, rejects stale writes and never auto-approves",async()=>{
+    const {bill,fd}=await create("D-21",221.55);
+    const id=bill.row.draftId!;
+    const changes={...bill.row,locationOverride:lobby.id,accounting:"yes" as const};
+    const saved=await saveDraft(org.id,id,changes,0);
+    assert.ok("revision" in saved);
+    assert.ok("error" in await saveDraft(org.id,id,{...changes,accounting:"no"},0));
+    assert.ok("error" in await saveDraft(other.id,id,changes,1));
+    const [draft]=await db.select().from(s.billDrafts).where(eq(s.billDrafts.id,id));
+    assert.deepEqual(restoreChoices(draft.row as unknown as BillRow),{newOrder:true,locationOverride:lobby.id,accounting:"yes"});
+    assert.ok("error" in await recordBill(session,fd));
+    fd.set("revision","1");
+    fd.set("locationOverride",lobby.id);
+    fd.set("accounting","yes");
+    const key=await expectSaved(fd);
+    assert.equal((await get(key)).locationId,lobby.id);
+    assert.equal((await get(key)).invoiceExportedAt,null);
+    assert.ok(!(await listInvoices(org.id,true)).some(r=>r.id===key));
+    const [line]=await db.select().from(s.invoiceLines).where(eq(s.invoiceLines.workOrderId,key));
+    assert.deepEqual(line.roomIds,[outside.id]);
+    assert.equal(statusOf((await listInvoices(org.id,false)).find(r=>r.id===key)!),"Already in accounting");
+  });
+  await t.test("existing order honors accounting and preserves its location",async()=>{
+    const [wo]=await db.insert(s.workOrders).values({orgId:org.id,number:500,vendorId:vendor.id,title:"Plumbing",locationId:lobby.id}).returning();
+    const [bill]=await arrive(500,sample(114.22,"invoice","work","E1"));
+    bill.row.items[0].roomIds=[outside.id];
+    const fd=await form(bill);
+    fd.delete("accounting");
+    assert.ok("error" in await recordBill(session,fd));
+    fd.set("accounting","yes");
+    assert.equal(await expectSaved(fd),wo.id);
+    assert.equal((await get(wo.id)).locationId,lobby.id);
+    assert.ok(!(await listInvoices(org.id,true)).some(r=>r.id===wo.id));
+  });
+  await t.test("multi-location invoices require a decision, stay one invoice, and reject another client's location",async()=>{
+    const {fd}=await create("MULTI",111.05,[outside.id,otherSite.id]);
+    assert.ok("error" in await recordBill(session,fd));
+    const [foreign]=await db.insert(s.locations).values({orgId:other.id,name:"Foreign"}).returning();
+    fd.set("locationOverride",foreign.id);
+    assert.ok("error" in await recordBill(session,fd));
+    fd.set("locationOverride","multiple");
+    const id=await expectSaved(fd);
+    const rows=(await listInvoices(org.id,true)).filter(r=>r.id===id);
+    assert.equal(rows.length,1);
+    assert.equal(rows[0].location,"Multiple locations");
+    assert.equal(rows[0].amount,111.05);
+  });
+  await t.test("filtered CSV carries locations, requires explicit answers, and never marks a later invoice",async()=>{
+    const {fd}=await create("CSV-1",270.07);
+    fd.delete("accounting");
+    assert.ok("error" in await recordBill(session,fd));
+    fd.set("accounting","unsure");
+    assert.ok("error" in await recordBill(session,fd));
+    fd.set("accounting","no");
+    const id=await expectSaved(fd);
+    const id2=await expectSaved((await create("CSV-2",88.01)).fd);
+    const filter=readFilter({vendor:"Test HVAC",sort:"amount"});
+    const rows=filterInvoices(await listInvoices(org.id,true),filter);
+    const key=previewKey(rows);
+    const batch=await prepareExport(session,filter,key,"https://example.test");
+    assert.ok(batch.csv && batch.id);
+    const [receipt] = await recentDownloads(session);
+    assert.equal(receipt.id, batch.id);
+    assert.equal(receipt.count, rows.length);
+    assert.deepEqual(await recentDownloads({ ...session, org: other }), []);
+    assert.deepEqual(await recentDownloads({ ...session, user: { ...session.user, id: randomUUID() } }), []);
+    const csv=parseCsv(batch.csv);
+    assert.ok(csv.some(row=>row[0]==="CSV-1" && row[3]==="270.07" && row[6]==="Mission Campus › Outside"));
+    assert.ok(!csv.some(row=>row[0]==="D-21" || row[0]==="E1"));
+    assert.equal((await get(id)).invoiceExportedAt,null);
+    const later=await expectSaved((await create("CSV-3",45.01)).fd);
+    assert.ok("error" in await prepareExport(session,filter,key,"https://example.test"));
+    await db.update(s.workOrders).set({invoiceCents:35}).where(eq(s.workOrders.id,id2));
+    assert.ok("error" in await confirmExport({...session,org:other},batch.id));
+    assert.ok("error" in await confirmExport({...session,user:{...session.user,id:randomUUID()}},batch.id));
+    assert.ok("ok" in await confirmExport(session,batch.id));
+    assert.deepEqual(await recentDownloads(session), []);
+    assert.ok((await get(id)).invoiceExportedAt);
+    assert.equal((await get(id2)).invoiceExportedAt,null);
+    assert.equal((await get(id2)).invoiceAccounting,null);
+    assert.equal((await get(later)).invoiceExportedAt,null);
+    assert.ok("ok" in await confirmExport(session,batch.id));
+    assert.deepEqual((await listInvoices(org.id,true)).map(r=>r.id),[later]);
+    const [review]=await listInvoices(org.id,"review");
+    assert.equal(review.id,id2);
+    assert.ok("ok" in await changeAccounting(session,id2,invoiceKey(review),"yes"));
+    assert.ok("error" in await changeAccounting(session,id2,invoiceKey(review),"no"));
+  });
+  await t.test("use existing preserves the remaining copy when the other draft has changed or disappeared", async () => {
+    const { bill: a } = await create("DUPE-1", 229.22);
+    const { bill: b } = await create("DUPE-1", 229.22);
+    const keep = { id: a.row.draftId!, evidence: duplicateEvidence(b.row) };
+    const id = b.row.draftId!;
+    assert.ok("revision" in await saveDraft(org.id, keep.id, { ...a.row, amount: "305" }, 0));
+    assert.equal(await dismissDraft(org.id, id, 0, keep), false);
+    assert.equal(await dismissDraft(org.id, keep.id, 1), a.storedName);
+    assert.equal(await dismissDraft(org.id, id, 0, keep), false);
+    assert.equal(await db.$count(s.billDrafts, eq(s.billDrafts.id, id)), 1);
+    const { bill: c } = await create("DUPE-1", 229.22);
+    assert.equal(await dismissDraft(org.id, c.row.draftId!, 0, { id, evidence: duplicateEvidence(c.row) }), c.storedName);
+    assert.equal(await db.$count(s.billDrafts, eq(s.billDrafts.id, id)), 1);
+  });
+  await t.test("no-number duplicates compare against drafts and recorded bills and require an explicit, current decision",async()=>{
+    const a=await create("",342.08);
+    const b=await create("",342.08);
+    const [same]=await refreshBillRows(org.id,[{...b.bill.row,fingerprint:"different bytes"}],db,[b.bill.row.draftId!]);
+    assert.match(same.duplicate??"",/vendor, date and amount/);
+    assert.equal(same.matches?.[0].id,a.bill.row.draftId);
+    assert.match(b.bill.row.duplicate??"",/file contents/);
+    b.fd.set("reviewReason","Different sites");
+    assert.ok("error" in await recordBill(session,b.fd));
+    b.fd.set("keepBoth","1");
+    b.fd.set("duplicateEvidence",duplicateEvidence(b.bill.row));
+    const id=await expectSaved(b.fd);
+    const [again]=await refreshBillRows(org.id,[a.bill.row],db,[a.bill.row.draftId!]);
+    assert.equal(again.matches?.[0].id,id);
+    assert.ok("error" in await recordBill(session,a.fd));
+    assert.equal((await refreshBillRows(other.id,[a.bill.row],db))[0].duplicate,null);
   });
 });

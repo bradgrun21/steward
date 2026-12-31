@@ -13,6 +13,7 @@ import { aiConfigured } from "@/lib/nameplate";
 import { tradesFor } from "@/lib/constants";
 import { CopyButton } from "@/components/copy-button";
 import { formatDateTime } from "@/lib/dates";
+import { invoiceActivity } from "@/lib/invoice-activity";
 import { billsAddress, waitingFiles } from "@/lib/inbound";
 
 export const metadata = { title: "Invoice inbox" };
@@ -21,7 +22,7 @@ export default async function UploadInvoices() {
   const { org } = await requireAdmin();
   const db = await getDb();
   const { billDrafts: d, inboundFiles: mail } = schema;
-  const [assets, targets, vendors, drafts, address, emailed, places] = await Promise.all([
+  const [assets, targets, vendors, drafts, address, emailed, places, activity] = await Promise.all([
     db
       .select({ id: schema.assets.id, name: schema.assets.name, type: schema.assets.category, locationId: schema.assets.locationId })
       .from(schema.assets)
@@ -38,12 +39,13 @@ export default async function UploadInvoices() {
     billsAddress(org),
     waitingFiles(org.id),
     locationOptions(org.id),
+    invoiceActivity(org.id,org.timezone),
   ]);
   const rows = await refreshBillRows(org.id, drafts.map(({ draft }) => draft.row as unknown as BillRow), db, drafts.map(({ draft }) => draft.id));
   const locs = new Map(places.map((l) => [l.id, l]));
   const units = assets.map((a) => {
     const l = a.locationId ? locs.get(a.locationId) : undefined;
-    return { id: a.id, name: a.name, type: a.type, building: l ? (l.parentId ? (locs.get(l.parentId)?.name ?? l.name) : l.name) : "No location set", place: l?.label ?? "" };
+    return { id: a.id, locationId: a.locationId, name: a.name, type: a.type, building: l ? (l.parentId ? (locs.get(l.parentId)?.name ?? l.name) : l.name) : "No location set", place: l?.label ?? "" };
   });
   const rooms = [...locs.values()].map((l) => ({ id: l.id, label: l.label, building: l.parentId ? (locs.get(l.parentId)?.name ?? l.name) : l.name }));
   return (
@@ -71,9 +73,9 @@ export default async function UploadInvoices() {
         </details>
       )}
       <InvoiceBulk
-        key={org.id}
+        key={org.id} orgId={org.id} activity={activity}
         drafts={drafts.map(({ draft, sender, received }, i) => ({
-          id: draft.id, storedName: draft.storedName, filename: draft.filename, message: draft.message, inboundId: draft.inboundId,
+          id: draft.id, revision: draft.revision, storedName: draft.storedName, filename: draft.filename, message: draft.message, inboundId: draft.inboundId,
           sender, received: received ? formatDateTime(received, org.timezone) : null, row: rows[i],
         }))}
         emailed={emailed.map((f) => ({ id: f.id, filename: f.filename, from: f.fromEmail, subject: f.subject, received: formatDateTime(f.createdAt, org.timezone) }))}

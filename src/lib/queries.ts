@@ -1,5 +1,5 @@
 import { and, asc, eq, ne } from "drizzle-orm";
-import { getDb, schema } from "@/db";
+import { getDb, schema, type DB } from "@/db";
 import type { Location } from "@/db/schema";
 
 const { locations, users, assets, vendors } = schema;
@@ -7,8 +7,8 @@ const { locations, users, assets, vendors } = schema;
 export type LocationOption = { id: string; label: string; parentId: string | null; name: string };
 
 /** All locations for an organisation as "Building › Room" labels, sorted. */
-export async function locationOptions(orgId: string): Promise<LocationOption[]> {
-  const db = await getDb();
+export async function locationOptions(orgId: string, connection?: Pick<DB,"select">): Promise<LocationOption[]> {
+  const db = connection ?? await getDb();
   const rows: Location[] = await db.select().from(locations).where(eq(locations.orgId, orgId));
   const byId = new Map(rows.map((r) => [r.id, r]));
   return rows

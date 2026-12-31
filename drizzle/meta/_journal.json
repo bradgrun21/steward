@@ -498,6 +498,13 @@
       "when": 1798477200000,
       "tag": "0070_invoice_review",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1798732800000,
+      "tag": "0071_invoice_intake",
+      "breakpoints": true
     }
   ]
 }

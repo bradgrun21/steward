@@ -8,6 +8,7 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { schema, type DB } from "@/db";
 import { POST } from "@/app/integrations/twilio/inbound/route";
 import type { Session } from "./auth";
+import { addDays, todayIn } from "./dates";
 import { orgData } from "./backup";
 import { replyCount, resolveContractor } from "./contractor-replies";
 import { receiveText } from "./inbox";
@@ -234,7 +235,7 @@ test("simulated contractor texts, private triage and owner-approved delivery", a
     },
   );
   await t.test("#57 keeps the ETA and itemization after review, until a new dispatch", async () => {
-    const scheduledFor = "2026-12-28T10:00";
+    const scheduledFor = addDays(todayIn(home.timezone), 1) + "T10:00";
     await db.update(w).set({ number: 57, title: "Lobby AC", category: "HVAC", vendorStatus: "sent", scheduledFor });
     const review = async () => {
       const j = await current();

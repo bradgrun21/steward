@@ -1,15 +1,17 @@
 import { AwaitingInvoices } from "@/components/awaiting-invoices";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull, isNotNull } from "drizzle-orm";
 import Form from "next/form";
 import Link from "next/link";
 import { getDb, schema } from "@/db";
-import { markExported } from "@/app/actions/invoices";
+import { invoiceKey, previewKey, recentDownloads, statusOf } from "@/lib/invoice-export";
+import { InvoiceExport, PreviousDownloads } from "@/components/invoice-export";
+import { setAccounting } from "@/app/actions/invoices";
 import { ActionForm, Submit } from "@/components/action-form";
 import { Icon } from "@/components/icon";
 import { Card, Empty, Field, PageHeader, Tag, buttonClass, inputClass, secondaryButtonClass } from "@/components/ui";
 import { INVOICE_SORTS, NO_VENDOR, filterInvoices, filterQuery, isFiltered, readFilter } from "@/lib/invoice-filter";
 import { requireTab } from "@/lib/auth";
-import { formatDate } from "@/lib/dates";
+import { formatDate, todayIn } from "@/lib/dates";
 import { waitingCount } from "@/lib/inbound";
 import { listInvoices } from "@/lib/invoices";
 import { dollars } from "@/lib/money";
@@ -17,10 +19,16 @@ import { dollars } from "@/lib/money";
 export const metadata = { title: "Invoices" };
 
 export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ show?: string; type?: string; vendor?: string; from?: string; to?: string; sort?: string }> }) {
-  const { org, user } = await requireTab("invoices");
+  const session = await requireTab("invoices");
+  const { org, user } = session;
   const sp = await searchParams;
   const all = sp.show === "all";
-  const everything = await listInvoices(org.id, !all);
+  const review = sp.show === "review";
+  const show = all ? "all" : review ? "review" : "";
+  const downloads = !all && !review ? await recentDownloads(session) : [];
+  const w = schema.workOrders;
+  const unconfirmed = await (await getDb()).$count(w,and(eq(w.orgId,org.id),isNotNull(w.invoiceAmount),isNull(w.invoiceExportedAt),isNull(w.invoiceAccounting)));
+  const everything = await listInvoices(org.id, review ? "review" : !all);
   const filter = readFilter(sp);
   const filtered = isFiltered(filter);
   const rows = filterInvoices(everything, filter);
@@ -59,13 +67,20 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
       )}
       {user.role === "admin" && <AwaitingInvoices orgId={org.id} zone={org.timezone} />}
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Link href={`/invoices${filterQuery(filter)}`} className={tab(!all)}>Not yet sent to accounting</Link>
-        <Link href={`/invoices${filterQuery(filter, { show: "all" })}`} className={tab(all)}>All</Link>
+        <Link href={`/invoices${filterQuery(filter)}`} className={tab(!all && !review)}>Next export</Link>
+        <Link href={`/invoices${filterQuery(filter,{ show:"review" })}`} className={tab(review)}>Needs review · {unconfirmed}</Link>
+        <Link href={`/invoices${filterQuery(filter, { show: "all" })}`} className={tab(all)}>All invoices</Link>
       </div>
+      <p className="mb-3 text-sm text-slate-600">
+        {all ? "History includes previously sent and excluded invoices. Use Next export for accounting." :
+          review ? "Confirm which invoices are already in accounting. These are on hold until reviewed." :
+          "Only invoices confirmed as missing from accounting are included. Downloading does not mark them as sent."}
+      </p>
+      <PreviousDownloads downloads={downloads} />
       <section data-invoice-filters aria-labelledby="invoice-filters" className="mb-4">
         <h2 id="invoice-filters" className="py-2 text-sm font-semibold text-brand">Filter and sort{filtered ? " · Filters applied" : ""}</h2>
         <Form action="/invoices" replace key={JSON.stringify(sp)} className="grid grid-cols-2 items-end gap-3 max-[360px]:grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto_minmax(0,1fr)_auto] [&>label]:min-w-0 [&_input]:min-w-0" role="search">
-          {all && <input type="hidden" name="show" value="all" />}
+          {show && <input type="hidden" name="show" value={show} />}
           <Field label="Type">
             <select name="type" defaultValue={filter.type} className={inputClass}>
               <option value="">All types</option>
@@ -99,20 +114,20 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
           <div className="flex flex-wrap items-center gap-3">
             <button type="submit" className={secondaryButtonClass}>Show</button>
             {(filtered || filter.sort) && (
-              <Link href={all ? "/invoices?show=all" : "/invoices"} className="text-sm font-medium text-brand hover:underline">Clear</Link>
+              <Link href={show ? "/invoices?show="+show : "/invoices"} className="text-sm font-medium text-brand hover:underline">Clear</Link>
             )}
           </div>
         </Form>
       </section>
       {rows.length === 0 ? (
-        <Empty title={filtered ? "No matches" : all ? "No invoices yet" : "Nothing to export"}>
+        <Empty title={filtered ? "No matches" : all ? "No invoices yet" : review ? "No accounting decisions waiting" : "Nothing to export"}>
           {filtered
             ? "No invoices match those filters. Change them or clear them."
             : all
             ? "Invoices appear here when a vendor bills a job or you add one to a work order."
             : waitingDrafts || emailed
             ? "Review incoming documents in the invoice inbox."
-            : "Every invoice has been sent to accounting."}
+            : unconfirmed && !review ? "Open Needs review to confirm accounting status." : "No other invoices are waiting here."}
         </Empty>
       ) : (
         <>
@@ -123,21 +138,16 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
               {filtered && everything.length !== rows.length && ` (of ${everything.length})`}
             </p>
             <div className="flex flex-wrap items-center gap-3">
-              <a href={`/invoices/export${filterQuery(filter, all ? { show: "all" } : {})}`} className={buttonClass}>
-                {filtered ? "Download these" : "Download spreadsheet"}
-              </a>
-              {!all && !filtered && user.role === "admin" && (
-                <ActionForm action={markExported}>
-                  <Submit variant="secondary" confirm="Mark all of these as sent to accounting? They'll move out of this list.">
-                    Mark as sent
-                  </Submit>
-                </ActionForm>
-              )}
+              {!review && (all || user.role !== "admin" ? (
+                <a href={`/invoices/export${filterQuery(filter, all ? { show: "all" } : {})}`} className={buttonClass}>
+                  {all ? "Download history" : "Download spreadsheet"}
+                </a>
+              ) : <InvoiceExport preview={previewKey(rows)} query={filterQuery(filter)} today={todayIn(org.timezone)} />)}
             </div>
           </Card>
           <Card className="divide-y divide-slate-100 overflow-hidden">
             {rows.map((r) => (
-              <div key={r.id} className="flex items-start justify-between gap-3 px-4 py-3 hover:bg-slate-50">
+              <div key={r.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3 hover:bg-slate-50">
                 <Link href={`/work-orders/${r.id}`} className="min-w-0 flex-1">
                   <p className="line-clamp-2 font-semibold text-slate-900 sm:line-clamp-1">
                     <span className="mr-1.5 font-mono text-sm font-normal text-slate-400">#{r.number}</span>
@@ -154,8 +164,9 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
                   {r.nte !== null && r.amount > r.nte ? (
                     <p className="text-xs font-semibold text-red-700">⚠ Over limit</p>
                   ) : (
-                    all && r.exported && <Tag>Sent</Tag>
+                    null
                   )}
+                  <Tag>{statusOf(r)}</Tag>
                   {r.file ? (
                     <a href={`/docs/${r.file.id}`} target="_blank" rel="noreferrer" title={r.file.filename} className="mt-0.5 block text-sm font-medium text-brand hover:underline">
                       View file
@@ -164,6 +175,13 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
                     <p className="mt-0.5 text-xs text-slate-400">No file</p>
                   )}
                 </div>
+                {user.role==="admin" && <details className="w-full text-sm" open={review}>
+                  <summary className="font-semibold text-brand">{review ? "Already in accounting?" : "Change accounting status"}</summary>
+                  <ActionForm action={setAccounting.bind(null,r.id,invoiceKey(r))} className="mt-2 flex flex-wrap gap-2">
+                    <Submit variant="secondary" name="accounting" value="yes" confirm="Already in accounting? Exclude this invoice from the next export.">Yes · Exclude</Submit>
+                    <Submit variant="secondary" name="accounting" value="no" confirm="Include this invoice in the next export? Confirm it has not already been entered.">No · Include</Submit>
+                  </ActionForm>
+                </details>}
               </div>
             ))}
           </Card>

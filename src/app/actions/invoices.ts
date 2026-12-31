@@ -1,8 +1,11 @@
 "use server";
 
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
+import { baseUrl } from "@/lib/base-url";
+import { readFilter } from "@/lib/invoice-filter";
+import { confirmExport, prepareExport, changeAccounting } from "@/lib/invoice-export";
 import { requireAdmin } from "@/lib/auth";
 import { tradesFor } from "@/lib/constants";
 import { parseDate, parseMoney, readTable, uploadedText } from "@/lib/csv";
@@ -11,17 +14,20 @@ import { locationOptions } from "@/lib/queries";
 
 const { organizations, workOrders, workOrderEvents, vendors, assets } = schema;
 
-/** Marks every bill not yet sent to accounting as sent. */
-export async function markExported(_prev: ActionState): Promise<ActionState> {
-  const { org } = await requireAdmin();
-  const db = await getDb();
-  const done = await db
-    .update(workOrders)
-    .set({ invoiceExportedAt: new Date() })
-    .where(and(eq(workOrders.orgId, org.id), isNotNull(workOrders.invoiceAmount), isNull(workOrders.invoiceExportedAt)))
-    .returning({ id: workOrders.id });
+export async function downloadBatch(query:string, key:string) {
+  return prepareExport(await requireAdmin(),readFilter(Object.fromEntries(new URLSearchParams(query))),key,await baseUrl());
+}
+
+export async function markExported(batchId:string): Promise<ActionState> {
+  const result=await confirmExport(await requireAdmin(),batchId);
   revalidatePath("/invoices");
-  return { ok: `Marked ${done.length} as sent to accounting` };
+  return result;
+}
+
+export async function setAccounting(id:string, key:string, _prev:ActionState, fd:FormData):Promise<ActionState> {
+  const result=await changeAccounting(await requireAdmin(),id,key,String(fd.get("accounting") ?? ""));
+  revalidatePath("/invoices");
+  return result;
 }
 
 const key = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
@@ -32,6 +38,7 @@ const key = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
  */
 export async function importInvoices(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const { org, user } = await requireAdmin();
+  if (fd.get("confirmedInBooks") !== "yes") return {error:"Confirm these past invoices are already in accounting."};
   let text: string | null;
   try {
     text = await uploadedText(fd.get("file"));
@@ -134,7 +141,6 @@ export async function importInvoices(_prev: ActionState, fd: FormData): Promise<
         .set({ nextWorkOrderNumber: sql`${organizations.nextWorkOrderNumber} + ${good.length}` })
         .where(eq(organizations.id, org.id))
         .returning({ first: sql<number>`${organizations.nextWorkOrderNumber} - ${good.length}` });
-      const now = new Date();
       for (let i = 0; i < good.length; i += 200) {
         const inserted = await tx
           .insert(workOrders)
@@ -160,7 +166,7 @@ export async function importInvoices(_prev: ActionState, fd: FormData): Promise<
                 invoiceNumber: g.invoiceNumber,
                 invoiceDate: g.date,
                 // these are already in the books
-                invoiceExportedAt: now,
+                invoiceAccounting: "yes" as const,
                 photos: [],
               };
             }),

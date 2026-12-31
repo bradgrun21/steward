@@ -1,7 +1,10 @@
 "use server";
 
+import { after } from "next/server";
+import { saveDraft, dismissDraft } from "@/lib/invoice-draft";
+import type { AccountingChoice, DuplicateMatch } from "@/lib/bill-decisions";
 import { lineValues, ownOnly, ownRooms, parseItems, recordBill, sharesOf } from "@/lib/bill-record";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb, schema } from "@/db";
 import { requireAdmin } from "@/lib/auth";
@@ -14,6 +17,11 @@ import { documentExists, removeStored, saveDocument } from "@/lib/uploads";
 const { workOrders, workOrderEvents, documents, invoiceLines, invoiceLineAssets, assets, inboundFiles, billDrafts } = schema;
 
 export type BillRow = {
+  newOrder?: boolean;
+  accounting?: AccountingChoice;
+  locationOverride?: string;
+  fingerprint?: string;
+  matches?: DuplicateMatch[];
   kind?: "invoice" | "quote" | "unknown";
   scope?: "service" | "work" | "unknown";
   workOrderNumber?: number | null;
@@ -60,7 +68,7 @@ export type BillItem = {
 
 export type BillFile =
   | { error: string }
-  | { storedName: string; filename: string; message: string | null; rows: (BillRow & { draftId?: string })[] };
+  | { storedName: string; filename: string; message: string | null; rows: (BillRow & { draftId?: string; revision?: number })[] };
 
 /** Keeps one uploaded PDF or picture and, when AI is set up, reads the bills in it. */
 export async function readBills(fd: FormData): Promise<BillFile> {
@@ -98,40 +106,16 @@ async function keepDrafts(orgId: string, inboundId: string | null, read: BillFil
 const UUID = /^[0-9a-f-]{36}$/;
 
 /** Keeps the edits made to a line that hasn't been recorded yet. */
-export async function updateDraft(id: string, row: BillRow): Promise<void> {
+export async function updateDraft(id: string, row: BillRow, revision: number) {
   const { org } = await requireAdmin();
-  if (!UUID.test(id) || !row || !Array.isArray(row.items) || JSON.stringify(row).length > 200_000) return;
-  if ([row.vendor, row.date, row.amount, row.invoiceNumber, row.attachTo, row.description].some(v => typeof v !== "string")) return;
-  if (row.items.some(i => !i || typeof i.description !== "string" || typeof i.amount !== "string")) return;
-  const db = await getDb();
-  const where = and(eq(billDrafts.id, id), eq(billDrafts.orgId, org.id));
-  const [draft] = await db.select({ row: billDrafts.row }).from(billDrafts).where(where);
-  if (!draft) return;
-  // Edits can correct totals, type and match, never the source evidence.
-  const { workOrderNumber, subject, sourceFilename, reason, unsure, duplicate } = draft.row;
-  const sameMatch = row.attachTo === draft.row.attachTo && row.vendor === draft.row.vendor && row.kind === draft.row.kind;
-  await db.update(billDrafts).set({
-    row: { ...row, workOrderNumber, subject, sourceFilename, reason: sameMatch ? reason : "", unsure, duplicate },
-    updatedAt: new Date(),
-  }).where(where);
+  return saveDraft(org.id, id, row, revision);
 }
 
 /** Throws a waiting line away; the file goes too once no other line or record uses it. */
-export async function dropDraft(id: string): Promise<void> {
+export async function dropDraft(id: string, revision: number, keep?: { id: string; evidence: string }): Promise<{error:string}|undefined> {
   const { org } = await requireAdmin();
-  if (!UUID.test(id)) return;
-  const db = await getDb();
-  const unused = await db.transaction(async tx => {
-    await tx.select({ id: schema.organizations.id }).from(schema.organizations).where(eq(schema.organizations.id, org.id)).for("update");
-    const [gone] = await tx.delete(billDrafts).where(and(eq(billDrafts.id, id), eq(billDrafts.orgId, org.id))).returning();
-    if (!gone) return;
-    const [other] = await tx.select({ id: billDrafts.id }).from(billDrafts)
-      .where(and(eq(billDrafts.orgId, org.id), eq(billDrafts.storedName, gone.storedName))).limit(1);
-    if (other) return;
-    if (gone.inboundId) await tx.update(inboundFiles).set({ status: "discarded", readingAt: null })
-      .where(and(eq(inboundFiles.id, gone.inboundId), eq(inboundFiles.orgId, org.id), eq(inboundFiles.status, "new")));
-    return gone.storedName;
-  });
+  const unused = await dismissDraft(org.id, id, revision, keep);
+  if (unused === false) return {error:"The draft or its match changed. Refresh and compare again. Your copy was kept."};
   if (unused) await discardBillFile(unused);
   revalidatePath("/invoices", "layout");
 }
@@ -226,4 +210,30 @@ export async function discardBillFile(storedName: string): Promise<void> {
     .where(and(eq(documents.orgId, org.id), eq(documents.storedName, storedName)))
     .limit(1);
   if (!used) await removeStored(org.id, storedName);
+}
+
+/** A retry can only re-fetch this client's verified message or unlock a failed read. */
+export async function retryIntake(orgId: string, source: "email"|"file", id: string) {
+  const { org } = await requireAdmin();
+  if (orgId !== org.id || !UUID.test(id)) return "Reopen this client's inbox.";
+  if (await rateLimited("invoice-retry",30,60_000)) return "Wait a minute before trying again.";
+  const db = await getDb();
+  const { takeEmail, withoutDraft } = await import("@/lib/inbound");
+  const { processWaitingInvoices } = await import("@/lib/invoice-intake");
+  if (source === "email") {
+    const r = schema.invoiceReceipts;
+    const [mail] = await db.select().from(r).where(and(eq(r.id,id),eq(r.orgId,org.id)));
+    if (!mail || !mail.issues.some(i=>i.retry) && (mail.finishedAt || Date.now()-mail.createdAt.getTime()<120000))
+      return "Check the latest email status.";
+    try {
+      const result=await takeEmail(mail.emailId,org.id);
+      if (result.reason) return "Couldn’t retrieve this email. Check the receiving address and attachment limits.";
+    } catch { return "Some files are still unavailable. Retry or upload the missing attachment."; }
+  } else {
+    await db.update(inboundFiles).set({ readError:null, readingAt:null }).where(and(
+      eq(inboundFiles.orgId,org.id),eq(inboundFiles.id,id),eq(inboundFiles.status,"new"),
+      sql`${inboundFiles.readError} is not null`,withoutDraft(db)));
+  }
+  after(() => processWaitingInvoices());
+  return "Checking the attachment…";
 }

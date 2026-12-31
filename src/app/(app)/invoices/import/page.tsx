@@ -48,6 +48,7 @@ export default async function ImportInvoices() {
           <Field label="Spreadsheet (CSV)">
             <input name="file" type="file" accept=".csv,text/csv" required className={fileInputClass} />
           </Field>
+          <label className="flex items-center gap-2 text-sm"><input name="confirmedInBooks" value="yes" type="checkbox" required />These past invoices are already in accounting. Exclude them from export.</label>
           <Submit>Import</Submit>
         </ActionForm>
       </Card>

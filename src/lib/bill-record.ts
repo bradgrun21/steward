@@ -8,6 +8,7 @@ import { dollars } from "./money";
 import { isValidDate } from "./dates";
 import { readDocument } from "./uploads";
 import { billTargets } from "./invoices";
+import { billLocation, duplicateEvidence } from "./bill-decisions";
 import { reviewBill, vendorKey } from "./bill-review";
 import { refreshBillRows } from "./bill-extraction";
 import { checkBill } from "./watchdog";
@@ -40,21 +41,15 @@ export async function recordBill({ org, user }: Session, fd: FormData): Promise<
   if (!attachTo && (kind === "quote" || str(fd, "newOrder") !== "1"))
     return { error: "Select a work order before approval." };
   if (!attachTo && !description) return { error: "Say what the bill was for." };
-  const inBooks = str(fd, "inBooks") === "1";
-  const invoice = { invoiceAmount: Math.round(exact / 100), invoiceCents: exact, invoiceNumber, invoiceDate: date };
+  const answer = str(fd, "accounting");
+  const accounting = answer === "yes" || answer === "no" ? answer : null;
+  if (kind === "invoice" && !accounting) return { error: "Confirm whether this invoice is already in accounting." };
+  const override = str(fd, "locationOverride");
+  if (attachTo && str(fd,"newOrder") === "1") return { error: "Choose either an existing order or a new one." };
+  const invoice = { invoiceAmount: Math.round(exact / 100), invoiceCents: exact, invoiceNumber, invoiceDate: date, invoiceAccounting: accounting, invoiceExportedAt: null } as const;
   const lines = parseItems(str(fd, "items", 200_000));
   if (typeof lines === "string") return { error: lines };
   const db = await getDb();
-  // a line can only point at this organisation's equipment
-  const owned = lines.some((l) => l.assetIds.length)
-    ? new Map((await db.select({ id: assets.id, locationId: assets.locationId }).from(assets).where(eq(assets.orgId, org.id))).map((a) => [a.id, a.locationId]))
-    : new Map<string, string | null>();
-  ownOnly(lines, owned);
-  await ownRooms(lines, org.id);
-  // when every line that names a unit names the same one, the whole job is about that unit
-  const units = [...new Set(lines.flatMap((l) => l.assetIds))];
-  const soleAsset = units.length === 1 ? units[0] : null;
-
   const result = await db.transaction(async (tx): Promise<BillSaved> => {
     // Serialize approvals per client so two reviewers (or separate forwards)
     // cannot both record the same draft or silently replace a posted invoice.
@@ -63,6 +58,23 @@ export async function recordBill({ org, user }: Session, fd: FormData): Promise<
       eq(billDrafts.id, id), eq(billDrafts.orgId, org.id), eq(billDrafts.storedName, storedName),
     )).for("update");
     if (!draft) return { error: "This draft was already handled. Refresh the inbox." };
+    if (str(fd,"revision") !== String(draft.revision)) return { error: "This draft changed. Reload and check the latest choices." };
+    const locationMap = new Map((await tx.select({ id: locations.id, name: locations.name }).from(locations)
+      .where(eq(locations.orgId, org.id))).map(l => [l.id,l.name]));
+    const owned = new Map((await tx.select({ id: assets.id, locationId: assets.locationId }).from(assets)
+      .where(eq(assets.orgId, org.id))).map(a => [a.id, a.locationId]));
+    if (lines.some(l => l.roomIds.some(id => !locationMap.has(id)) || l.assetIds.some(id => !owned.has(id))))
+      return { error: "A room or equipment selection is no longer available. Check the lines." };
+    const units = [...new Set(lines.flatMap(l => l.assetIds))];
+    const soleAsset = units.length === 1 ? units[0] : null;
+    const place = billLocation(lines,owned);
+    const multiple = !attachTo && override === "multiple";
+    if (!attachTo && ((place.ambiguous && !override) || (multiple && !place.ambiguous) ||
+        (override && !multiple && !locationMap.has(override))))
+      return { error: "Review the locations and choose a primary location or Multiple locations." };
+    const locationId = multiple ? null : override || place.suggested || null;
+    if (!attachTo && !override && fd.has("suggestedLocation") && str(fd,"suggestedLocation") !== place.suggested)
+      return { error: "The suggested location changed. Refresh and review the location." };
     const existing = attachTo ? (await tx.select().from(workOrders)
       .where(and(eq(workOrders.id, attachTo), eq(workOrders.orgId, org.id))).for("update"))[0] : undefined;
     if (existing && kind === "invoice" && (existing.invoiceAmount !== null || existing.invoiceCents !== null))
@@ -82,18 +94,23 @@ export async function recordBill({ org, user }: Session, fd: FormData): Promise<
     }], tx, [draft.id]);
     const { flags } = reviewBill(row, target);
     const reason = str(fd, "reviewReason", 320);
+    if (row.duplicate && (str(fd,"duplicateEvidence",100000) !== duplicateEvidence(row) ||
+        str(fd,"keepBoth") !== "1" || !reason)) {
+      return { error: "Compare the possible duplicate again before keeping both." };
+    }
     if (JSON.stringify(flags) !== str(fd, "reviewFlags", 12000)) {
       return { error: "The checks changed. Refresh and review the current amounts before approving." };
     }
     if (flags.length && !reason) return { error: "Choose why these differences are acceptable before approving." };
-    const audit = flags.length ? "\nReviewed differences: " + flags.join(" ") + "\nReason: " + reason : "";
+    const audit = flags.length ? "\nReviewed differences: " + flags.join(" ") + "\nReason: " + reason +
+      (row.duplicate ? " Kept both after comparing " + row.matches?.map(m => m.order ? "#"+m.order : m.filename).join(", ") : "") : "";
     const filename = draft.filename;
     const doc = { orgId: org.id, filename, storedName, mime: stored.mime, size: stored.data.length, uploadedById: user.id };
     let wo: { id: string; number: number };
     if (existing) {
       wo = { id: existing.id, number: existing.number };
       if (kind === "invoice") {
-        await tx.update(workOrders).set({ ...invoice, assetId: existing.assetId ?? soleAsset })
+        await tx.update(workOrders).set({ ...invoice, invoiceRevision: existing.invoiceRevision + 1, assetId: existing.assetId ?? soleAsset })
           .where(and(eq(workOrders.id, wo.id), eq(workOrders.orgId, org.id)));
         await tx.delete(invoiceLines).where(and(eq(invoiceLines.workOrderId, wo.id), eq(invoiceLines.orgId, org.id)));
       }
@@ -136,10 +153,10 @@ export async function recordBill({ org, user }: Session, fd: FormData): Promise<
           completedAt: when,
           category: trade,
           assetId: soleAsset,
-          locationId: soleAsset ? (owned.get(soleAsset) ?? null) : null,
+          locationId,
+          invoiceMultipleLocations: multiple,
           vendorId,
           ...invoice,
-          invoiceExportedAt: inBooks ? new Date() : null,
           photos: [],
         })
         .returning({ id: workOrders.id, number: workOrders.number });
@@ -151,9 +168,13 @@ export async function recordBill({ org, user }: Session, fd: FormData): Promise<
       await tx.insert(documents).values({ ...doc, workOrderId: wo.id, kind: "other", quoteCents: exact, quoteScope: scope });
       entry = `Filed a quote for ${dollars(exact)} (${detail}). For comparison only. No work or charges authorized.`;
     } else {
-      await tx.insert(documents).values({ ...doc, workOrderId: wo.id, kind: "invoice" });
+      await tx.insert(documents).values({ ...doc, workOrderId: wo.id, kind: "invoice", invoiceFingerprint: source.fingerprint ?? null });
       await insertLines(tx, org.id, wo.id, lines);
       entry = `${existing ? "Recorded an invoice" : "Created from an invoice"} for ${dollars(exact)} (${detail}).`;
+      entry += accounting === "yes" ? " Already in accounting. Excluded from export." : " Include in next accounting export.";
+      if (multiple) entry += " Multiple locations.";
+      if (existing?.locationId && place.options.length && place.options.some(id => id !== existing.locationId))
+        entry += " Different invoice locations retained on the lines. Work-order location unchanged.";
       // Keep the same acknowledged exception from reopening in the nightly
       // bill checks. Leave unrelated alerts and any prior decisions intact.
       const acknowledged: { kind: "bill_duplicate" | "bill_over_limit"; title: string }[] = [];
@@ -172,7 +193,10 @@ export async function recordBill({ org, user }: Session, fd: FormData): Promise<
       type: existing ? "comment" : "created", body: entry + audit });
     await tx.delete(billDrafts).where(and(eq(billDrafts.orgId, org.id), eq(billDrafts.id, draft.id)));
     if (draft.inboundId) {
-      await tx.update(inboundFiles).set({ status: "used" }).where(and(
+      const [remaining] = await tx.select({ id: billDrafts.id }).from(billDrafts).where(and(
+        eq(billDrafts.orgId,org.id),eq(billDrafts.inboundId,draft.inboundId))).limit(1);
+      await tx.update(inboundFiles).set({ status: remaining ? "new" : kind === "quote" ? "filed" : "used",
+        recordedCount: sql`${inboundFiles.recordedCount} + 1` }).where(and(
         eq(inboundFiles.orgId, org.id), eq(inboundFiles.id, draft.inboundId), eq(inboundFiles.storedName, storedName),
       ));
     }
