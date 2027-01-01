@@ -835,6 +835,13 @@ export function OrganizationDesk({
         ))}
       </nav>
       {view === "leads" && (
+        <Link className="od-operations" href="/organization/visibility" prefetch={false}>
+          <Icon name="board" /> Contractors without a website
+          <span>Google Visibility Score · Maps and review growth</span>
+          <Icon name="down" className="size-4 -rotate-90" />
+        </Link>
+      )}
+      {view === "leads" && (
         <Link className="od-operations" href="/organization/markets" prefetch={false}>
           <Icon name="search" /> Market intelligence
           <span>Top 10 trades by city</span>
